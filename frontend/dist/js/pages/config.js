@@ -23,6 +23,7 @@ import {
   providerName,
 } from '../format.js';
 import { filterConfigTargets, groupConfigTargets } from '../providerfilter.js';
+import { providerGlyph } from '../brandicons.js';
 import { onTaskFinished } from '../taskstore.js';
 import { t } from '../i18n.js';
 
@@ -332,15 +333,23 @@ export async function render(container, ctx) {
     }
     return html`${groups.map((group) => html`
       <div class="target-group">
-        <div class="target-group-label"><span>${group.label}</span><span class="count-pill">${group.targets.length}</span></div>
+        <div class="target-group-label"><span>${group.label}</span><span class="target-group-count">${group.targets.length}</span></div>
         ${group.targets.map((item) => {
           const pname = providerName(item.provider) || (item.provider ? String(item.provider) : '');
           const meta = pname ? `${pname} · ${item.id}` : String(item.id || '');
+          const active = item.id === selectedId;
+          const glyph = group.id
+            ? providerGlyph(group.id)
+            : html`<span class="provider-glyph" aria-hidden="true">${icon('config', 15)}</span>`;
           return html`
-            <button class="target-item ${item.id === selectedId ? 'active' : ''}" type="button" data-target="${item.id}" aria-current="${item.id === selectedId ? 'true' : 'false'}">
-              <span class="target-item-name">${item.name || item.id}${item.id === selectedId ? html` <span class="dot dot-ok"></span>` : ''}</span>
-              <span class="target-item-sub">${meta}</span>
-              ${item.path ? html`<span class="target-item-sub">${item.path}</span>` : ''}
+            <button class="target-item ${active ? 'active' : ''}" type="button" data-target="${item.id}" aria-current="${active ? 'true' : 'false'}" title="${item.name || item.id}">
+              ${glyph}
+              <span class="target-item-text">
+                <span class="target-item-name">${item.name || item.id}</span>
+                <span class="target-item-sub">${meta}</span>
+                ${item.path ? html`<span class="target-item-path" title="${item.path}">${item.path}</span>` : ''}
+              </span>
+              <span class="target-item-status" aria-hidden="true">${active ? icon('check', 13) : ''}</span>
             </button>`;
         })}
       </div>`)}`;
@@ -612,10 +621,8 @@ export async function render(container, ctx) {
         <section class="card"><div class="card-body">${emptyState(t('没有可管理的配置目标'), t('检测到 npm、pnpm、Gradle、Cargo、Go 等工具后，会自动列出可用配置。'), 'config')}</div></section>` : html`
         <div class="split">
           <aside class="card config-sidebar" aria-label="${t('配置目标')}">
-            <div class="card-head">
+            <div class="config-sidebar-head">
               <div class="card-title">${icon('config', 17)}<span>${t('配置目标')}</span><span class="count-pill" data-target-count>${filtering ? `${matchedCount}/${targets.length}` : targets.length}</span></div>
-            </div>
-            <div class="config-sidebar-search">
               <div class="search-field ${hasValue ? 'has-value' : ''}">
                 <span class="search-icon">${icon('search', 15)}</span>
                 <input class="input input-sm search-input" type="search" value="${targetQuery}" placeholder="${t('搜索配置目标…')}" data-config-search data-page-search autocomplete="off" spellcheck="false" aria-label="${t('搜索配置目标')}">
