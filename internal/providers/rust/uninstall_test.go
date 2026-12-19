@@ -2,6 +2,7 @@ package rust
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/jeanhua/lambda/internal/core"
 	"github.com/jeanhua/lambda/internal/domain"
+	"github.com/jeanhua/lambda/internal/planner"
 )
 
 func TestPlanUninstallManagedSuccess(t *testing.T) {
@@ -115,24 +117,77 @@ func TestPlanUninstallRefusals(t *testing.T) {
 		t.Errorf("active error = %v", err)
 	}
 
-	system := base
-	system.Source = sourceRustup
-	system.Managed = false
-	if _, err := p.PlanUninstall(testContext(t), rt, system); err == nil || !strings.Contains(err.Error(), "只能卸载 Lambda 托管") {
-		t.Errorf("system error = %v", err)
+	// System rustup toolchains produce a manual rustup command.
+	systemHome := filepath.Join(env.paths.Home, ".rustup")
+	systemDir := createToolchain(t, systemHome, "stable-"+triple, "linux")
+	system := domain.Installation{
+		ID:       testInstallationID(systemDir),
+		Provider: providerID,
+		Name:     "stable-" + triple,
+		Version:  "1.85.0",
+		Path:     systemDir,
+		Source:   sourceRustup,
+		Managed:  false,
+		Details: map[string]string{
+			"toolchain":  "stable-" + triple,
+			"rustupHome": systemHome,
+			"cargoHome":  filepath.Join(env.paths.Home, ".cargo"),
+		},
+	}
+	systemPlan, err := p.PlanUninstall(testContext(t), rt, system)
+	if err != nil {
+		t.Fatalf("system PlanUninstall: %v", err)
+	}
+	if !systemPlan.Manual || !systemPlan.Destructive || len(systemPlan.Commands) != 1 {
+		t.Fatalf("system manual plan = %+v", systemPlan.Plan)
+	}
+	if !strings.Contains(systemPlan.Commands[0], "rustup toolchain uninstall") ||
+		!strings.Contains(systemPlan.Commands[0], "RUSTUP_HOME=") ||
+		!strings.Contains(systemPlan.Commands[0], "stable-"+triple) {
+		t.Errorf("system command = %q", systemPlan.Commands[0])
+	}
+	if _, err := systemPlan.Apply(testContext(t), &testReporter{}); err == nil {
+		t.Fatal("system manual plan Apply should fail")
+	} else {
+		var me planner.ErrManualAction
+		if !errors.As(err, &me) {
+			t.Errorf("Apply error = %T %v, want ErrManualAction", err, err)
+		}
+	}
+	if _, statErr := os.Stat(systemDir); statErr != nil {
+		t.Errorf("system uninstall manual plan must not delete dir: %v", statErr)
+	}
+	if len(env.exec.recordedRuns()) != 0 {
+		t.Errorf("manual system plan must not execute commands: %+v", env.exec.recordedRuns())
 	}
 
-	standalone := base
-	standalone.Source = sourcePath
-	standalone.Managed = false
-	if _, err := p.PlanUninstall(testContext(t), rt, standalone); err == nil || !strings.Contains(err.Error(), "只能卸载 Lambda 托管") {
-		t.Errorf("standalone error = %v", err)
+	// Standalone PATH installations produce a manual directory removal command.
+	standaloneHome := filepath.Join(t.TempDir(), "standalone-rust")
+	writeFile(t, filepath.Join(standaloneHome, "bin", "rustc"), "rustc", 0o755)
+	standalone := domain.Installation{
+		ID:       testInstallationID(standaloneHome),
+		Provider: providerID,
+		Name:     "独立安装（PATH）",
+		Path:     standaloneHome,
+		Source:   sourcePath,
+		Managed:  false,
+	}
+	standalonePlan, err := p.PlanUninstall(testContext(t), rt, standalone)
+	if err != nil {
+		t.Fatalf("standalone PlanUninstall: %v", err)
+	}
+	if !standalonePlan.Manual || len(standalonePlan.Commands) != 1 ||
+		standalonePlan.Commands[0] != core.ManualRemoveCommand(rt.GOOS, standaloneHome) {
+		t.Errorf("standalone manual plan = %+v", standalonePlan.Plan)
+	}
+	if _, statErr := os.Stat(standaloneHome); statErr != nil {
+		t.Errorf("standalone manual plan must not delete dir: %v", statErr)
 	}
 
 	notManagedFlag := base
 	notManagedFlag.Managed = false
-	if _, err := p.PlanUninstall(testContext(t), rt, notManagedFlag); err == nil || !strings.Contains(err.Error(), "只能卸载 Lambda 托管") {
-		t.Errorf("managed=false error = %v", err)
+	if _, err := p.PlanUninstall(testContext(t), rt, notManagedFlag); err == nil || !strings.Contains(err.Error(), "托管目录内") {
+		t.Errorf("managed=false inside managed root error = %v", err)
 	}
 
 	outside := base

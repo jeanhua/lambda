@@ -379,7 +379,7 @@ export async function render(container, ctx) {
     if (caps.includes('upgrade')) {
       buttons.push(html`<button class="btn btn-ghost btn-xs" type="button" data-action="upgrade" data-id="${inst.id}">${icon('upload', 12)}<span>${t('升级')}</span></button>`);
     }
-    if (caps.includes('uninstall') && inst.managed) {
+    if (caps.includes('uninstall')) {
       buttons.push(html`<button class="btn btn-danger-ghost btn-xs" type="button" data-action="uninstall" data-id="${inst.id}">${icon('trash', 12)}<span>${t('卸载')}</span></button>`);
     }
     return buttons;

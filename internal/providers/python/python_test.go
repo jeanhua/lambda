@@ -608,6 +608,41 @@ func TestUpgradeAndUninstall(t *testing.T) {
 	}
 }
 
+func TestPlanUninstallManualNonManaged(t *testing.T) {
+	rt, _ := newTestRuntime(t, &fakeExecutor{look: map[string]string{}}, nil)
+	p := &Provider{}
+	external := filepath.Join(t.TempDir(), "external-python")
+	writeTestFile(t, filepath.Join(external, "python.exe"), "stub-python")
+	inst := domain.Installation{
+		Provider: providerID,
+		Name:     "Python 3.12.7",
+		Version:  "3.12.7",
+		Path:     external,
+		Managed:  false,
+		Active:   true,
+	}
+	plan, err := p.PlanUninstall(context.Background(), rt, inst)
+	if err != nil {
+		t.Fatalf("PlanUninstall: %v", err)
+	}
+	if !plan.Manual || !plan.Destructive || plan.Operation != "uninstall" || plan.Provider != providerID {
+		t.Errorf("manual plan metadata = %+v", plan.Plan)
+	}
+	if len(plan.Commands) != 1 || !strings.Contains(plan.Commands[0], external) {
+		t.Errorf("Commands = %v", plan.Commands)
+	}
+	if !strings.Contains(strings.Join(plan.Warnings, "\n"), "激活") {
+		t.Errorf("Warnings missing active note: %v", plan.Warnings)
+	}
+	var me planner.ErrManualAction
+	if _, err := plan.Apply(context.Background(), planner.NopReporter{}); !errors.As(err, &me) {
+		t.Errorf("Apply error = %v, want ErrManualAction", err)
+	}
+	if _, err := os.Stat(external); err != nil {
+		t.Errorf("manual plan must not delete external dir: %v", err)
+	}
+}
+
 func TestStorageAndDiagnose(t *testing.T) {
 	rt, _ := newTestRuntime(t, &fakeExecutor{look: map[string]string{}}, nil)
 	local := filepath.Join(tempDir(t), "local")

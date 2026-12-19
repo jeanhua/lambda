@@ -888,6 +888,7 @@ func applyVcpkgInstall(ctx context.Context, rt *core.Runtime, rep planner.Report
 }
 
 // PlanUninstall plans removal of a Lambda-managed build tool version directory.
+// Non-managed installations produce manual uninstall guidance.
 func (p *Provider) PlanUninstall(ctx context.Context, rt *core.Runtime, inst domain.Installation) (*planner.Plan, error) {
 	if rt == nil {
 		return nil, fmt.Errorf("缺少运行时")
@@ -897,6 +898,9 @@ func (p *Provider) PlanUninstall(ctx context.Context, rt *core.Runtime, inst dom
 	}
 	if inst.Provider != "" && inst.Provider != p.spec.id {
 		return nil, fmt.Errorf("无法卸载其他提供方的安装")
+	}
+	if !inst.Managed {
+		return p.planManualUninstall(rt, inst)
 	}
 	if strings.TrimSpace(rt.Paths.ManagedDir) == "" {
 		return nil, fmt.Errorf("未配置 Lambda 托管目录")
@@ -911,7 +915,7 @@ func (p *Provider) PlanUninstall(ctx context.Context, rt *core.Runtime, inst dom
 		return nil, fmt.Errorf("安装路径为空，无法卸载")
 	}
 	clean := cleanAbs(inst.Path)
-	if !inst.Managed || !core.IsWithin(managedDir, clean) {
+	if !core.IsWithin(managedDir, clean) {
 		return nil, fmt.Errorf("仅支持卸载由 Lambda 托管的 %s 安装: %s", p.spec.name, inst.Path)
 	}
 	if !core.IsWithin(root, clean) || core.SamePath(root, clean) {
@@ -975,6 +979,37 @@ func (p *Provider) PlanUninstall(ctx context.Context, rt *core.Runtime, inst dom
 		}, nil
 	})
 	return plan, nil
+}
+
+func (p *Provider) planManualUninstall(rt *core.Runtime, inst domain.Installation) (*planner.Plan, error) {
+	target, err := core.ValidateManualUninstallPath(rt, inst.Path)
+	if err != nil {
+		return nil, err
+	}
+	version := strings.TrimSpace(inst.Version)
+	if version == "" {
+		version = filepath.Base(target)
+	}
+	warnings := []string{
+		fmt.Sprintf("该 %s 安装不属于 Lambda 托管安装，Lambda 不会自动删除它。", p.spec.name),
+		"手动卸载会永久删除该目录，且无法恢复；若通过系统包管理器、安装程序或其他工具安装，建议优先使用对应工具卸载。",
+		"卸载不会自动清理 PATH、HOME 等环境变量或用户配置，请按需手动调整。",
+	}
+	if inst.Active {
+		warnings = append(warnings, "该安装当前处于激活状态，请先切换或取消激活并关闭占用该目录的进程。")
+	}
+	command := core.ManualRemoveCommand(rt.GOOS, target)
+	summary := fmt.Sprintf("该 %s 安装（%s）位于 Lambda 托管目录之外，Lambda 不会自动删除；请确认路径后手动执行卸载命令。", p.spec.name, target)
+	return planner.ManualPlan(domain.Plan{
+		Provider:          p.spec.id,
+		Operation:         "uninstall",
+		Title:             fmt.Sprintf("手动卸载 %s v%s", p.spec.name, version),
+		Summary:           summary,
+		Warnings:          warnings,
+		Destructive:       true,
+		TargetDescription: target,
+		CreatedAt:         rt.NowTime(),
+	}, []string{command}, summary), nil
 }
 
 func (p *Provider) isSelectedInstallation(rt *core.Runtime, inst domain.Installation, cleanPath string) bool {

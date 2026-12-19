@@ -1045,7 +1045,7 @@ func TestPlanUninstall(t *testing.T) {
 		}
 	})
 
-	t.Run("refuses non-managed and outside paths", func(t *testing.T) {
+	t.Run("refuses invalid paths and guides manual uninstall", func(t *testing.T) {
 		fake := newFakeExecutor()
 		rt, paths, root := newTestRuntime(t, fake)
 		managedRoot := filepath.Join(paths.ManagedDir, "java")
@@ -1059,8 +1059,7 @@ func TestPlanUninstall(t *testing.T) {
 			inst domain.Installation
 			want string
 		}{
-			{"non-managed inside root", domain.Installation{Path: inside, Managed: false}, "Lambda 管理"},
-			{"non-managed outside", domain.Installation{Path: outside, Managed: false}, "Lambda 管理"},
+			{"non-managed inside root", domain.Installation{Path: inside, Managed: false}, "托管目录内"},
 			{"managed outside root", domain.Installation{Path: outside, Managed: true}, "受管目录之外"},
 			{"provider root itself", domain.Installation{Path: managedRoot, Managed: true}, "受管目录之外"},
 			{"other provider root", domain.Installation{Path: otherProvider, Managed: true}, "受管目录之外"},
@@ -1087,6 +1086,24 @@ func TestPlanUninstall(t *testing.T) {
 					t.Errorf("other provider directory was modified: %v", statErr)
 				}
 			})
+		}
+
+		manualInst := domain.Installation{Provider: "java", Name: "Temurin JDK 21.0.5+11", Version: "21.0.5+11", Path: outside, Managed: false, Active: true}
+		plan, err := (&Provider{}).PlanUninstall(context.Background(), rt, manualInst)
+		if err != nil {
+			t.Fatalf("outside non-managed PlanUninstall: %v", err)
+		}
+		if !plan.Manual || !plan.Destructive || len(plan.Commands) == 0 || !strings.Contains(plan.Commands[0], outside) {
+			t.Errorf("manual plan = %+v", plan.Plan)
+		}
+		if !strings.Contains(strings.Join(plan.Warnings, "\n"), "激活") {
+			t.Errorf("Warnings missing active note: %v", plan.Warnings)
+		}
+		if _, err := plan.Apply(context.Background(), nil); err == nil {
+			t.Fatal("manual plan Apply should fail with ErrManualAction")
+		}
+		if _, err := os.Stat(outside); err != nil {
+			t.Errorf("manual plan must not delete outside directory: %v", err)
 		}
 	})
 

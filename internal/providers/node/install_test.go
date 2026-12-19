@@ -423,19 +423,34 @@ func TestPlanUninstall(t *testing.T) {
 		t.Errorf("active uninstall error = %v", err)
 	}
 
-	// Non-managed installations must be refused.
+	// Non-managed installations outside the managed root produce manual guidance.
 	outerDir := filepath.Join(tempDir(t), "external-node")
 	createNodeRoot(t, outerDir, rt.GOOS, true)
 	nonManaged := inst
 	nonManaged.Managed = false
 	nonManaged.Path = outerDir
-	if _, err := p.PlanUninstall(context.Background(), rt, nonManaged); err == nil {
-		t.Error("non-managed uninstall should be refused")
+	manualPlan, err := p.PlanUninstall(context.Background(), rt, nonManaged)
+	if err != nil {
+		t.Fatalf("non-managed PlanUninstall: %v", err)
+	}
+	if !manualPlan.Manual || !manualPlan.Destructive || len(manualPlan.Commands) == 0 || !strings.Contains(manualPlan.Commands[0], outerDir) {
+		t.Errorf("manual plan = %+v", manualPlan.Plan)
+	}
+	if _, err := manualPlan.Apply(context.Background(), planner.NopReporter{}); err == nil {
+		t.Fatal("manual plan Apply should fail with ErrManualAction")
+	}
+	if _, err := os.Stat(outerDir); err != nil {
+		t.Errorf("manual plan must not delete external dir: %v", err)
 	}
 	forgedManaged := nonManaged
 	forgedManaged.Managed = true
 	if _, err := p.PlanUninstall(context.Background(), rt, forgedManaged); err == nil {
 		t.Error("path outside managed root should be refused even when Managed is set")
+	}
+	malformedNonManaged := inst
+	malformedNonManaged.Managed = false
+	if _, err := p.PlanUninstall(context.Background(), rt, malformedNonManaged); err == nil || !strings.Contains(err.Error(), "托管目录内") {
+		t.Errorf("non-managed path inside managed root should be refused: %v", err)
 	}
 
 	// Nested paths and the root itself must be refused.

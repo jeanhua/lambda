@@ -642,6 +642,40 @@ func TestUpgradeAndUninstall(t *testing.T) {
 	}
 }
 
+func TestPlanUninstallManualNonManaged(t *testing.T) {
+	rt, _ := newTestRuntime(t, &fakeExecutor{look: map[string]string{}}, nil)
+	p := &Provider{}
+	external := filepath.Join(t.TempDir(), "external-dotnet")
+	writeTestFile(t, filepath.Join(external, "dotnet.exe"), "stub-dotnet")
+	inst := domain.Installation{
+		Provider: providerID,
+		Name:     ".NET SDK 9.0.100",
+		Version:  "9.0.100",
+		Path:     external,
+		Managed:  false,
+		Active:   true,
+	}
+	plan, err := p.PlanUninstall(context.Background(), rt, inst)
+	if err != nil {
+		t.Fatalf("PlanUninstall: %v", err)
+	}
+	if !plan.Manual || !plan.Destructive || plan.Operation != "uninstall" || plan.Provider != providerID {
+		t.Errorf("manual plan metadata = %+v", plan.Plan)
+	}
+	if len(plan.Commands) != 1 || !strings.Contains(plan.Commands[0], external) {
+		t.Errorf("Commands = %v", plan.Commands)
+	}
+	if !strings.Contains(strings.Join(plan.Warnings, "\n"), "激活") {
+		t.Errorf("Warnings missing active note: %v", plan.Warnings)
+	}
+	if _, err := plan.Apply(context.Background(), planner.NopReporter{}); err == nil {
+		t.Errorf("Apply error = %v, want ErrManualAction", err)
+	}
+	if _, err := os.Stat(external); err != nil {
+		t.Errorf("manual plan must not delete external dir: %v", err)
+	}
+}
+
 func TestChannelReleaseSupportsNewMetadataFormat(t *testing.T) {
 	archive := makeZip(t, map[string]string{"dotnet.exe": "stub-dotnet"})
 	sha := sha512Hex(archive)

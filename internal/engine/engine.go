@@ -435,9 +435,9 @@ func (e *Engine) PlanUpgrade(ctx context.Context, provider, installationID strin
 	return e.registerPlan(plan), nil
 }
 
-// PlanUninstall builds an uninstall plan. Only Lambda-managed installations
-// can be removed automatically; system-managed toolchains only expose manual
-// guidance plans.
+// PlanUninstall builds an uninstall plan. Lambda-managed installations are
+// removed automatically; non-managed installations only expose manual
+// uninstall guidance plans with commands the user runs themselves.
 func (e *Engine) PlanUninstall(ctx context.Context, provider, installationID string) (domain.Plan, error) {
 	p, err := e.requireProvider(provider)
 	if err != nil {

@@ -216,6 +216,73 @@ func TestResolveInstallRoot(t *testing.T) {
 	}
 }
 
+func TestValidateManualUninstallPathAndCommands(t *testing.T) {
+	root := t.TempDir()
+	paths := Paths{
+		Home:          filepath.Join(root, "home"),
+		ConfigDir:     filepath.Join(root, "config"),
+		DataDir:       filepath.Join(root, "data"),
+		CacheDir:      filepath.Join(root, "cache"),
+		ManagedDir:    filepath.Join(root, "data", "toolchains"),
+		DownloadsDir:  filepath.Join(root, "cache", "downloads"),
+		SnapshotsDir:  filepath.Join(root, "data", "snapshots"),
+		QuarantineDir: filepath.Join(root, "data", "quarantine"),
+		TasksDir:      filepath.Join(root, "data", "tasks"),
+	}
+	rt := NewRuntime(paths, nil, nil, "test")
+	customDir := filepath.Join(root, "custom-go")
+	if err := os.MkdirAll(customDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ValidateManualUninstallPath(rt, customDir); err != nil || got != customDir {
+		t.Fatalf("valid path = (%q, %v)", got, err)
+	}
+	filePath := filepath.Join(root, "file.txt")
+	if err := os.WriteFile(filePath, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rootPath := filepath.VolumeName(root) + string(filepath.Separator)
+	cases := []struct {
+		name string
+		raw  string
+	}{
+		{"empty", "  "},
+		{"relative", filepath.Join("relative", "go")},
+		{"volume root", rootPath},
+		{"protected home", paths.Home},
+		{"protected managed", paths.ManagedDir},
+		{"inside managed", filepath.Join(paths.ManagedDir, "go", "1.24.0")},
+		{"file", filePath},
+	}
+	for _, tc := range cases {
+		if _, err := ValidateManualUninstallPath(rt, tc.raw); err == nil {
+			t.Errorf("%s: expected error for %q", tc.name, tc.raw)
+		}
+	}
+	var broadPath string
+	if runtime.GOOS == "windows" {
+		broadPath = filepath.Join(filepath.VolumeName(root)+string(filepath.Separator), "Windows")
+	} else {
+		broadPath = "/usr"
+	}
+	if _, err := ValidateManualUninstallPath(rt, broadPath); err == nil || !strings.Contains(err.Error(), "系统目录") {
+		t.Errorf("broad system path %q error = %v, want system directory rejection", broadPath, err)
+	}
+
+	winPath := filepath.Join(root, "it's here")
+	winCmd := ManualRemoveCommand("windows", winPath)
+	if !strings.HasPrefix(winCmd, "Remove-Item -LiteralPath '") || !strings.Contains(winCmd, "''") || !strings.HasSuffix(winCmd, "' -Recurse -Force") {
+		t.Errorf("windows command = %q", winCmd)
+	}
+	unixCmd := ManualRemoveCommand("linux", "/opt/it's here")
+	if unixCmd != `rm -rf -- '/opt/it'\''s here'` {
+		t.Errorf("unix command = %q", unixCmd)
+	}
+	if got := ManualShellQuote("darwin", "a b"); got != "'a b'" {
+		t.Errorf("darwin quote = %q", got)
+	}
+}
+
 func TestMergeEnv(t *testing.T) {
 	base := []string{"A=1", "B=2", "A=3", "NOEQ"}
 	merged := MergeEnv(base, map[string]string{"B": "override", "C": "new"})

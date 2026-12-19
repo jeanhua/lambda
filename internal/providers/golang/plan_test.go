@@ -539,6 +539,41 @@ func TestPlanUpgrade(t *testing.T) {
 	}
 }
 
+func TestPlanUninstallManualNonManaged(t *testing.T) {
+	ctx := context.Background()
+	rt := newTestRuntime(t, &fakeExecutor{lookErr: errors.New("no go")}, nil)
+	p := &Provider{}
+	external := filepath.Join(t.TempDir(), "external-go")
+	writeTestFile(t, filepath.Join(external, "bin", "go.exe"), "external-go")
+	inst := domain.Installation{
+		Provider: "go",
+		Name:     "Go 1.24.2",
+		Version:  "go1.24.2",
+		Path:     external,
+		Managed:  false,
+		Active:   true,
+	}
+	plan, err := p.PlanUninstall(ctx, rt, inst)
+	if err != nil {
+		t.Fatalf("PlanUninstall: %v", err)
+	}
+	if !plan.Manual || !plan.Destructive || plan.Operation != "uninstall" || plan.Provider != "go" {
+		t.Errorf("manual plan metadata = %+v", plan.Plan)
+	}
+	if len(plan.Commands) != 1 || !strings.Contains(plan.Commands[0], external) {
+		t.Errorf("Commands = %v", plan.Commands)
+	}
+	if !strings.Contains(strings.Join(plan.Warnings, "\n"), "激活") {
+		t.Errorf("Warnings missing active note: %v", plan.Warnings)
+	}
+	if _, err := plan.Apply(ctx, &recordingReporter{}); err == nil || !strings.Contains(err.Error(), "手动执行命令") {
+		t.Errorf("Apply error = %v, want ErrManualAction", err)
+	}
+	if _, err := os.Stat(external); err != nil {
+		t.Errorf("manual plan must not delete external dir: %v", err)
+	}
+}
+
 func TestPlanUninstallSafety(t *testing.T) {
 	ctx := context.Background()
 	rt := newTestRuntime(t, &fakeExecutor{lookErr: errors.New("no go")}, nil)

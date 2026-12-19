@@ -15,13 +15,16 @@ import (
 
 // PlanUninstall prepares removal of a Lambda-managed JDK directory. Only
 // direct children of <ManagedDir>/java are accepted and active installations
-// are refused.
+// are refused. Non-managed installations produce manual uninstall guidance.
 func (p *Provider) PlanUninstall(ctx context.Context, rt *core.Runtime, inst domain.Installation) (*planner.Plan, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if rt == nil {
+		return nil, fmt.Errorf("缺少运行时")
+	}
 	if !inst.Managed {
-		return nil, fmt.Errorf("只能卸载由 Lambda 管理的 JDK（当前路径不属于受管安装）：%s", inst.Path)
+		return p.planManualUninstall(rt, inst)
 	}
 	if strings.TrimSpace(inst.Path) == "" {
 		return nil, fmt.Errorf("JDK 路径为空，无法卸载")
@@ -80,6 +83,37 @@ func (p *Provider) PlanUninstall(ctx context.Context, rt *core.Runtime, inst dom
 		TargetDescription: cleanPath,
 		CreatedAt:         rt.NowTime(),
 	}, apply), nil
+}
+
+func (p *Provider) planManualUninstall(rt *core.Runtime, inst domain.Installation) (*planner.Plan, error) {
+	target, err := core.ValidateManualUninstallPath(rt, inst.Path)
+	if err != nil {
+		return nil, err
+	}
+	name := installationDisplayName(inst, target)
+	warnings := []string{
+		"该 JDK 不属于 Lambda 托管安装，Lambda 不会自动删除它。",
+		"手动卸载会永久删除该目录，且无法恢复；若通过系统包管理器、SDKMAN! 或其他工具安装，建议优先使用对应工具卸载。",
+		"卸载不会自动清理 JAVA_HOME、PATH 等环境变量，请按需手动调整。",
+	}
+	if inst.Selected {
+		warnings = append(warnings, "该 JDK 当前是 Lambda 选中的版本，卸载后请重新选择并激活其他 JDK。")
+	}
+	if inst.Active {
+		warnings = append(warnings, "该安装当前处于激活状态，请先切换或取消激活并关闭占用该目录的进程。")
+	}
+	command := core.ManualRemoveCommand(rt.GOOS, target)
+	summary := fmt.Sprintf("该 JDK 安装（%s）位于 Lambda 托管目录之外，Lambda 不会自动删除；请确认路径后手动执行卸载命令。", target)
+	return planner.ManualPlan(domain.Plan{
+		Provider:          providerID,
+		Operation:         "uninstall",
+		Title:             "手动卸载 " + name,
+		Summary:           summary,
+		Warnings:          warnings,
+		Destructive:       true,
+		TargetDescription: target,
+		CreatedAt:         rt.NowTime(),
+	}, []string{command}, summary), nil
 }
 
 func installationDisplayName(inst domain.Installation, path string) string {

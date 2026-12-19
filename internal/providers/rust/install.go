@@ -445,18 +445,23 @@ func (p *provider) PlanUpgrade(ctx context.Context, rt *core.Runtime, inst domai
 	return plan, nil
 }
 
-// PlanUninstall implements core.Installer. It only removes managed toolchains
-// inside Lambda's rust root and refuses active installations.
+// PlanUninstall implements core.Installer. It removes managed toolchains
+// inside Lambda's rust root and refuses active installations. Non-managed
+// installations produce manual uninstall guidance (rustup command for system
+// rustup toolchains, directory removal otherwise).
 func (p *provider) PlanUninstall(ctx context.Context, rt *core.Runtime, inst domain.Installation) (*planner.Plan, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if rt == nil {
+		return nil, fmt.Errorf("缺少运行时")
+	}
+	if !inst.Managed || (inst.Source != sourceManaged && inst.Source != "") {
+		return p.planManualUninstall(rt, inst)
+	}
 	managedRoot := managedRootFor(rt)
 	managedRustup := managedRustupHome(rt)
 	managedCargo := managedCargoHome(rt)
-	if !inst.Managed || (inst.Source != sourceManaged && inst.Source != "") {
-		return nil, fmt.Errorf("只能卸载 Lambda 托管的 Rust 工具链，拒绝非托管安装：%s", installationLabel(inst))
-	}
 	if strings.TrimSpace(inst.Path) == "" || !core.IsWithin(managedRoot, inst.Path) {
 		return nil, fmt.Errorf("拒绝卸载位于 Lambda 托管目录之外的 Rust 工具链：%s", inst.Path)
 	}
@@ -527,4 +532,83 @@ func (p *provider) PlanUninstall(ctx context.Context, rt *core.Runtime, inst dom
 		Destructive:       true,
 		TargetDescription: inst.Path,
 	}, apply), nil
+}
+
+func (p *provider) planManualUninstall(rt *core.Runtime, inst domain.Installation) (*planner.Plan, error) {
+	target, err := core.ValidateManualUninstallPath(rt, inst.Path)
+	if err != nil {
+		return nil, err
+	}
+	name := strings.TrimSpace(inst.Name)
+	if inst.Details != nil {
+		if toolchain := strings.TrimSpace(inst.Details["toolchain"]); toolchain != "" {
+			name = toolchain
+		}
+	}
+	if name == "" {
+		name = filepath.Base(target)
+	}
+	warnings := []string{
+		"该 Rust 工具链不属于 Lambda 托管安装，Lambda 不会自动删除它。",
+		"卸载会永久删除该工具链及其组件，且不会自动清理通过 cargo install 安装的全局工具。",
+	}
+	if inst.Source == sourceRustup && validateToolchainDirName(name) == nil {
+		rustupHome := ""
+		cargoHome := ""
+		if inst.Details != nil {
+			rustupHome = strings.TrimSpace(inst.Details["rustupHome"])
+			cargoHome = strings.TrimSpace(inst.Details["cargoHome"])
+		}
+		if rustupHome == "" {
+			rustupHome = systemRustupHome(rt)
+		}
+		if cargoHome == "" {
+			cargoHome = systemCargoHome(rt)
+		}
+		if inst.Active {
+			warnings = append(warnings, "该工具链当前处于激活状态，请先切换工具链或取消激活并关闭占用该目录的进程。")
+		}
+		warnings = append(warnings, "请确认命令中的 RUSTUP_HOME 与 CARGO_HOME；Lambda 不会自动执行该命令。")
+		command := rustupManualUninstallCommand(rt, rustupHome, cargoHome, name)
+		summary := fmt.Sprintf("该 Rust 工具链（%s）由系统 rustup 管理，Lambda 不会自动卸载；请确认环境后手动执行卸载命令。", name)
+		return planner.ManualPlan(domain.Plan{
+			Provider:          providerID,
+			Operation:         "uninstall",
+			Title:             fmt.Sprintf("手动卸载 Rust 工具链（%s）", name),
+			Summary:           summary,
+			Warnings:          warnings,
+			Destructive:       true,
+			TargetDescription: target,
+			CreatedAt:         rt.NowTime(),
+		}, []string{command}, summary), nil
+	}
+	if inst.Active {
+		warnings = append(warnings, "该工具链当前处于激活状态，请先切换工具链或取消激活并关闭占用该目录的进程。")
+	}
+	warnings = append(warnings,
+		"该工具链可能是独立安装或由其他工具管理；若由 rustup 管理，建议优先使用 rustup toolchain uninstall。",
+		"直接删除目录不会自动清理 PATH、RUSTUP_HOME 或 CARGO_HOME 等环境变量。",
+	)
+	command := core.ManualRemoveCommand(rt.GOOS, target)
+	summary := fmt.Sprintf("该 Rust 工具链（%s）位于 Lambda 托管目录之外，Lambda 不会自动删除；请确认路径后手动执行卸载命令。", target)
+	return planner.ManualPlan(domain.Plan{
+		Provider:          providerID,
+		Operation:         "uninstall",
+		Title:             fmt.Sprintf("手动卸载 Rust 工具链（%s）", name),
+		Summary:           summary,
+		Warnings:          warnings,
+		Destructive:       true,
+		TargetDescription: target,
+		CreatedAt:         rt.NowTime(),
+	}, []string{command}, summary), nil
+}
+
+func rustupManualUninstallCommand(rt *core.Runtime, rustupHome, cargoHome, toolchain string) string {
+	quote := func(value string) string { return core.ManualShellQuote(rt.GOOS, value) }
+	if strings.EqualFold(rt.GOOS, "windows") {
+		return fmt.Sprintf("$env:RUSTUP_HOME=%s; $env:CARGO_HOME=%s; rustup toolchain uninstall %s",
+			quote(rustupHome), quote(cargoHome), quote(toolchain))
+	}
+	return fmt.Sprintf("RUSTUP_HOME=%s CARGO_HOME=%s rustup toolchain uninstall %s",
+		quote(rustupHome), quote(cargoHome), quote(toolchain))
 }

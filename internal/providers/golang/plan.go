@@ -372,14 +372,18 @@ func verifyGoTree(root, goos string) error {
 }
 
 // PlanUninstall plans removal of a Lambda-managed Go installation. System
-// installations, non-version directories and the currently active version are
-// refused.
+// installations produce manual uninstall guidance instead of automatic
+// deletion; managed non-version directories and the currently active version
+// are refused.
 func (p *Provider) PlanUninstall(ctx context.Context, rt *core.Runtime, inst domain.Installation) (*planner.Plan, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if rt == nil {
 		return nil, errors.New("缺少运行时")
+	}
+	if !inst.Managed {
+		return p.planManualUninstall(rt, inst)
 	}
 	target, version, err := validateUninstallTarget(rt, inst)
 	if err != nil {
@@ -453,6 +457,37 @@ func (p *Provider) PlanUninstall(ctx context.Context, rt *core.Runtime, inst dom
 		}, nil
 	})
 	return plan, nil
+}
+
+func (p *Provider) planManualUninstall(rt *core.Runtime, inst domain.Installation) (*planner.Plan, error) {
+	target, err := core.ValidateManualUninstallPath(rt, inst.Path)
+	if err != nil {
+		return nil, err
+	}
+	display := NormalizeVersion(inst.Version)
+	if display == "" {
+		display = filepath.Base(target)
+	}
+	warnings := []string{
+		"该 Go 安装不属于 Lambda 托管安装，Lambda 不会自动删除它。",
+		"手动卸载会永久删除该目录，且无法恢复；若通过系统包管理器、安装程序或其他版本管理器安装，建议优先使用对应工具卸载。",
+		"卸载不会自动清理 PATH、GOROOT 或用户环境变量，请按需手动调整。",
+	}
+	if inst.Active {
+		warnings = append(warnings, "该安装当前处于激活状态，请先切换或取消激活并关闭占用该目录的进程。")
+	}
+	command := core.ManualRemoveCommand(rt.GOOS, target)
+	summary := fmt.Sprintf("该 Go 安装（%s）位于 Lambda 托管目录之外，Lambda 不会自动删除；请确认路径后手动执行卸载命令。", target)
+	return planner.ManualPlan(domain.Plan{
+		Provider:          providerID,
+		Operation:         "uninstall",
+		Title:             fmt.Sprintf("手动卸载 Go %s", display),
+		Summary:           summary,
+		Warnings:          warnings,
+		Destructive:       true,
+		TargetDescription: target,
+		CreatedAt:         rt.NowTime(),
+	}, []string{command}, summary), nil
 }
 
 func validateUninstallTarget(rt *core.Runtime, inst domain.Installation) (target, version string, err error) {

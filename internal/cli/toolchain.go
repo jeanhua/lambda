@@ -192,7 +192,7 @@ func newUpgradeCommand(env *cliEnv) *cobra.Command {
 func newUninstallCommand(env *cliEnv) *cobra.Command {
 	return &cobra.Command{
 		Use:   "uninstall <provider> <installation-id>",
-		Short: "卸载由 Lambda 托管的工具链安装",
+		Short: "卸载工具链安装（非 Lambda 托管安装仅生成手动卸载指引）",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := env.getApp()

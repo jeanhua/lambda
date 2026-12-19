@@ -815,8 +815,31 @@ func TestPlanUninstallSafety(t *testing.T) {
 	}
 	nonManaged := inst
 	nonManaged.Managed = false
-	if _, err := p.PlanUninstall(context.Background(), rt, nonManaged); err == nil || !strings.Contains(err.Error(), "仅支持卸载由 Lambda 托管") {
+	if _, err := p.PlanUninstall(context.Background(), rt, nonManaged); err == nil || !strings.Contains(err.Error(), "托管目录内") {
 		t.Errorf("non-managed error = %v", err)
+	}
+	externalRoot := filepath.Join(base, "external-gh")
+	writeFile(t, filepath.Join(externalRoot, "bin", "gh.exe"), "gh")
+	external := inst
+	external.Managed = false
+	external.Path = externalRoot
+	manualPlan, err := p.PlanUninstall(context.Background(), rt, external)
+	if err != nil {
+		t.Fatalf("external PlanUninstall: %v", err)
+	}
+	if !manualPlan.Manual || len(manualPlan.Commands) != 1 || !strings.Contains(manualPlan.Commands[0], externalRoot) {
+		t.Errorf("manual plan = %+v", manualPlan.Plan)
+	}
+	if _, err := manualPlan.Apply(context.Background(), planner.NopReporter{}); err == nil {
+		t.Fatal("manual plan Apply should fail with ErrManualAction")
+	} else {
+		var me planner.ErrManualAction
+		if !errors.As(err, &me) {
+			t.Errorf("Apply error = %T %v, want ErrManualAction", err, err)
+		}
+	}
+	if _, err := os.Stat(externalRoot); err != nil {
+		t.Errorf("manual plan must not delete external dir: %v", err)
 	}
 	outside := inst
 	outside.Path = filepath.Join(base, "outside")
