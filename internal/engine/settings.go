@@ -81,11 +81,17 @@ func (e *Engine) SetWorkspaceRoots(ctx context.Context, roots []string) error {
 		}
 	}
 	e.activationMu.Lock()
-	defer e.activationMu.Unlock()
-	return e.Store.Mutate(func(st *store.State) error {
+	err := e.Store.Mutate(func(st *store.State) error {
 		st.Settings.WorkspaceRoots = cleaned
 		return nil
 	})
+	e.activationMu.Unlock()
+	if err != nil {
+		return err
+	}
+	// Workspace artifacts are part of dependency statistics.
+	e.InvalidateDepsCache()
+	return nil
 }
 
 // SetScanDirs validates and persists the manual toolchain detection

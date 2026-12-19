@@ -49,6 +49,7 @@ export async function render(container, ctx) {
   let alive = true;
   let refreshTimer = 0;
   let offFinish = () => {};
+  let offDeps = () => {};
 
   const locations = () => report?.locations || [];
   const relocatable = () => locations().filter((l) => l.relocatable && l.exists !== false);
@@ -76,14 +77,14 @@ export async function render(container, ctx) {
 
   // ---- Data loading --------------------------------------------------------
 
-  async function loadScan(quiet = false) {
+  async function loadScan(force = false, quiet = false) {
     if (!quiet) {
       scanning = true;
       scanError = '';
       renderAll();
     }
     try {
-      const rep = await api.depsScan();
+      const rep = force ? await api.depsRefresh() : await api.depsScan();
       if (!alive) return;
       report = rep;
       scanError = '';
@@ -282,7 +283,7 @@ export async function render(container, ctx) {
         <div class="card-head">
           <div>
             <div class="card-title">${icon('deps', 17)}<span>存储位置</span><span class="count-pill">${all.length}</span></div>
-            <div class="card-sub">项目产物仅在你配置的工作区根目录内扫描；“移入隔离区”可随时恢复，永久删除不可撤销。</div>
+            <div class="card-sub">项目产物仅在你配置的工作区根目录内扫描；统计结果会缓存并在后台定期更新，点击「重新扫描」可立即刷新。“移入隔离区”可随时恢复，永久删除不可撤销。</div>
           </div>
           <div class="row" style="gap:4px">
             <button class="tab-pill ${kindFilter === 'all' ? 'active' : ''}" type="button" data-filter="all">全部 ${counts.all}</button>
@@ -473,7 +474,7 @@ export async function render(container, ctx) {
 
     switch (action) {
       case 'scan':
-        await loadScan(false);
+        await loadScan(true, false);
         break;
       case 'refresh-quarantine':
         await loadQuarantine(false);
@@ -562,16 +563,25 @@ export async function render(container, ctx) {
     refreshTimer = window.setTimeout(() => {
       refreshTimer = 0;
       if (!alive) return;
-      loadScan(true);
+      loadScan(false, true);
       loadQuarantine(true);
     }, 350);
   });
 
-  await Promise.all([loadScan(false), loadQuarantine(false)]);
+  offDeps = api.onDepsEvent((rep) => {
+    if (!alive || !rep || scanning) return;
+    report = rep;
+    scanError = '';
+    pruneSelected();
+    renderAll();
+  });
+
+  await Promise.all([loadScan(false, false), loadQuarantine(false)]);
 
   return () => {
     alive = false;
     if (refreshTimer) window.clearTimeout(refreshTimer);
     offFinish();
+    offDeps();
   };
 }

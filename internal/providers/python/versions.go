@@ -18,9 +18,11 @@ import (
 
 const (
 	// ReleaseURL lists python-build-standalone releases. Each release carries
-	// prebuilt CPython archives for Windows, Linux and macOS with SHA-256
-	// digests.
-	ReleaseURL = "https://api.github.com/repos/astral-sh/python-build-standalone/releases?per_page=30"
+	// prebuilt CPython archives for all maintained Python branches (Windows,
+	// Linux and macOS) with SHA-256 digests. A single release is several
+	// megabytes of JSON, so only fetch the latest one; fetching dozens of
+	// releases both exceeds the response limit and times out on slow networks.
+	ReleaseURL = "https://api.github.com/repos/astral-sh/python-build-standalone/releases?per_page=1"
 
 	maxReleasesBytes = 24 << 20
 )

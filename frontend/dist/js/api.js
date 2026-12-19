@@ -39,6 +39,7 @@ export const api = {
   planConfigImportText: (text) => Service.PlanConfigImportText(text),
 
   depsScan: () => Service.DepsScan(),
+  depsRefresh: () => Service.DepsRefresh(),
   planCleanup: (req) => Service.PlanCleanup(req),
   listQuarantine: () => Service.ListQuarantine(),
   planRestoreQuarantine: (id) => Service.PlanRestoreQuarantine(id),
@@ -73,16 +74,25 @@ export function errorText(err) {
   return String(err);
 }
 
-/**
- * Subscribe to live task events emitted by the engine. Wails delivers an
- * event object whose payload sits in `.data`; tolerate both shapes.
- */
-export function onTaskEvent(callback) {
+function onWailsEvent(name, callback) {
   if (!Events || typeof Events.On !== 'function') return () => {};
   const handler = (ev) => {
     const data = ev && typeof ev === 'object' && 'data' in ev ? ev.data : ev;
     if (data && typeof data === 'object') callback(data);
   };
-  const off = Events.On('lambda:task', handler);
+  const off = Events.On(name, handler);
   return typeof off === 'function' ? off : () => {};
+}
+
+/**
+ * Subscribe to live task events emitted by the engine. Wails delivers an
+ * event object whose payload sits in `.data`; tolerate both shapes.
+ */
+export function onTaskEvent(callback) {
+  return onWailsEvent('lambda:task', callback);
+}
+
+/** Subscribe to refreshed dependency/storage statistics from background scans. */
+export function onDepsEvent(callback) {
+  return onWailsEvent('lambda:deps', callback);
 }

@@ -31,7 +31,7 @@ const NAV = [
   { id: 'deps', label: '依赖与空间', icon: 'deps', title: '依赖与空间', subtitle: '查看缓存占用、清理与迁移、管理全局包与隔离区' },
   { id: 'doctor', label: '健康诊断', icon: 'doctor', title: '健康诊断', subtitle: '检查 PATH、环境变量与工具链配置' },
   { id: 'tasks', label: '任务与日志', icon: 'tasks', title: '任务与日志', subtitle: '查看执行中的任务、历史记录与日志' },
-  { id: 'settings', label: '设置与关于', icon: 'settings', title: '设置与关于', subtitle: '工作区、数据目录与版本信息' },
+  { id: 'settings', label: '设置与关于', icon: 'settings', title: '设置与关于', subtitle: '工作区、数据目录、检测目录与外观' },
 ];
 
 const PAGES = {

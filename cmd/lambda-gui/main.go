@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 
@@ -37,6 +38,12 @@ func run() error {
 	if err != nil {
 		return err
 	}
+
+	// Keep the dependency/storage statistics warm in the background while the
+	// desktop app is running. The goroutine stops when the app exits.
+	bgCtx, stopBackground := context.WithCancel(context.Background())
+	defer stopBackground()
+	go core.Engine.StartDepsAutoRefresh(bgCtx)
 
 	svc := newService(core)
 	wailsApp := application.New(application.Options{

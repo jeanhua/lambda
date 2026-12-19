@@ -114,11 +114,22 @@ export function ConfigTest(req) {
 }
 
 /**
- * DepsScan measures caches, global package directories and project artifacts.
+ * DepsScan returns cached storage statistics when still fresh, otherwise it
+ * measures caches, global package directories and project artifacts.
  * @returns {$CancellablePromise<domain$0.StorageReport>}
  */
 export function DepsScan() {
     return $Call.ByID(814072374).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType9($result);
+    }));
+}
+
+/**
+ * DepsRefresh forces a fresh storage scan, ignoring the cached report.
+ * @returns {$CancellablePromise<domain$0.StorageReport>}
+ */
+export function DepsRefresh() {
+    return $Call.ByID(3834355058).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType9($result);
     }));
 }

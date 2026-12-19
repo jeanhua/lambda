@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -35,6 +36,11 @@ func (s *Service) attach(w *application.App) {
 	s.app.Engine.OnTaskEvent(func(ev domain.TaskEvent) {
 		if w != nil {
 			w.Event.Emit("lambda:task", ev)
+		}
+	})
+	s.app.Engine.OnDepsUpdated(func(report domain.StorageReport) {
+		if w != nil {
+			w.Event.Emit("lambda:deps", report)
 		}
 	})
 }
@@ -222,9 +228,15 @@ func (s *Service) PlanConfigImportText(ctx context.Context, text string) (domain
 
 // ---- Dependencies & storage ------------------------------------------------
 
-// DepsScan measures caches, global package directories and project artifacts.
+// DepsScan returns cached storage statistics when still fresh, otherwise it
+// measures caches, global package directories and project artifacts.
 func (s *Service) DepsScan(ctx context.Context) (domain.StorageReport, error) {
-	return s.app.Engine.DepsScan(ctx)
+	return s.app.Engine.DepsScanCached(ctx)
+}
+
+// DepsRefresh forces a fresh storage scan, ignoring the cached report.
+func (s *Service) DepsRefresh(ctx context.Context) (domain.StorageReport, error) {
+	return s.app.Engine.RefreshDepsCache(ctx)
 }
 
 // PlanCleanup builds a plan to quarantine or permanently delete storage.
@@ -293,6 +305,9 @@ func (s *Service) PickDirectory(ctx context.Context, title string) (string, erro
 		CanChooseFiles(false).
 		PromptForSingleSelection()
 	if err != nil {
+		if isDialogCancelled(err) {
+			return "", nil
+		}
 		return "", fmt.Errorf("打开目录选择框失败: %w", err)
 	}
 	return path, nil
@@ -313,6 +328,9 @@ func (s *Service) PickFile(ctx context.Context, title string) (string, error) {
 		CanChooseFiles(true).
 		PromptForSingleSelection()
 	if err != nil {
+		if isDialogCancelled(err) {
+			return "", nil
+		}
 		return "", fmt.Errorf("打开文件选择框失败: %w", err)
 	}
 	return path, nil
@@ -357,6 +375,9 @@ func (s *Service) SaveTextFile(ctx context.Context, defaultName, content string)
 		SetFilename(filepath.Base(defaultName)).
 		PromptForSingleSelection()
 	if err != nil {
+		if isDialogCancelled(err) {
+			return "", nil
+		}
 		return "", fmt.Errorf("打开保存对话框失败: %w", err)
 	}
 	if strings.TrimSpace(path) == "" {
@@ -366,4 +387,17 @@ func (s *Service) SaveTextFile(ctx context.Context, defaultName, content string)
 		return "", fmt.Errorf("写入文件失败: %w", err)
 	}
 	return path, nil
+}
+
+// isDialogCancelled reports whether a native dialog error only means the user
+// closed or cancelled the chooser (Wails surfaces this as "cancelled by user").
+func isDialogCancelled(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "cancel") || strings.Contains(msg, "取消")
 }

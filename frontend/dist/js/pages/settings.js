@@ -1,5 +1,5 @@
-// Settings & about page: workspace roots, data directories, appearance and
-// application/build metadata.
+// Settings page: tabbed sections for workspace roots, data directory,
+// manually scanned toolchain directories, appearance, environment and about.
 
 import { html, toHtml } from '../html.js';
 import { icon } from '../icons.js';
@@ -29,6 +29,14 @@ const PATH_ROWS = [
   ['stateFile', '状态文件'],
 ];
 
+const TABS = [
+  { id: 'workspace', label: '工作区', icon: 'folder' },
+  { id: 'datadir', label: '数据目录', icon: 'deps' },
+  { id: 'scan', label: '检测目录', icon: 'search' },
+  { id: 'about', label: '外观与关于', icon: 'info' },
+];
+const TAB_IDS = new Set(TABS.map((tab) => tab.id));
+
 export async function render(container, ctx) {
   let settings = null;
   let info = ctx.state.info || null;
@@ -38,6 +46,8 @@ export async function render(container, ctx) {
   let savedRoots = [];
   let providers = [];
   let alive = true;
+  let activeTab = TAB_IDS.has(ctx?.param) ? ctx.param : 'workspace';
+  let scanProvider = '';
 
   const isWindows = () => (info?.os || settings?.platform || '').toLowerCase().includes('win');
   const sameRoot = (a, b) => (isWindows() ? a.toLowerCase() === b.toLowerCase() : a === b);
@@ -71,6 +81,30 @@ export async function render(container, ctx) {
     } finally {
       loading = false;
       renderAll();
+    }
+  }
+
+  function providerEntries() {
+    const entries = [];
+    const seen = new Set();
+    for (const p of providers) {
+      if (p && p.id && !seen.has(p.id)) {
+        seen.add(p.id);
+        entries.push({ id: p.id, name: p.name || providerName(p.id) || p.id });
+      }
+    }
+    for (const id of Object.keys(settings?.scanDirs || {})) {
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        entries.push({ id, name: providerName(id) || id });
+      }
+    }
+    return entries;
+  }
+
+  function ensureScanProvider(entries) {
+    if (!scanProvider || !entries.some((entry) => entry.id === scanProvider)) {
+      scanProvider = entries.length > 0 ? entries[0].id : '';
     }
   }
 
@@ -129,43 +163,6 @@ export async function render(container, ctx) {
       </section>`;
   }
 
-  function renderAboutCard() {
-    const themeMode = typeof ctx.getThemeMode === 'function' ? ctx.getThemeMode() : ctx.getTheme();
-    return html`
-      <section class="card">
-        <div class="card-body stack" style="gap:16px">
-          <div class="about-logo">
-            <img class="brand-mark" src="./logo.png" alt="" aria-hidden="true" draggable="false">
-            <div>
-              <h3>${info?.name || 'Lambda'}</h3>
-              <p>模块化工具链管理器 · 检测、安装、配置与清理</p>
-            </div>
-          </div>
-          <div class="about-grid">
-            <div class="about-item"><div class="k">版本</div><div class="v">${info?.version || 'dev'}</div></div>
-            <div class="about-item"><div class="k">应用标识</div><div class="v mono">${info?.identifier || 'cn.jeanhua.lambda'}</div></div>
-            <div class="about-item"><div class="k">运行环境</div><div class="v">${info?.goVersion || '—'} · ${info?.os || '—'}/${info?.arch || '—'}</div></div>
-            <div class="about-item"><div class="k">构建提交</div><div class="v mono">${info?.commit || '—'}</div></div>
-            <div class="about-item"><div class="k">构建时间</div><div class="v">${info?.buildDate ? formatTime(info.buildDate, true) : '—'}</div></div>
-            <div class="about-item"><div class="k">开源许可证</div><div class="v">Apache License 2.0</div></div>
-          </div>
-          <div>
-            <div class="field-label" style="margin-bottom:6px">外观主题</div>
-            <div class="segmented" role="group" aria-label="外观主题">
-              <button type="button" class="${themeMode === 'system' ? 'active' : ''}" data-theme-set="system">${icon('monitor', 14)} 跟随系统</button>
-              <button type="button" class="${themeMode === 'dark' ? 'active' : ''}" data-theme-set="dark">${icon('moon', 14)} 深色</button>
-              <button type="button" class="${themeMode === 'light' ? 'active' : ''}" data-theme-set="light">${icon('sun', 14)} 浅色</button>
-            </div>
-            <div class="field-desc">默认跟随系统的深浅色设置；选择深色或浅色后固定使用该主题。</div>
-          </div>
-          <div class="muted" style="font-size:12.5px;line-height:1.7">
-            Lambda 以 Apache License 2.0 发布。所有安装、配置修改、清理与迁移操作都会先生成方案并经你确认后执行；
-            被安装的工具链由其各自许可证约束。界面完全由静态 HTML、CSS 与原生 ES 模块构成，不依赖前端框架或 Node.js 运行时。
-          </div>
-        </div>
-      </section>`;
-  }
-
   function renderDataDirCard() {
     const paths = settings?.paths || {};
     const portable = !!settings?.portable;
@@ -182,7 +179,6 @@ export async function render(container, ctx) {
             <div class="card-title">${icon('deps', 17)}<span>数据目录</span>${badgeHtml}</div>
             <div class="card-sub">受管工具链、下载缓存、状态文件、任务记录与隔离区都位于数据目录下。修改后可选择自动迁移现有数据，迁移方案会先预览再执行。</div>
           </div>
-          <button class="btn btn-ghost btn-sm" type="button" data-action="reload">${icon('refresh', 14)}<span>刷新</span></button>
         </div>
         <div class="card-body stack" style="gap:14px">
           ${portable
@@ -206,8 +202,20 @@ export async function render(container, ctx) {
           ${defaultDir && defaultDir !== currentDir && !portable
             ? html`<div class="field-desc">默认数据目录：<span class="mono">${defaultDir}</span>（清空输入框或直接填写默认目录可恢复默认）</div>`
             : ''}
-          <div class="table-wrap">${renderPathsTable()}</div>
         </div>
+      </section>`;
+  }
+
+  function renderPathsCard() {
+    return html`
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">${icon('folder', 17)}<span>目录位置</span></div>
+            <div class="card-sub">当前生效的 Lambda 配置、数据、缓存、快照与任务路径。</div>
+          </div>
+        </div>
+        <div class="card-body flush"><div class="table-wrap">${renderPathsTable()}</div></div>
         ${settings?.platform ? html`<div class="card-foot"><span class="muted" style="font-size:12px">当前平台：${settings.platform}</span></div>` : ''}
       </section>`;
   }
@@ -217,63 +225,168 @@ export async function render(container, ctx) {
     return Array.isArray(dirs) ? dirs : [];
   }
 
-  function renderScanDirsCard() {
-    const ids = [];
-    const seen = new Set();
-    for (const p of providers) {
-      if (p && p.id && !seen.has(p.id)) {
-        seen.add(p.id);
-        ids.push(p.id);
-      }
-    }
-    for (const id of Object.keys(settings?.scanDirs || {})) {
-      if (id && !seen.has(id)) {
-        seen.add(id);
-        ids.push(id);
-      }
-    }
-    const total = ids.reduce((sum, id) => sum + scanDirsList(id).length, 0);
+  function scanInputPlaceholder(provider) {
+    const label = providerName(provider) || provider;
+    return `输入 ${label} 的目录绝对路径，例如 D:\\Python312 或 /opt/go`;
+  }
+
+  function renderScanDirsTab() {
+    const entries = providerEntries();
+    ensureScanProvider(entries);
+    const configured = entries.filter((entry) => scanDirsList(entry.id).length > 0);
+    const total = configured.reduce((sum, entry) => sum + scanDirsList(entry.id).length, 0);
+    const currentName = providerName(scanProvider) || scanProvider;
+    return html`
+      <div class="stack" style="gap:16px">
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">${icon('plus', 17)}<span>添加检测目录</span></div>
+              <div class="card-sub">即使没有设置 PATH、GOROOT、JAVA_HOME、PYTHONHOME、DOTNET_ROOT 等环境变量，Lambda 也会扫描这里指定的目录来发现工具链。</div>
+            </div>
+          </div>
+          <div class="card-body stack" style="gap:10px">
+            ${entries.length === 0
+              ? infoBanner('未获取到工具链提供者列表。', 'info', 'folder')
+              : html`
+                <div class="input-group" style="flex-wrap:wrap">
+                  <select class="select" data-scan-provider aria-label="选择工具链" style="flex:0 1 220px">
+                    ${entries.map((entry) => html`<option value="${entry.id}" ${entry.id === scanProvider ? 'selected' : ''}>${entry.name}（${entry.id}）</option>`)}
+                  </select>
+                  <input class="input" data-scan-input type="text" placeholder="${scanInputPlaceholder(scanProvider)}" autocomplete="off" spellcheck="false">
+                  <button class="btn btn-ghost" type="button" data-action="browse-scan-dir">${icon('folder', 15)}<span>选择目录…</span></button>
+                  <button class="btn btn-primary" type="button" data-action="add-scan-dir">${icon('plus', 15)}<span>添加</span></button>
+                </div>
+                <div class="field-desc">目录必须存在且为绝对路径，每个工具链最多 50 个，保存时会自动规范化并去重；可填写工具链根目录或其上级目录。按 Enter 也可添加，保存后重新扫描即可发现对应工具链。</div>`}
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">${icon('folder', 17)}<span>已配置的检测目录</span><span class="count-pill">${total}</span></div>
+              <div class="card-sub">仅列出已配置目录的工具链；也可以在命令行使用 <span class="mono">lambda settings scan-dir</span> 管理。</div>
+            </div>
+          </div>
+          <div class="card-body stack" style="gap:12px">
+            ${entries.length === 0
+              ? infoBanner('未获取到工具链提供者列表。', 'info', 'folder')
+              : configured.length === 0
+                ? infoBanner('尚未为任何工具链配置手动检测目录。', 'info', 'folder')
+                : configured.map((entry) => {
+                  const dirs = scanDirsList(entry.id);
+                  return html`
+                    <div class="stack" style="gap:6px">
+                      <div class="row" style="gap:8px;align-items:baseline">
+                        <strong>${entry.name}</strong>
+                        <span class="muted mono" style="font-size:12px">${entry.id}</span>
+                        <span class="muted" style="font-size:12px">${dirs.length} 个目录</span>
+                      </div>
+                      <div class="root-list" style="margin-bottom:0">
+                        ${dirs.map((dir, idx) => html`
+                          <div class="root-row">
+                            <span class="root-path">${dir}</span>
+                            <button class="icon-btn" type="button" data-scan-remove="${entry.id}" data-scan-index="${idx}" title="移除目录" aria-label="移除 ${entry.name} 检测目录 ${dir}">${icon('trash', 15)}</button>
+                          </div>`)}
+                      </div>
+                    </div>`;
+                })}
+          </div>
+        </section>
+      </div>`;
+  }
+
+  function renderAppearanceCard() {
+    const themeMode = typeof ctx.getThemeMode === 'function' ? ctx.getThemeMode() : ctx.getTheme();
     return html`
       <section class="card">
         <div class="card-head">
           <div>
-            <div class="card-title">${icon('folder', 17)}<span>手动检测目录</span><span class="count-pill">${total}</span></div>
-            <div class="card-sub">即使没有设置 PATH、GOROOT、JAVA_HOME、DOTNET_ROOT 等环境变量，Lambda 也会扫描这里指定的目录。可填写工具链根目录（如包含 bin 或可执行文件的目录）或其上级目录。</div>
+            <div class="card-title">${icon('sun', 17)}<span>外观主题</span></div>
+            <div class="card-sub">默认跟随系统的深浅色设置；选择深色或浅色后固定使用该主题。</div>
           </div>
         </div>
-        <div class="card-body stack" style="gap:12px">
-          ${ids.length === 0
-            ? infoBanner('未获取到工具链提供者列表。', 'info', 'folder')
-            : ids.map((id) => {
-              const dirs = scanDirsList(id);
-              const label = providerName(id) || id;
-              return html`
-                <div class="root-row" style="align-items:flex-start">
-                  <div class="stack grow" style="gap:6px;min-width:0">
-                    <div class="row" style="gap:8px">
-                      <strong>${label}</strong>
-                      <span class="muted mono" style="font-size:12px">${id}</span>
-                      ${dirs.length === 0 ? html`<span class="muted" style="font-size:12px">未配置</span>` : ''}
-                    </div>
-                    ${dirs.length > 0 ? html`
-                      <div class="root-list">
-                        ${dirs.map((dir, idx) => html`
-                          <div class="root-row">
-                            <span class="root-path">${dir}</span>
-                            <button class="icon-btn" type="button" data-scan-remove="${id}" data-scan-index="${idx}" title="移除目录" aria-label="移除 ${label} 检测目录 ${dir}">${icon('trash', 15)}</button>
-                          </div>`)}
-                      </div>` : ''}
-                    <div class="input-group">
-                      <input class="input" data-scan-input="${id}" type="text" placeholder="输入 ${label} 的检测目录绝对路径" autocomplete="off" spellcheck="false">
-                      <button class="btn btn-ghost btn-sm" type="button" data-action="browse-scan-dir" data-provider="${id}">${icon('folder', 14)}<span>选择</span></button>
-                      <button class="btn btn-soft btn-sm" type="button" data-action="add-scan-dir" data-provider="${id}">${icon('plus', 14)}<span>添加</span></button>
-                    </div>
-                  </div>
-                </div>`;
-            })}
-          <div class="field-desc">目录必须存在且为绝对路径，保存时会自动规范化并去重。设置后重新扫描即可发现对应工具链；也可以在命令行使用 <span class="mono">lambda settings scan-dir set &lt;provider&gt; &lt;dir&gt;</span> 管理。</div>
+        <div class="card-body">
+          <div class="segmented" role="group" aria-label="外观主题">
+            <button type="button" class="${themeMode === 'system' ? 'active' : ''}" data-theme-set="system">${icon('monitor', 14)} 跟随系统</button>
+            <button type="button" class="${themeMode === 'dark' ? 'active' : ''}" data-theme-set="dark">${icon('moon', 14)} 深色</button>
+            <button type="button" class="${themeMode === 'light' ? 'active' : ''}" data-theme-set="light">${icon('sun', 14)} 浅色</button>
+          </div>
         </div>
       </section>`;
+  }
+
+  function renderEnvironmentCard() {
+    return html`
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">${icon('terminal', 17)}<span>环境变量</span></div>
+            <div class="card-sub">便携模式与测试/隔离环境可通过环境变量控制。</div>
+          </div>
+        </div>
+        <div class="card-body stack" style="gap:10px;font-size:13px;line-height:1.7">
+          <div><span class="mono">LAMBDA_HOME</span>：便携模式，固定使用 <span class="mono">&lt;root&gt;/{config,data,cache}</span>。</div>
+          <div><span class="mono">LAMBDA_USER_HOME</span>：覆盖用户主目录，便于测试或隔离环境。</div>
+          <div class="field-desc">修改数据目录后，Lambda 会立即切换到新目录并更新受管工具链的激活路径；已打开的其他窗口刷新后生效。</div>
+        </div>
+      </section>`;
+  }
+
+  function renderAboutCard() {
+    return html`
+      <section class="card">
+        <div class="card-body stack" style="gap:16px">
+          <div class="about-logo">
+            <img class="brand-mark" src="./logo.png" alt="" aria-hidden="true" draggable="false">
+            <div>
+              <h3>${info?.name || 'Lambda'}</h3>
+              <p>模块化工具链管理器 · 检测、安装、配置与清理</p>
+            </div>
+          </div>
+          <div class="about-grid">
+            <div class="about-item"><div class="k">版本</div><div class="v">${info?.version || 'dev'}</div></div>
+            <div class="about-item"><div class="k">应用标识</div><div class="v mono">${info?.identifier || 'cn.jeanhua.lambda'}</div></div>
+            <div class="about-item"><div class="k">运行环境</div><div class="v">${info?.goVersion || '—'} · ${info?.os || '—'}/${info?.arch || '—'}</div></div>
+            <div class="about-item"><div class="k">构建提交</div><div class="v mono">${info?.commit || '—'}</div></div>
+            <div class="about-item"><div class="k">构建时间</div><div class="v">${info?.buildDate ? formatTime(info.buildDate, true) : '—'}</div></div>
+            <div class="about-item"><div class="k">开源许可证</div><div class="v">Apache License 2.0</div></div>
+          </div>
+          <div class="muted" style="font-size:12.5px;line-height:1.7">
+            Lambda 以 Apache License 2.0 发布。所有安装、配置修改、清理与迁移操作都会先生成方案并经你确认后执行；
+            被安装的工具链由其各自许可证约束。界面完全由静态 HTML、CSS 与原生 ES 模块构成，不依赖前端框架或 Node.js 运行时。
+          </div>
+        </div>
+      </section>`;
+  }
+
+  function renderTabsBar() {
+    const configured = providerEntries().filter((entry) => scanDirsList(entry.id).length > 0).length;
+    return html`
+      <div class="row-between" style="gap:12px">
+        <div class="tabs grow" role="tablist" aria-label="设置分类">
+          ${TABS.map((tab) => html`
+            <button class="tab ${activeTab === tab.id ? 'active' : ''}" type="button" role="tab" aria-selected="${activeTab === tab.id ? 'true' : 'false'}" data-settings-tab="${tab.id}">
+              ${icon(tab.icon, 15)}<span>${tab.label}</span>
+              ${tab.id === 'scan' && configured > 0 ? html`<span class="count-pill">${configured}</span>` : ''}
+            </button>`)}
+        </div>
+        <button class="btn btn-ghost btn-sm" type="button" data-action="reload" title="重新加载设置">${icon('refresh', 14)}<span>刷新</span></button>
+      </div>`;
+  }
+
+  function renderActiveTab() {
+    if (activeTab === 'datadir') {
+      return html`<div class="stack" style="gap:16px">${renderDataDirCard()}${renderPathsCard()}</div>`;
+    }
+    if (activeTab === 'scan') return renderScanDirsTab();
+    if (activeTab === 'about') {
+      return html`
+        <div class="stack" style="gap:16px">
+          <div class="grid grid-2">${renderAppearanceCard()}${renderEnvironmentCard()}</div>
+          ${renderAboutCard()}
+        </div>`;
+    }
+    return renderRootsCard();
   }
 
   function renderAll() {
@@ -289,25 +402,10 @@ export async function render(container, ctx) {
       return;
     }
     container.innerHTML = toHtml(html`
-      ${error ? errorBanner(error, '部分设置加载失败') : ''}
-      ${renderRootsCard()}
-      ${renderDataDirCard()}
-      ${renderScanDirsCard()}
-      <div class="grid grid-2">
-        <section class="card">
-          <div class="card-head">
-            <div>
-              <div class="card-title">${icon('refresh', 17)}<span>环境变量与覆盖</span></div>
-              <div class="card-sub">可通过环境变量 LAMBDA_HOME 指定便携数据根目录；测试与高级用户可用 LAMBDA_USER_HOME 覆盖用户配置目录。</div>
-            </div>
-          </div>
-          <div class="card-body stack" style="gap:8px;font-size:13px;line-height:1.7">
-            <div><span class="mono">LAMBDA_HOME</span>：便携模式，固定使用 <span class="mono">&lt;root&gt;/{config,data,cache}</span>。</div>
-            <div><span class="mono">LAMBDA_USER_HOME</span>：覆盖用户主目录，便于测试或隔离环境。</div>
-            <div>修改数据目录后，Lambda 会立即切换到新目录并更新受管工具链的激活路径；已打开的其他窗口刷新后生效。</div>
-          </div>
-        </section>
-        ${renderAboutCard()}
+      <div class="stack" style="gap:16px">
+        ${error ? errorBanner(error, '部分设置加载失败') : ''}
+        ${renderTabsBar()}
+        ${renderActiveTab()}
       </div>`);
   }
 
@@ -366,6 +464,11 @@ export async function render(container, ctx) {
     return el instanceof HTMLInputElement ? el.checked : fallback;
   }
 
+  function selectedScanProvider() {
+    const select = container.querySelector('[data-scan-provider]');
+    return select instanceof HTMLSelectElement ? select.value : scanProvider;
+  }
+
   container.addEventListener('click', async (ev) => {
     const target = ev.target instanceof Element ? ev.target : null;
     if (!target) return;
@@ -373,6 +476,16 @@ export async function render(container, ctx) {
     const copyBtn = target.closest('[data-copy-text]');
     if (copyBtn) {
       await copyWithToast(copyBtn.getAttribute('data-copy-text') || '', '已复制路径');
+      return;
+    }
+
+    const tabBtn = target.closest('[data-settings-tab]');
+    if (tabBtn) {
+      const next = tabBtn.getAttribute('data-settings-tab') || '';
+      if (TAB_IDS.has(next) && next !== activeTab) {
+        activeTab = next;
+        renderAll();
+      }
       return;
     }
 
@@ -476,7 +589,7 @@ export async function render(container, ctx) {
         break;
       }
       case 'browse-scan-dir': {
-        const provider = actionBtn.getAttribute('data-provider') || '';
+        const provider = selectedScanProvider();
         if (!provider) break;
         await runAction(actionBtn, '选择中…', async () => {
           const dir = await api.pickDirectory(`选择 ${providerName(provider) || provider} 检测目录`);
@@ -486,15 +599,16 @@ export async function render(container, ctx) {
         break;
       }
       case 'add-scan-dir': {
-        const provider = actionBtn.getAttribute('data-provider') || '';
+        const provider = selectedScanProvider();
         if (!provider) break;
-        const input = container.querySelector(`[data-scan-input="${provider}"]`);
+        const input = container.querySelector('[data-scan-input]');
         const raw = input instanceof HTMLInputElement ? input.value.trim() : '';
         if (!raw) {
           toast('请输入或选择一个目录路径', 'warning', 2400);
           if (input instanceof HTMLInputElement) input.focus();
           break;
         }
+        scanProvider = provider;
         await addScanDir(provider, raw, actionBtn);
         break;
       }
@@ -511,6 +625,14 @@ export async function render(container, ctx) {
         removeOld.disabled = !target.checked;
         if (!target.checked) removeOld.checked = false;
       }
+      return;
+    }
+    if (target instanceof HTMLSelectElement && target.matches('[data-scan-provider]')) {
+      scanProvider = target.value;
+      const input = container.querySelector('[data-scan-input]');
+      if (input instanceof HTMLInputElement) {
+        input.placeholder = scanInputPlaceholder(scanProvider);
+      }
     }
   });
 
@@ -522,10 +644,13 @@ export async function render(container, ctx) {
         addRootFromInput();
         return;
       }
-      const scanProvider = target.getAttribute('data-scan-input');
-      if (scanProvider) {
+      if (target.matches('[data-scan-input]')) {
         ev.preventDefault();
-        addScanDir(scanProvider, target.value, null);
+        const provider = selectedScanProvider();
+        if (provider) {
+          scanProvider = provider;
+          addScanDir(provider, target.value, null);
+        }
         return;
       }
       if (target.matches('[data-new-datadir]')) {
@@ -540,4 +665,3 @@ export async function render(container, ctx) {
 
   return () => { alive = false; };
 }
-

@@ -46,6 +46,15 @@ type Engine struct {
 	activationMu sync.Mutex
 	envMask      map[string]bool
 	quarantineMu sync.Mutex
+
+	depsMu              sync.RWMutex
+	depsScanMu          sync.Mutex
+	depsCache           *domain.StorageReport
+	depsCachedAt        time.Time
+	depsListeners       []func(domain.StorageReport)
+	depsNow             func() time.Time
+	depsTTL             time.Duration
+	depsRefreshInterval time.Duration
 }
 
 // New wires an engine around existing runtime services.
@@ -559,6 +568,9 @@ func (e *Engine) executePlan(ctx context.Context, p *planner.Plan, rep planner.R
 		}
 	}
 	res, err := p.Apply(ctx, rep)
+	// Any attempted plan may add, remove or relocate files that storage and
+	// dependency statistics depend on, even when it fails part-way.
+	e.InvalidateDepsCache()
 	if err != nil {
 		return res, err
 	}

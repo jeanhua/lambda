@@ -227,9 +227,10 @@ type measureResult struct {
 	err   error
 }
 
-// DepsScan measures storage locations and global packages, and returns a
-// report used by the GUI and CLI to display disk usage.
-func (e *Engine) DepsScan(ctx context.Context) (domain.StorageReport, error) {
+// scanDeps measures storage locations and global packages, and returns a
+// report used by the GUI and CLI to display disk usage. Callers that want the
+// engine cache should use DepsScan, DepsScanCached or RefreshDepsCache.
+func (e *Engine) scanDeps(ctx context.Context) (domain.StorageReport, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}

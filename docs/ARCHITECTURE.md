@@ -103,6 +103,7 @@ cmd/lambda (Cobra)          cmd/lambda-gui (Wails v3 + 静态前端)
 
 - `collectLocations` 汇总 provider 的 `StorageLocations` 与工作区扫描产物（ID 去重、规范化路径、更新 `Exists`）。工作区扫描仅在 `Settings.WorkspaceRoots` 下进行，跳过 `.git`/`.hg`/`.svn`/`.idea`/`.vscode`，不跟随符号链接，识别 `node_modules`、Cargo `target`（同级有 `Cargo.toml`）、Maven `target`（同级有 `pom.xml`）、CMake `build`（含 `CMakeCache.txt`）。
 - `DepsScan` 并发（信号量 4）测量每个位置的占用与文件数，同时调用 `GlobalPackages` 并统计包体积（避免与已测位置重复计数），输出分类汇总。
+- 统计结果由引擎缓存（默认 TTL 10 分钟）：GUI 进入页面调用 `DepsScanCached`（未过期直接复用），CLI `lambda deps scan` 始终全量扫描；`RefreshDepsCache` 强制重新统计。桌面端启动时运行 `StartDepsAutoRefresh` 立即并在后台每 5 分钟刷新一次，通过 `lambda:deps` 事件通知已打开的页面；任何成功应用的方案、工作区变更与数据目录迁移都会使缓存失效。
 - 清理（`PlanCleanup`）：支持 `quarantine`（默认）与 `permanent`。执行前重新校验位置安全：
   - 拒绝根目录；拒绝等于或包含受保护目录（Home、Data、Config、Managed、Cache）的路径；拒绝位于 Managed/Data/Config 内的路径；项目产物必须位于某个工作区根目录内且不能等于根目录。
   - `quarantine` 将目录移动到 `<QuarantineDir>/<名称>-<随机>` 并写入 `index.json` 记录；`permanent` 使用 `fsutil.SafeRemoveAll` 永久删除并标记 `Destructive=true`。
@@ -136,7 +137,8 @@ cmd/lambda (Cobra)          cmd/lambda-gui (Wails v3 + 静态前端)
 ## 桌面端（`cmd/lambda-gui` + `frontend/`）
 
 - `cmd/lambda-gui/main.go`：解析版本信息、调用 `app.New`、嵌入前端资源、创建 Wails 应用与主窗口，注册 `lambda:task` 事件桥。
-- `cmd/lambda-gui/service.go`：`Service` 结构作为唯一绑定服务，暴露引擎能力给前端；方法以 `ctx context.Context` 开头（由 Wails 自动注入），返回 `(T, error)`。通过 `wails3 generate bindings -b -clean -d frontend/dist/bindings ./cmd/lambda-gui` 生成纯 JS 绑定（ES 模块，导入 `/wails/runtime.js`）。
+- `cmd/lambda-gui/service.go`：`Service` 结构作为唯一绑定服务，暴露引擎能力给前端；方法以 `ctx context.Context` 开头（由 Wails 自动注入），返回 `(T, error)`。通过 `wails3 generate bindings -b -clean -d frontend/dist/bindings ./cmd/lambda-gui` 生成纯 JS 绑定（ES 模块，导入 `/wails/runtime.js`）。原生文件/目录对话框被用户取消时返回空路径而非错误。
+- `cmd/lambda-gui/main.go`：启动后台存储统计刷新协程（`StartDepsAutoRefresh`），随应用退出取消。
 - `cmd/lambda-gui/wails_windows_{amd64,arm64}.syso`：由 `wails3 generate syso` 生成的 Windows 图标、清单（`asInvoker`、DPI 感知）与版本资源，构建 Windows 目标时自动嵌入；其他平台忽略。
 - `frontend/embed.go`：`//go:embed all:dist` 将纯静态前端嵌入二进制，由 `application.BundledAssetFileServer` 提供；无需开发服务器或 Node。
 - 前端代码位于 `frontend/dist/`：`index.html`、`css/`、`js/`（ES 模块，无框架）、`bindings/`（生成物）。`frontend/tests/` 仅用于 Node 内置测试运行器（`node --test "frontend/tests/*.test.js"`）的可选单元测试。纯函数（格式化、版本过滤、提供者/配置搜索与分组）拆分为 `format.js`、`versionfilter.js`、`providerfilter.js` 以便单测；工具链页与配置页使用可搜索侧边栏，全局 `Ctrl+K` 优先聚焦当前页搜索框。
