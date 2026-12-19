@@ -36,6 +36,14 @@ type npmLsError struct {
 	Summary string `json:"summary"`
 }
 
+type npmOutdatedEntry struct {
+	Current string `json:"current"`
+	Wanted  string `json:"wanted"`
+	Latest  string `json:"latest"`
+}
+
+const npmOutdatedTimeout = 15 * time.Second
+
 func makeRuntime(rt *core.Runtime, root, source string) nodeRuntime {
 	root = cleanAbs(root)
 	inst := domain.Installation{
@@ -399,6 +407,8 @@ func listGlobalPackages(ctx context.Context, rt *core.Runtime, runtime nodeRunti
 }
 
 // GlobalPackages lists globally installed npm packages for the chosen runtime.
+// When the npm registry can be queried, each package is annotated with its
+// latest published version so callers can tell whether an upgrade is needed.
 func (p *Provider) GlobalPackages(ctx context.Context, rt *core.Runtime) ([]domain.GlobalPackage, error) {
 	if rt == nil {
 		return nil, fmt.Errorf("缺少运行时")
@@ -407,7 +417,114 @@ func (p *Provider) GlobalPackages(ctx context.Context, rt *core.Runtime) ([]doma
 	if err != nil {
 		return nil, err
 	}
-	return listGlobalPackages(ctx, rt, runtime)
+	packages, err := listGlobalPackages(ctx, rt, runtime)
+	if err != nil {
+		return nil, err
+	}
+	if len(packages) == 0 {
+		return packages, nil
+	}
+	if outdated, ok := checkOutdatedPackages(ctx, rt, runtime); ok {
+		applyOutdatedVersions(packages, outdated)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return packages, nil
+}
+
+// checkOutdatedPackages asks npm which global packages are behind the
+// registry. The boolean reports whether the result is authoritative; when the
+// registry is unreachable or npm fails, callers keep update status unknown
+// instead of hiding upgrade actions.
+func checkOutdatedPackages(ctx context.Context, rt *core.Runtime, runtime nodeRuntime) (map[string]string, bool) {
+	if err := ctx.Err(); err != nil {
+		return nil, false
+	}
+	res, runErr := runNPM(ctx, rt, runtime, nil, npmOutdatedTimeout, "outdated", "-g", "--json", "--depth=0")
+	if err := ctx.Err(); err != nil {
+		return nil, false
+	}
+	latest, err := parseNpmOutdatedJSON(res.Stdout)
+	if err != nil {
+		return nil, false
+	}
+	// npm outdated exits non-zero when outdated packages are found; a non-zero
+	// exit with an empty result means the command failed for another reason.
+	if runErr != nil && len(latest) == 0 {
+		return nil, false
+	}
+	return latest, true
+}
+
+func parseNpmOutdatedJSON(stdout string) (map[string]string, error) {
+	stdout = strings.TrimSpace(stdout)
+	if stdout == "" {
+		return nil, fmt.Errorf("npm outdated 无输出")
+	}
+	raw, err := decodeJSONObject(stdout)
+	if err != nil {
+		return nil, err
+	}
+	if _, hasError := raw["error"]; hasError {
+		return nil, fmt.Errorf("npm outdated 返回错误")
+	}
+	latest := make(map[string]string, len(raw))
+	for name, msg := range raw {
+		if !validPackageName(name) {
+			continue
+		}
+		var entry npmOutdatedEntry
+		if err := json.Unmarshal(msg, &entry); err != nil {
+			continue
+		}
+		if v := strings.TrimSpace(entry.Latest); v != "" {
+			latest[name] = v
+		}
+	}
+	return latest, nil
+}
+
+func decodeJSONObject(text string) (map[string]json.RawMessage, error) {
+	var raw map[string]json.RawMessage
+	err := json.Unmarshal([]byte(text), &raw)
+	if err != nil {
+		if start := strings.Index(text, "{"); start >= 0 {
+			if end := strings.LastIndex(text, "}"); end > start {
+				if err2 := json.Unmarshal([]byte(text[start:end+1]), &raw); err2 == nil {
+					err = nil
+				}
+			}
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if raw == nil {
+		return nil, fmt.Errorf("npm outdated 输出不是 JSON 对象")
+	}
+	return raw, nil
+}
+
+func applyOutdatedVersions(packages []domain.GlobalPackage, outdated map[string]string) {
+	for i := range packages {
+		pkg := &packages[i]
+		if latest, ok := outdated[pkg.Name]; ok {
+			pkg.LatestVersion = latest
+			pkg.Outdated = !sameNpmVersion(pkg.Version, latest)
+			continue
+		}
+		// npm outdated only reports packages that are behind the registry, so
+		// an installed package absent from its output is already current.
+		if v := strings.TrimSpace(pkg.Version); v != "" {
+			pkg.LatestVersion = v
+			pkg.Outdated = false
+		}
+	}
+}
+
+func sameNpmVersion(a, b string) bool {
+	return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
 }
 
 func validPackageSegment(seg string) bool {
@@ -568,6 +685,9 @@ func (p *Provider) PlanUpgradePackage(ctx context.Context, rt *core.Runtime, pkg
 	target, err := verifyInstalledPackage(ctx, rt, runtime, pkg.Name)
 	if err != nil {
 		return nil, err
+	}
+	if pkg.LatestVersion != "" && !pkg.Outdated && sameNpmVersion(target.Version, pkg.LatestVersion) {
+		return nil, fmt.Errorf("全局 npm 包 %s 已是最新版本 %s，无需升级", target.Name, pkg.LatestVersion)
 	}
 
 	steps := []domain.PlanStep{

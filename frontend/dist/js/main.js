@@ -48,18 +48,63 @@ const state = {
   providers: [],
 };
 
-let theme = 'dark';
+const THEME_STORAGE_KEY = 'lambda.themeMode';
+const LEGACY_THEME_STORAGE_KEY = 'lambda.theme';
+const themeMedia = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+  ? window.matchMedia('(prefers-color-scheme: dark)')
+  : null;
+
+let themeMode = 'system'; // 'system' | 'light' | 'dark'
+let theme = 'dark'; // resolved 'light' | 'dark' actually applied
 let currentCleanup = null;
 let routeSeq = 0;
 let closeNavDrawer = () => {};
 
 // ---- Theme -----------------------------------------------------------------
 
+function normalizeThemeMode(value) {
+  return value === 'light' || value === 'dark' || value === 'system' ? value : 'system';
+}
+
+function resolveTheme(mode) {
+  if (mode === 'light' || mode === 'dark') return mode;
+  return themeMedia ? (themeMedia.matches ? 'dark' : 'light') : 'dark';
+}
+
 function applyTheme(next) {
-  theme = next === 'light' ? 'light' : 'dark';
-  document.documentElement.dataset.theme = theme;
-  try { localStorage.setItem('lambda.theme', theme); } catch { /* ignore */ }
+  themeMode = normalizeThemeMode(next);
+  theme = resolveTheme(themeMode);
+  const root = document.documentElement;
+  root.dataset.theme = theme;
+  root.dataset.themeMode = themeMode;
+  try {
+    // The legacy key stored the resolved theme before follow-system existed;
+    // drop it so old auto-saved defaults cannot pin the theme.
+    localStorage.removeItem(LEGACY_THEME_STORAGE_KEY);
+    if (themeMode === 'system') localStorage.removeItem(THEME_STORAGE_KEY);
+    else localStorage.setItem(THEME_STORAGE_KEY, themeMode);
+  } catch { /* ignore */ }
   updateThemeButtons();
+}
+
+function applySavedTheme() {
+  let saved = 'system';
+  try {
+    saved = normalizeThemeMode(localStorage.getItem(THEME_STORAGE_KEY));
+  } catch { /* ignore */ }
+  applyTheme(saved);
+}
+
+function handleSystemThemeChange() {
+  if (themeMode === 'system') applyTheme('system');
+}
+
+if (themeMedia) {
+  if (typeof themeMedia.addEventListener === 'function') {
+    themeMedia.addEventListener('change', handleSystemThemeChange);
+  } else if (typeof themeMedia.addListener === 'function') {
+    themeMedia.addListener(handleSystemThemeChange);
+  }
 }
 
 function toggleTheme() {
@@ -206,6 +251,7 @@ async function renderRoute() {
     navigate,
     setTheme: applyTheme,
     getTheme: () => theme,
+    getThemeMode: () => themeMode,
     isCurrent: () => seq === routeSeq,
   };
 
@@ -329,8 +375,7 @@ function initTaskDock() {
 // ---- Boot ------------------------------------------------------------------
 
 async function boot() {
-  theme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
-  applyTheme(theme);
+  applySavedTheme();
   renderNav();
   closeNavDrawer = initNavDrawer();
   renderTopbarActions();

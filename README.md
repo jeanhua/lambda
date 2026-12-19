@@ -83,9 +83,19 @@ Windows 上桌面端需要 WebView2 Runtime（Windows 11 通常已预装），�
 - **依赖与空间**：存储占用、全局包、工作区目录、隔离区、清理与迁移；
 - **健康诊断**：Doctor 发现与建议；
 - **任务与日志**：实时进度、日志与历史；
-- **设置与关于**：数据目录、版本信息、主题切换。
+- **设置与关于**：数据目录、版本信息、主题模式（默认跟随系统的深浅色设置，也可固定为深色或浅色）。
 
 桌面端与 CLI 共用状态文件，可以随时在两者之间切换操作。
+
+### 网络与代理
+
+Lambda 的 HTTP 请求（版本列表、下载、镜像连通性测试等）按以下优先级选择代理：
+
+1. 标准代理环境变量 `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` 与 `NO_PROXY`（设置后优先于系统代理）；
+2. 未设置代理环境变量时，自动读取操作系统系统代理：Windows 读取注册表 `Internet Settings`（`ProxyEnable` / `ProxyServer` / `ProxyOverride`），macOS 读取 `scutil --proxy`；
+3. 系统未启用代理时直连。回环地址（`localhost`、`127.0.0.1`、`::1`）始终直连。
+
+系统代理地址支持 `http://`、`socks5://` 以及 Windows 常见的 `host:port` 写法。PAC 自动配置脚本暂不解析；若系统仅配置了 PAC，可手动设置 `HTTPS_PROXY` / `HTTP_PROXY` 环境变量后重启 Lambda。
 
 ### 命令行
 
@@ -176,7 +186,7 @@ internal/
     golang/ rust/ node/ java/ cpp/
   fetch/              经校验的 HTTP 下载与安全归档解压
   fsutil/             原子写入、复制、测量、只读安全删除
-  platform/           OS 路径、进程执行、用户环境修改（注册表 / shell 配置块）
+  platform/           OS 路径、进程执行、系统/环境代理发现、用户环境修改（注册表 / shell 配置块）
   store/              状态与配置快照持久化
   app/                应用装配（共享给 CLI 与 GUI）
   cli/                命令行实现

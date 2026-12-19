@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="dark" data-theme-mode="system">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -8,13 +8,24 @@
   <link rel="icon" type="image/png" href="./favicon.png">
   <link rel="stylesheet" href="./css/app.css">
   <script>
-    // Apply the saved theme before first paint to avoid a flash.
-    try {
-      var savedTheme = localStorage.getItem('lambda.theme');
-      if (savedTheme === 'light' || savedTheme === 'dark') {
-        document.documentElement.dataset.theme = savedTheme;
+    // Resolve the theme before first paint to avoid a flash. The default mode
+    // follows the operating system's light/dark preference.
+    (function () {
+      var mode = 'system';
+      try {
+        var saved = localStorage.getItem('lambda.themeMode');
+        if (saved === 'light' || saved === 'dark' || saved === 'system') mode = saved;
+      } catch (e) { /* ignore */ }
+      var theme = mode;
+      if (mode === 'system') {
+        var media = typeof window.matchMedia === 'function'
+          ? window.matchMedia('(prefers-color-scheme: dark)')
+          : null;
+        theme = media ? (media.matches ? 'dark' : 'light') : 'dark';
       }
-    } catch (e) { /* ignore */ }
+      document.documentElement.dataset.theme = theme;
+      document.documentElement.dataset.themeMode = mode;
+    })();
   </script>
 </head>
 <body>

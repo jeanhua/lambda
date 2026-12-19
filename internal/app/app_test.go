@@ -1,6 +1,7 @@
 package app
 
 import (
+	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -41,5 +42,29 @@ func TestNewDefaultVersionFallback(t *testing.T) {
 	}
 	if a.Info().Version != "dev" {
 		t.Fatalf("expected fallback version dev, got %q", a.Info().Version)
+	}
+}
+
+func TestDefaultHTTPClientUsesProxyResolver(t *testing.T) {
+	for _, key := range []string{
+		"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy",
+		"ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy", "REQUEST_METHOD",
+	} {
+		t.Setenv(key, "")
+	}
+	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:7897")
+
+	client := DefaultHTTPClient()
+	transport, ok := client.Transport.(*http.Transport)
+	if !ok || transport.Proxy == nil {
+		t.Fatalf("DefaultHTTPClient transport missing proxy resolver")
+	}
+	req, err := http.NewRequest(http.MethodGet, "https://go.dev/dl/?mode=json&include=all", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy, err := transport.Proxy(req)
+	if err != nil || proxy == nil || proxy.String() != "http://127.0.0.1:7897" {
+		t.Fatalf("transport.Proxy = %v, %v", proxy, err)
 	}
 }

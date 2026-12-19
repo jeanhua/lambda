@@ -33,6 +33,13 @@ type GlobalPackage struct {
 	Runtime        string `json:"runtime,omitempty"`
 	InstallationID string `json:"installationId,omitempty"`
 	SizeBytes      int64  `json:"sizeBytes,omitempty"`
+	// LatestVersion is the newest version reported by the package registry
+	// when Lambda could determine it (currently npm global packages). It is
+	// empty when update status is unknown.
+	LatestVersion string `json:"latestVersion,omitempty"`
+	// Outdated reports whether LatestVersion is known to be newer than
+	// Version. It is only meaningful when LatestVersion is non-empty.
+	Outdated bool `json:"outdated,omitempty"`
 }
 
 // StorageReport is the result of a storage scan.

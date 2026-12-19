@@ -28,7 +28,7 @@ cmd/lambda (Cobra)          cmd/lambda-gui (Wails v3 + 静态前端)
 - `internal/config`：配置目标抽象 `Target`、预设合并 `MergePreset`、文件编辑器（INI 风格行编辑、Cargo TOML 镜像、Maven XML、`go env` 命令封装）、HTTP 连通性测试。
 - `internal/fetch`：带大小上限的 HTTP GET、SHA-256 校验下载、安全归档解压（zip / tar / tar.gz）。
 - `internal/fsutil`：原子写入、递归复制（保留权限与符号链接）、目录测量、只读安全删除。
-- `internal/platform`：路径解析（`LAMBDA_HOME` / `LAMBDA_USER_HOME`）、子进程执行（Windows `.cmd` 处理）、用户环境修改（Windows 注册表 / Unix shell 配置块）。
+- `internal/platform`：路径解析（`LAMBDA_HOME` / `LAMBDA_USER_HOME`）、子进程执行（Windows `.cmd` 处理）、HTTP 代理发现（代理环境变量优先，其次 Windows 注册表 Internet Settings / macOS `scutil --proxy` 系统代理，回环地址直连）、用户环境修改（Windows 注册表 / Unix shell 配置块）。
 - `internal/store`：`state.json` 持久化（原子写入、并发安全、深拷贝快照）与配置快照存储（`index.json` + `.bak` 文件）。
 
 ## 核心概念

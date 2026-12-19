@@ -66,6 +66,12 @@ func TestGlobalPackages(t *testing.T) {
 		case "ls -g --depth=0 --json":
 			lsCall = &call
 			return core.ExecResult{Stdout: lsJSON}, nil
+		case "outdated -g --json --depth=0":
+			// npm exits non-zero when outdated packages are found.
+			return core.ExecResult{
+				Stdout:   `{"typescript":{"current":"5.6.3","wanted":"5.6.3","latest":"5.7.2"}}`,
+				ExitCode: 1,
+			}, errors.New("exit status 1")
 		default:
 			return core.ExecResult{ExitCode: 1}, fmt.Errorf("unexpected args %v", req.Args)
 		}
@@ -107,6 +113,12 @@ func TestGlobalPackages(t *testing.T) {
 			t.Errorf("package[%d].SizeBytes = %d, want 0", i, pkg.SizeBytes)
 		}
 	}
+	if packages[0].LatestVersion != "18.2.0" || packages[0].Outdated {
+		t.Errorf("@angular/cli update status = latest %q outdated %v, want current", packages[0].LatestVersion, packages[0].Outdated)
+	}
+	if packages[1].LatestVersion != "5.7.2" || !packages[1].Outdated {
+		t.Errorf("typescript update status = latest %q outdated %v, want outdated 5.7.2", packages[1].LatestVersion, packages[1].Outdated)
+	}
 	if prefixCall == nil || prefixCall.Timeout <= 0 || prefixCall.Timeout > 20*time.Second {
 		t.Errorf("prefix call = %+v", prefixCall)
 	}
@@ -138,6 +150,8 @@ func TestGlobalPackagesPrefixFallbackAndWarnings(t *testing.T) {
 		case "ls -g --depth=0 --json":
 			// Real npm ls can exit non-zero because of warnings while stdout is valid JSON.
 			return core.ExecResult{Stdout: lsJSON, Stderr: "npm warn EBADENGINE Unsupported engine", ExitCode: 1}, errors.New("exit status 1")
+		case "outdated -g --json --depth=0":
+			return core.ExecResult{Stdout: `{"error":{"code":"ECONNREFUSED","summary":"registry unreachable"}}`, Stderr: "npm ERR! network", ExitCode: 1}, errors.New("exit status 1")
 		default:
 			return core.ExecResult{ExitCode: 1}, fmt.Errorf("unexpected args %v", req.Args)
 		}
@@ -154,6 +168,9 @@ func TestGlobalPackagesPrefixFallbackAndWarnings(t *testing.T) {
 	pkg := packages[0]
 	if pkg.Name != "typescript" || pkg.Version != "5.6.3" {
 		t.Errorf("pkg = %+v", pkg)
+	}
+	if pkg.LatestVersion != "" || pkg.Outdated {
+		t.Errorf("failed update check should leave status unknown, got latest=%q outdated=%v", pkg.LatestVersion, pkg.Outdated)
 	}
 	if pkg.Runtime != root {
 		t.Errorf("Runtime = %q, want fallback root %q", pkg.Runtime, root)
@@ -274,6 +291,8 @@ func TestPlanUninstallPackage(t *testing.T) {
 				return core.ExecResult{Stderr: "npm ERR! list failed", ExitCode: 1}, errors.New("exit status 1")
 			}
 			return core.ExecResult{Stdout: payload}, nil
+		case args == "outdated -g --json --depth=0":
+			return core.ExecResult{Stdout: "{}"}, nil
 		case len(req.Args) == 3 && req.Args[0] == "uninstall" && req.Args[1] == "-g" && req.Args[2] == "typescript":
 			uninstallCalls = append(uninstallCalls, req)
 			mu.Lock()
@@ -433,6 +452,8 @@ func TestPlanUpgradePackage(t *testing.T) {
 				return core.ExecResult{Stderr: "npm ERR! list failed", ExitCode: 1}, errors.New("exit status 1")
 			}
 			return core.ExecResult{Stdout: payload}, nil
+		case args == "outdated -g --json --depth=0":
+			return core.ExecResult{Stdout: `{"typescript":{"current":"5.6.3","wanted":"5.6.3","latest":"5.7.2"}}`, ExitCode: 1}, errors.New("exit status 1")
 		case args == "install -g typescript@latest":
 			installCalls = append(installCalls, req)
 			mu.Lock()
@@ -542,6 +563,8 @@ func TestRuntimeSelectionFallbacks(t *testing.T) {
 				return core.ExecResult{Stdout: prefix + "\n"}, nil
 			case "ls -g --depth=0 --json":
 				return core.ExecResult{Stdout: `{"dependencies":{"yarn":{"version":"1.22.22"}}}`}, nil
+			case "outdated -g --json --depth=0":
+				return core.ExecResult{Stdout: "{}"}, nil
 			default:
 				return core.ExecResult{ExitCode: 1}, fmt.Errorf("unexpected args %v", req.Args)
 			}
@@ -618,6 +641,8 @@ func TestRuntimeSelectionFallbacks(t *testing.T) {
 				return core.ExecResult{Stdout: prefix + "\n"}, nil
 			case normCmdPath(req.Command) == normCmdPath(oldNpm) && strings.Join(req.Args, " ") == "ls -g --depth=0 --json":
 				return core.ExecResult{Stdout: marshalNpmLs(installed)}, nil
+			case normCmdPath(req.Command) == normCmdPath(oldNpm) && strings.Join(req.Args, " ") == "outdated -g --json --depth=0":
+				return core.ExecResult{Stdout: "{}"}, nil
 			case normCmdPath(req.Command) == normCmdPath(oldNpm) && strings.Join(req.Args, " ") == "uninstall -g typescript":
 				return core.ExecResult{Stdout: "removed"}, nil
 			default:
@@ -700,4 +725,120 @@ func TestRuntimeSelectionFallbacks(t *testing.T) {
 			t.Error("package still installed after uninstall")
 		}
 	})
+}
+
+func TestParseNpmOutdatedJSON(t *testing.T) {
+	latest, err := parseNpmOutdatedJSON(`{"typescript":{"current":"5.6.3","wanted":"5.6.3","latest":"5.7.2"},"@angular/cli":{"current":"18.1.0","wanted":"18.2.0","latest":"18.2.0"}}`)
+	if err != nil {
+		t.Fatalf("parseNpmOutdatedJSON: %v", err)
+	}
+	if latest["typescript"] != "5.7.2" || latest["@angular/cli"] != "18.2.0" || len(latest) != 2 {
+		t.Errorf("latest = %+v", latest)
+	}
+
+	empty, err := parseNpmOutdatedJSON("{}")
+	if err != nil || len(empty) != 0 {
+		t.Errorf("empty output = (%+v, %v)", empty, err)
+	}
+
+	wrapped, err := parseNpmOutdatedJSON("warning text\n{\"typescript\":{\"latest\":\"5.7.2\"}}\n")
+	if err != nil || wrapped["typescript"] != "5.7.2" {
+		t.Errorf("wrapped output = (%+v, %v)", wrapped, err)
+	}
+
+	for name, out := range map[string]string{
+		"empty":   "",
+		"invalid": "not json",
+		"error":   `{"error":{"code":"ECONNREFUSED","summary":"refused"}}`,
+		"null":    "null",
+		"array":   "[]",
+	} {
+		if got, err := parseNpmOutdatedJSON(out); err == nil {
+			t.Errorf("%s input should fail, got %+v", name, got)
+		}
+	}
+}
+
+func TestPlanUpgradePackageUpToDate(t *testing.T) {
+	exec := &fakeExecutor{}
+	rt, _ := newTestRuntime(t, exec)
+	_, _, npm := setupSelectedRuntime(t, rt, "24.16.0")
+	prefix := filepath.Join(rt.Paths.Home, "npm-global")
+
+	installed := map[string]string{"typescript": "5.7.2"}
+	outdatedOut := "{}"
+	outdatedErr := error(nil)
+	var outdatedCalls int
+	var mu sync.Mutex
+
+	exec.runFunc = func(ctx context.Context, req core.ExecRequest) (core.ExecResult, error) {
+		if normCmdPath(req.Command) != normCmdPath(npm) {
+			return core.ExecResult{ExitCode: 1}, fmt.Errorf("unexpected executable %s", req.Command)
+		}
+		args := strings.Join(req.Args, " ")
+		switch args {
+		case "prefix -g":
+			return core.ExecResult{Stdout: prefix + "\n"}, nil
+		case "ls -g --depth=0 --json":
+			mu.Lock()
+			payload := marshalNpmLs(installed)
+			mu.Unlock()
+			return core.ExecResult{Stdout: payload}, nil
+		case "outdated -g --json --depth=0":
+			mu.Lock()
+			outdatedCalls++
+			out, err := outdatedOut, outdatedErr
+			mu.Unlock()
+			return core.ExecResult{Stdout: out, ExitCode: 1}, err
+		default:
+			return core.ExecResult{ExitCode: 1}, fmt.Errorf("unexpected args %v", req.Args)
+		}
+	}
+
+	p := &Provider{distBase: defaultDistBase}
+	packages, err := p.GlobalPackages(context.Background(), rt)
+	if err != nil || len(packages) != 1 {
+		t.Fatalf("GlobalPackages = (%+v, %v)", packages, err)
+	}
+	if outdatedCalls != 1 {
+		t.Fatalf("outdated calls = %d, want 1", outdatedCalls)
+	}
+	if packages[0].LatestVersion != "5.7.2" || packages[0].Outdated {
+		t.Fatalf("up-to-date package = %+v", packages[0])
+	}
+	if _, err := p.PlanUpgradePackage(context.Background(), rt, packages[0]); err == nil || !strings.Contains(err.Error(), "已是最新版本") {
+		t.Errorf("up-to-date upgrade error = %v", err)
+	}
+
+	// A reported latest that differs from the installed version is still upgradable.
+	mu.Lock()
+	outdatedOut = `{"typescript":{"current":"5.7.2","wanted":"5.7.2","latest":"5.8.0"}}`
+	outdatedErr = errors.New("exit status 1")
+	mu.Unlock()
+	packages, err = p.GlobalPackages(context.Background(), rt)
+	if err != nil || len(packages) != 1 {
+		t.Fatalf("GlobalPackages = (%+v, %v)", packages, err)
+	}
+	if packages[0].LatestVersion != "5.8.0" || !packages[0].Outdated {
+		t.Fatalf("outdated package = %+v", packages[0])
+	}
+	if _, err := p.PlanUpgradePackage(context.Background(), rt, packages[0]); err != nil {
+		t.Errorf("outdated upgrade error = %v", err)
+	}
+
+	// Unknown update status (registry failure) must not hide the upgrade action.
+	mu.Lock()
+	outdatedOut = `{"error":{"code":"ECONNREFUSED"}}`
+	outdatedErr = errors.New("exit status 1")
+	mu.Unlock()
+	packages, err = p.GlobalPackages(context.Background(), rt)
+	if err != nil || len(packages) != 1 {
+		t.Fatalf("GlobalPackages = (%+v, %v)", packages, err)
+	}
+	if packages[0].LatestVersion != "" || packages[0].Outdated {
+		t.Fatalf("unknown-status package = %+v", packages[0])
+	}
+	if _, err := p.PlanUpgradePackage(context.Background(), rt, packages[0]); err != nil {
+		t.Errorf("unknown-status upgrade error = %v", err)
+	}
 }

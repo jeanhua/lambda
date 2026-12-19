@@ -51,8 +51,11 @@ type App struct {
 
 // DefaultHTTPClient returns an HTTP client with no whole-request deadline
 // (large toolchain downloads may take minutes) but with transport timeouts.
+// Proxy settings follow proxy environment variables first and fall back to
+// the operating system's system proxy configuration.
 func DefaultHTTPClient() *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = platform.HTTPProxyFunc()
 	transport.ResponseHeaderTimeout = 40 * time.Second
 	transport.TLSHandshakeTimeout = 15 * time.Second
 	transport.IdleConnTimeout = 60 * time.Second

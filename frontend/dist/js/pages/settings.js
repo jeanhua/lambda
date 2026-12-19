@@ -125,7 +125,7 @@ export async function render(container, ctx) {
   }
 
   function renderAboutCard() {
-    const theme = ctx.getTheme();
+    const themeMode = typeof ctx.getThemeMode === 'function' ? ctx.getThemeMode() : ctx.getTheme();
     return html`
       <section class="card">
         <div class="card-body stack" style="gap:16px">
@@ -147,9 +147,11 @@ export async function render(container, ctx) {
           <div>
             <div class="field-label" style="margin-bottom:6px">外观主题</div>
             <div class="segmented" role="group" aria-label="外观主题">
-              <button type="button" class="${theme === 'dark' ? 'active' : ''}" data-theme-set="dark">${icon('moon', 14)} 深色</button>
-              <button type="button" class="${theme === 'light' ? 'active' : ''}" data-theme-set="light">${icon('sun', 14)} 浅色</button>
+              <button type="button" class="${themeMode === 'system' ? 'active' : ''}" data-theme-set="system">${icon('monitor', 14)} 跟随系统</button>
+              <button type="button" class="${themeMode === 'dark' ? 'active' : ''}" data-theme-set="dark">${icon('moon', 14)} 深色</button>
+              <button type="button" class="${themeMode === 'light' ? 'active' : ''}" data-theme-set="light">${icon('sun', 14)} 浅色</button>
             </div>
+            <div class="field-desc">默认跟随系统的深浅色设置；选择深色或浅色后固定使用该主题。</div>
           </div>
           <div class="muted" style="font-size:12.5px;line-height:1.7">
             Lambda 以 Apache License 2.0 发布。所有安装、配置修改、清理与迁移操作都会先生成方案并经你确认后执行；
@@ -234,7 +236,7 @@ export async function render(container, ctx) {
 
     const themeBtn = target.closest('[data-theme-set]');
     if (themeBtn) {
-      const next = themeBtn.getAttribute('data-theme-set') || 'dark';
+      const next = themeBtn.getAttribute('data-theme-set') || 'system';
       ctx.setTheme(next);
       renderAll();
       return;

@@ -353,14 +353,19 @@ export async function render(container, ctx) {
                         <div class="cell-main">${pkg.name}</div>
                         ${pkg.installationId ? html`<div class="cell-sub mono">${pkg.installationId}</div>` : ''}
                       </td>
-                      <td class="mono">${pkg.version || '—'}</td>
+                      <td class="mono">
+                        ${pkg.version || '—'}
+                        ${pkg.outdated && pkg.latestVersion ? html`<div class="cell-sub">最新 ${pkg.latestVersion}</div>` : ''}
+                      </td>
                       <td>${badge(pkg.manager || '—', 'muted')}</td>
                       <td>${pkg.runtime ? html`<span class="mono" style="font-size:12px">${pkg.runtime}</span>` : html`<span class="muted">—</span>`}</td>
                       <td><span class="cell-path">${pkg.path || '—'}</span></td>
                       <td class="nowrap">${pkg.sizeBytes ? formatBytes(pkg.sizeBytes) : html`<span class="muted">—</span>`}</td>
                       <td class="col-actions">
                         <div class="row" style="justify-content:flex-end;gap:4px">
-                          <button class="btn btn-ghost btn-xs" type="button" data-action="pkg-upgrade" data-id="${pkg.id}">${icon('upload', 12)}<span>升级</span></button>
+                          ${pkg.latestVersion && !pkg.outdated
+                            ? badge('已是最新', 'muted', 'check')
+                            : html`<button class="btn btn-ghost btn-xs" type="button" data-action="pkg-upgrade" data-id="${pkg.id}">${icon('upload', 12)}<span>升级</span></button>`}
                           <button class="btn btn-danger-ghost btn-xs" type="button" data-action="pkg-uninstall" data-id="${pkg.id}">${icon('trash', 12)}<span>卸载</span></button>
                         </div>
                       </td>

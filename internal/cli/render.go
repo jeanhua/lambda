@@ -245,7 +245,15 @@ func printStorageReport(w io.Writer, rep domain.StorageReport) {
 	fmt.Fprintln(w)
 	fmt.Fprintf(w, "全局包 (%d):\n", len(rep.Packages))
 	for _, pkg := range rep.Packages {
-		fmt.Fprintf(w, "  - [%s/%s] %s %s (%s)\n", pkg.Provider, pkg.Manager, pkg.Name, pkg.Version, formatBytes(pkg.SizeBytes))
+		latest := ""
+		if pkg.LatestVersion != "" {
+			if pkg.Outdated {
+				latest = " → 最新 " + pkg.LatestVersion
+			} else {
+				latest = " [已是最新]"
+			}
+		}
+		fmt.Fprintf(w, "  - [%s/%s] %s %s%s (%s)\n", pkg.Provider, pkg.Manager, pkg.Name, pkg.Version, latest, formatBytes(pkg.SizeBytes))
 		fmt.Fprintf(w, "    ID: %s\n", pkg.ID)
 		if pkg.Path != "" {
 			fmt.Fprintf(w, "    路径: %s\n", pkg.Path)
