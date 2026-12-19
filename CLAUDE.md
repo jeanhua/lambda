@@ -18,6 +18,7 @@ make build-gui VERSION=0.1.0     # build/bin/lambda-gui (Wails v3, production ta
 make run-cli ARGS='scan'
 make run-gui
 make bindings     # regenerate Wails JS bindings into frontend/dist/bindings (needs wails3 CLI)
+make icons        # sync all derived icons from icon/lambda-256.png and regenerate syso (needs Pillow + wails3)
 make syso         # regenerate cmd/lambda-gui/wails_windows_*.syso (needs wails3 CLI)
 ```
 

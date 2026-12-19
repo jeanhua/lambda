@@ -1,10 +1,11 @@
 # Lambda — Toolchain Manager
-# 常用目标：make help / fmt / vet / test / verify / build / build-cli / build-gui / bindings / syso / clean
+# 常用目标：make help / fmt / vet / test / verify / build / build-cli / build-gui / bindings / icons / syso / clean
 
 SHELL := /bin/sh
 
 GO ?= go
 NODE ?= node
+PYTHON ?= $(shell command -v python3 >/dev/null 2>&1 && echo python3 || echo python)
 WAILS3 ?= wails3
 
 VERSION ?= dev
@@ -49,7 +50,7 @@ SYSO_ICON := build/windows/icon.ico
 SYSO_MANIFEST := build/windows/wails.exe.manifest
 SYSO_INFO := build/windows/info.json
 
-.PHONY: help fmt fmt-check vet test test-js verify build build-cli build-gui bindings syso run-cli run-gui release-notes clean
+.PHONY: help fmt fmt-check vet test test-js verify build build-cli build-gui bindings icons syso run-cli run-gui release-notes clean
 
 help:
 	@echo "Lambda 构建目标："
@@ -63,6 +64,7 @@ help:
 	@echo "  make build-cli     仅构建 CLI (最小化参数)"
 	@echo "  make build-gui     仅构建桌面端 (生产标签，最小化参数)"
 	@echo "  make bindings      重新生成 Wails JS 绑定到 frontend/dist/bindings"
+	@echo "  make icons         从 icon/lambda-256.png 同步全部图标并重新生成 syso (需要 Pillow + wails3)"
 	@echo "  make syso          重新生成 Windows 图标/清单/版本资源 (需要 wails3)"
 	@echo "  make run-cli ARGS='scan'   运行 CLI"
 	@echo "  make run-gui       以生产模式运行桌面端"
@@ -105,6 +107,10 @@ build-gui:
 
 bindings:
 	$(WAILS3) generate bindings -b -clean -d frontend/dist/bindings ./cmd/lambda-gui
+
+icons:
+	$(PYTHON) scripts/sync-icons.py
+	$(MAKE) syso
 
 syso:
 	$(WAILS3) generate syso -arch amd64 -icon $(SYSO_ICON) -manifest $(SYSO_MANIFEST) -info $(SYSO_INFO) -out cmd/lambda-gui/wails_windows_amd64.syso

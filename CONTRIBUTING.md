@@ -15,7 +15,7 @@
   export GOPROXY=https://goproxy.cn,direct
   ```
 - 前端不需要 Node.js、npm 或打包器：界面是纯 HTML/CSS/ES 模块，由 Go `embed` 打包。只有运行可选的 JS 单元测试时才需要 Node 22+（`node --test "frontend/tests/*.test.js"`）。
-- 重新生成 Wails JS 绑定需要 Wails v3 CLI（`wails3`），只有修改桌面端绑定服务的方法签名时才需要执行；修改 Windows 图标、清单或版本信息后可用 `make syso` 重新生成 `cmd/lambda-gui/wails_windows_*.syso`。
+- 重新生成 Wails JS 绑定需要 Wails v3 CLI（`wails3`），只有修改桌面端绑定服务的方法签名时才需要执行；替换 `icon/lambda-256.png` 后运行 `make icons`（需要 Python + Pillow 与 `wails3`）即可同步桌面端/前端图标并重新生成 `cmd/lambda-gui/wails_windows_*.syso`；仅修改 Windows 清单或版本信息时可单独运行 `make syso`。
 
 常用命令：
 
@@ -26,6 +26,7 @@ make test         # go test ./...
 make test-js      # node --test "frontend/tests/*.test.js"（可选）
 make verify       # 检查格式 + vet + 测试
 make build        # 构建 CLI 与 GUI 到 build/bin
+make icons        # 从 icon/lambda-256.png 同步全部图标并重新生成 syso（需要 Pillow + wails3）
 make syso         # 重新生成 Windows 图标/清单/版本资源（需要 wails3）
 ```
 

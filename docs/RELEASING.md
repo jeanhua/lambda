@@ -14,7 +14,7 @@ Lambda 使用 GitHub Actions 自动化测试、构建与发布。发布以 **标
    - 将 `[Unreleased]` 下的改动整理到新的 `## [x.y.z] - YYYY-MM-DD` 小节；
    - 保留 `[Unreleased]` 用于下一次开发；
    - 更新底部的版本对比链接。
-2. 更新 `wails.yaml` 与 `build/windows/info.json` 中的版本号（用于桌面端构建元数据与 Windows 资源）；如版本号、图标或清单有变更，运行 `make syso`（需要 `wails3`）重新生成 `cmd/lambda-gui/wails_windows_{amd64,arm64}.syso` 并提交。
+2. 更新 `wails.yaml` 与 `build/windows/info.json` 中的版本号（用于桌面端构建元数据与 Windows 资源）；如图标有变更，先将新图替换到 `icon/lambda-256.png` 并运行 `make icons`（需要 Python + Pillow 与 `wails3`）同步 `build/appicon.png`、`build/icon.ico`、`build/windows/icon.ico`、`frontend/dist/{logo,favicon}.png` 及 `cmd/lambda-gui/wails_windows_{amd64,arm64}.syso`；如仅版本号或清单有变更，运行 `make syso` 重新生成 `.syso` 并提交。
 3. 本地验证：
    ```bash
    make verify          # 格式检查 + go vet + go test ./...
