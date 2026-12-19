@@ -1,0 +1,177 @@
+// Doctor page: read-only diagnostics with severity summary, filtering and
+// copyable remediation commands.
+
+import { html, toHtml } from '../html.js';
+import { icon } from '../icons.js';
+import { api, errorText } from '../api.js';
+import {
+  badge,
+  copyWithToast,
+  emptyState,
+  errorBanner,
+  loadingBlock,
+  toastError,
+} from '../ui.js';
+import {
+  formatTime,
+  providerName,
+  severityLabel,
+} from '../format.js';
+
+const SEV_TONE = { error: 'danger', warning: 'warning', info: 'info' };
+const SEV_ICON = { error: 'alert', warning: 'alert', info: 'info' };
+
+export async function render(container, ctx) {
+  let report = null;
+  let loading = true;
+  let error = '';
+  let filter = 'all';
+  let alive = true;
+
+  async function load(showSpinner = true) {
+    if (showSpinner) {
+      loading = true;
+      error = '';
+      renderAll();
+    }
+    try {
+      const res = await api.doctor();
+      if (!alive) return;
+      report = res;
+      error = '';
+    } catch (err) {
+      if (!alive) return;
+      error = errorText(err);
+      toastError(err, '诊断失败');
+    } finally {
+      loading = false;
+      renderAll();
+    }
+  }
+
+  function statCard(iconName, tone, value, label, hint = '') {
+    return html`
+      <div class="stat-card">
+        <div class="stat-icon tone-${tone}">${icon(iconName, 21)}</div>
+        <div class="grow">
+          <div class="stat-value">${value}</div>
+          <div class="stat-label">${label}</div>
+          ${hint ? html`<div class="stat-hint">${hint}</div>` : ''}
+        </div>
+      </div>`;
+  }
+
+  function findingsList(findings) {
+    if (findings.length === 0) {
+      return emptyState(
+        report && report.findings && report.findings.length > 0 ? '该分类下没有问题' : '未发现任何问题',
+        report && report.findings && report.findings.length > 0 ? '切换上方的筛选查看其他诊断结果。' : '当前工具链环境与配置检查正常。',
+        'shield',
+      );
+    }
+    return html`
+      <div>
+        ${findings.map((f) => html`
+          <div class="finding finding-${f.severity || 'info'}">
+            <div class="finding-icon">${icon(SEV_ICON[f.severity] || 'info', 17)}</div>
+            <div class="finding-main">
+              <div class="finding-head">
+                <span class="finding-title">${f.title || '诊断结果'}</span>
+                ${badge(severityLabel(f.severity), SEV_TONE[f.severity] || 'info')}
+                ${f.provider ? badge(providerName(f.provider), 'muted') : ''}
+                ${f.id ? html`<span class="muted mono" style="font-size:11px">${f.id}</span>` : ''}
+              </div>
+              ${f.detail ? html`<div class="finding-detail">${f.detail}</div>` : ''}
+              ${f.suggestion ? html`<div class="finding-suggestion">建议：${f.suggestion}</div>` : ''}
+              ${(f.commands || []).length > 0 ? html`
+                <div class="finding-commands">
+                  ${f.commands.map((cmd) => html`
+                    <div class="command-row">
+                      <code class="command-text">${cmd}</code>
+                      <button class="icon-btn" type="button" title="复制命令" data-copy-command="${cmd}">${icon('copy', 15)}</button>
+                    </div>`)}
+                </div>` : ''}
+            </div>
+          </div>`)}
+      </div>`;
+  }
+
+  function renderAll() {
+    if (!alive) return;
+    if (loading && !report) {
+      container.innerHTML = toHtml(html`${loadingBlock('正在运行健康诊断…')}`);
+      return;
+    }
+    if (error && !report) {
+      container.innerHTML = toHtml(html`
+        ${errorBanner(error, '诊断失败')}
+        <div class="row" style="justify-content:center"><button class="btn btn-primary" type="button" data-action="run">${icon('doctor', 15)}<span>重新运行诊断</span></button></div>`);
+      return;
+    }
+
+    const findings = report?.findings || [];
+    const summary = report?.summary || { errors: 0, warnings: 0, infos: 0 };
+    const healthy = summary.errors === 0 && summary.warnings === 0;
+    const filtered = filter === 'all' ? findings : findings.filter((f) => f.severity === filter);
+    const counts = { all: findings.length, error: summary.errors, warning: summary.warnings, info: summary.infos };
+
+    container.innerHTML = toHtml(html`
+      <div class="row-between">
+        <div class="row muted" style="font-size:12.5px">${icon('clock', 14)}<span>诊断时间：${report?.generatedAt ? formatTime(report.generatedAt, true) : '—'}</span></div>
+        <button class="btn btn-primary" type="button" data-action="run" ${loading ? 'disabled' : ''}>
+          ${loading ? html`<span class="spinner spinner-sm on-primary" aria-hidden="true"></span><span>诊断中…</span>` : html`${icon('doctor', 15)}<span>重新运行诊断</span>`}
+        </button>
+      </div>
+
+      ${error ? errorBanner(error, '最近一次诊断失败，显示的是上次结果') : ''}
+
+      <div class="grid grid-stats">
+        ${healthy
+          ? statCard('shield', 'ok', '健康', '环境状态', '未发现错误或警告')
+          : summary.errors > 0
+            ? statCard('alert', 'danger', '需关注', '环境状态', `发现 ${summary.errors} 个错误、${summary.warnings} 个警告`)
+            : statCard('alert', 'warn', '建议优化', '环境状态', `发现 ${summary.warnings} 个警告`)}
+        ${statCard('alert', 'danger', String(summary.errors || 0), '错误', summary.errors > 0 ? '需要尽快处理' : '没有错误')}
+        ${statCard('info', 'warn', String(summary.warnings || 0), '警告', summary.warnings > 0 ? '建议检查并修复' : '没有警告')}
+        ${statCard('info', 'info', String(summary.infos || 0), '提示', '供参考的环境信息')}
+      </div>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">${icon('doctor', 17)}<span>诊断结果</span><span class="count-pill">${findings.length}</span></div>
+            <div class="card-sub">诊断仅读取环境与配置，不会修改任何文件或环境变量。</div>
+          </div>
+          <div class="row" style="gap:4px">
+            <button class="tab-pill ${filter === 'all' ? 'active' : ''}" type="button" data-filter="all">全部 ${counts.all}</button>
+            <button class="tab-pill ${filter === 'error' ? 'active' : ''}" type="button" data-filter="error">错误 ${counts.error}</button>
+            <button class="tab-pill ${filter === 'warning' ? 'active' : ''}" type="button" data-filter="warning">警告 ${counts.warning}</button>
+            <button class="tab-pill ${filter === 'info' ? 'active' : ''}" type="button" data-filter="info">提示 ${counts.info}</button>
+          </div>
+        </div>
+        <div class="card-body flush">${findingsList(filtered)}</div>
+      </section>`);
+  }
+
+  container.addEventListener('click', async (ev) => {
+    const target = ev.target instanceof Element ? ev.target : null;
+    if (!target) return;
+    const copyBtn = target.closest('[data-copy-command]');
+    if (copyBtn) {
+      await copyWithToast(copyBtn.getAttribute('data-copy-command') || '', '已复制命令');
+      return;
+    }
+    const filterBtn = target.closest('[data-filter]');
+    if (filterBtn) {
+      filter = filterBtn.getAttribute('data-filter') || 'all';
+      renderAll();
+      return;
+    }
+    const actionBtn = target.closest('[data-action="run"]');
+    if (actionBtn) await load(true);
+  });
+
+  await load(false);
+
+  return () => { alive = false; };
+}

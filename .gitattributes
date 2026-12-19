@@ -1,0 +1,17 @@
+* text=auto eol=lf
+
+*.go text eol=lf
+*.sh text eol=lf
+Makefile text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.js text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.md text eol=lf
+
+*.png binary
+*.ico binary
+*.icns binary
+*.zip binary
+*.syso binary

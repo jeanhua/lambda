@@ -1,0 +1,122 @@
+package domain
+
+import "time"
+
+// StorageLocation describes a directory whose size can be inspected and,
+// when Cleanable is true, whose contents can be cleaned.
+type StorageLocation struct {
+	ID           string    `json:"id"`
+	Provider     string    `json:"provider"`
+	Kind         string    `json:"kind"` // cache, tools, artifact
+	Name         string    `json:"name"`
+	Description  string    `json:"description,omitempty"`
+	Path         string    `json:"path"`
+	Cleanable    bool      `json:"cleanable"`
+	Relocatable  bool      `json:"relocatable,omitempty"`
+	RelocateKind string    `json:"relocateKind,omitempty"` // go.modcache, go.cache, npm.cache, cargo.home
+	Risk         string    `json:"risk,omitempty"`         // low, medium, high
+	Exists       bool      `json:"exists"`
+	SizeBytes    int64     `json:"sizeBytes,omitempty"`
+	FileCount    int64     `json:"fileCount,omitempty"`
+	LastModified time.Time `json:"lastModified,omitempty"`
+	ScanError    string    `json:"scanError,omitempty"`
+}
+
+// GlobalPackage is a globally installed tool package.
+type GlobalPackage struct {
+	ID             string `json:"id"`
+	Provider       string `json:"provider"`
+	Manager        string `json:"manager"` // npm, cargo, go
+	Name           string `json:"name"`
+	Version        string `json:"version"`
+	Path           string `json:"path,omitempty"`
+	Runtime        string `json:"runtime,omitempty"`
+	InstallationID string `json:"installationId,omitempty"`
+	SizeBytes      int64  `json:"sizeBytes,omitempty"`
+}
+
+// StorageReport is the result of a storage scan.
+type StorageReport struct {
+	ScannedAt     time.Time         `json:"scannedAt"`
+	Locations     []StorageLocation `json:"locations"`
+	Packages      []GlobalPackage   `json:"packages"`
+	TotalBytes    int64             `json:"totalBytes"`
+	CacheBytes    int64             `json:"cacheBytes"`
+	ToolsBytes    int64             `json:"toolsBytes"`
+	ArtifactBytes int64             `json:"artifactBytes"`
+	PackageBytes  int64             `json:"packageBytes"`
+	DurationMS    int64             `json:"durationMs"`
+	Warnings      []string          `json:"warnings,omitempty"`
+}
+
+// CleanupRequest asks to remove selected storage locations.
+type CleanupRequest struct {
+	IDs  []string `json:"ids"`
+	Mode string   `json:"mode"` // quarantine, permanent
+}
+
+// QuarantineRecord describes an item moved into Lambda's quarantine area.
+type QuarantineRecord struct {
+	ID             string    `json:"id"`
+	Provider       string    `json:"provider,omitempty"`
+	Name           string    `json:"name,omitempty"`
+	OriginalPath   string    `json:"originalPath"`
+	QuarantinePath string    `json:"quarantinePath"`
+	SizeBytes      int64     `json:"sizeBytes,omitempty"`
+	CreatedAt      time.Time `json:"createdAt"`
+}
+
+// RestoreRequest restores a quarantined directory to its original path.
+type RestoreRequest struct {
+	ID string `json:"id"`
+}
+
+// RelocateRequest copies a relocatable cache to a new directory and updates
+// the related tool configuration after verification.
+type RelocateRequest struct {
+	LocationID  string `json:"locationId"`
+	Destination string `json:"destination"`
+	RemoveOld   bool   `json:"removeOld,omitempty"`
+}
+
+// PackageActionRequest identifies a global package for removal or upgrade.
+type PackageActionRequest struct {
+	PackageID string `json:"packageId"`
+}
+
+// Settings holds user-editable application settings persisted in state.
+type Settings struct {
+	WorkspaceRoots []string `json:"workspaceRoots"`
+}
+
+// SettingsView combines settings with read-only environment information.
+type SettingsView struct {
+	WorkspaceRoots []string `json:"workspaceRoots"`
+	Paths          AppPaths `json:"paths"`
+	Platform       string   `json:"platform"`
+}
+
+// Finding is one diagnostic result produced by the doctor.
+type Finding struct {
+	ID         string   `json:"id"`
+	Severity   string   `json:"severity"` // error, warning, info
+	Provider   string   `json:"provider,omitempty"`
+	Title      string   `json:"title"`
+	Detail     string   `json:"detail,omitempty"`
+	Suggestion string   `json:"suggestion,omitempty"`
+	Commands   []string `json:"commands,omitempty"`
+}
+
+// DoctorSummary counts findings by severity.
+type DoctorSummary struct {
+	Errors   int `json:"errors"`
+	Warnings int `json:"warnings"`
+	Infos    int `json:"infos"`
+}
+
+// DoctorReport is the output of a health check.
+type DoctorReport struct {
+	GeneratedAt time.Time     `json:"generatedAt"`
+	Findings    []Finding     `json:"findings"`
+	Summary     DoctorSummary `json:"summary"`
+}

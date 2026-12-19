@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Lambda — 工具链管理器</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%236366f1'/%3E%3Ctext x='32' y='47' font-size='42' font-family='Georgia,serif' font-weight='700' text-anchor='middle' fill='white'%3E%CE%BB%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./css/app.css">
+  <script>
+    // Apply the saved theme before first paint to avoid a flash.
+    try {
+      var savedTheme = localStorage.getItem('lambda.theme');
+      if (savedTheme === 'light' || savedTheme === 'dark') {
+        document.documentElement.dataset.theme = savedTheme;
+      }
+    } catch (e) { /* ignore */ }
+  </script>
+</head>
+<body>
+  <div class="app-shell" id="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">λ</div>
+        <div class="brand-text">
+          <div class="brand-name">Lambda</div>
+          <div class="brand-sub">工具链管理器</div>
+        </div>
+      </div>
+      <nav class="nav" id="nav" aria-label="主导航"></nav>
+      <div class="sidebar-foot">
+        <span id="sidebar-version" title="版本与运行平台">—</span>
+        <button class="icon-btn" id="theme-toggle" type="button" title="切换深色 / 浅色主题" aria-label="切换主题"></button>
+      </div>
+    </aside>
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1 id="page-title">概览</h1>
+          <p id="page-subtitle" class="muted"></p>
+        </div>
+        <div class="topbar-actions" id="topbar-actions"></div>
+      </header>
+      <main id="view" class="view" tabindex="-1"></main>
+    </div>
+  </div>
+  <div id="task-dock" class="task-dock" hidden></div>
+  <div id="modal-root"></div>
+  <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

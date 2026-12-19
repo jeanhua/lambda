@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全漏洞报告
+    url: https://github.com/jeanhua/lambda/security/advisories/new
+    about: 请通过 GitHub Security Advisories 私密报告安全问题，不要公开提交 Issue。
+  - name: 使用文档
+    url: https://github.com/jeanhua/lambda/blob/master/docs/CLI.md
+    about: 查看命令行与架构文档，了解 Lambda 的使用方式。

@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=https://v3.wails.io/schemas/wails.v3.json
+version: 3
+project:
+  icon: build/appicon.png
+  name: lambda
+  product_name: Lambda
+  identifier: cn.jeanhua.lambda
+  version: 0.1.0
+frontend:
+  # Pure static HTML/CSS/ES modules live in frontend/dist and are embedded by
+  # frontend/embed.go. No npm, bundler or framework is involved.
+  disabled: true
+build:
+  tags:
+    - production

@@ -1,0 +1,70 @@
+// Command lambda-gui is the Wails v3 desktop frontend of Lambda. It shares the
+// entire application core with the CLI; the webview only renders static HTML,
+// CSS and ES modules embedded into the binary.
+package main
+
+import (
+	"fmt"
+	"os"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/jeanhua/lambda/frontend"
+	"github.com/jeanhua/lambda/internal/app"
+)
+
+// Build metadata injected via -ldflags "-X main.version=... -X main.commit=...
+// -X main.buildDate=...".
+var (
+	version   = "dev"
+	commit    = ""
+	buildDate = ""
+)
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "Lambda 启动失败:", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	core, err := app.New(app.Options{
+		Version:   version,
+		Commit:    commit,
+		BuildDate: buildDate,
+	})
+	if err != nil {
+		return err
+	}
+
+	svc := newService(core)
+	wailsApp := application.New(application.Options{
+		Name:        app.Name,
+		Description: "模块化工具链管理器：检测、安装、配置与依赖清理",
+		Services:    []application.Service{application.NewService(svc)},
+		Assets: application.AssetOptions{
+			Handler: application.BundledAssetFileServer(frontend.FS()),
+		},
+		Mac: application.MacOptions{
+			ApplicationShouldTerminateAfterLastWindowClosed: true,
+		},
+		ErrorHandler: func(err error) {
+			fmt.Fprintln(os.Stderr, "Lambda 运行时错误:", err)
+		},
+	})
+	svc.attach(wailsApp)
+
+	wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
+		Name:             "main",
+		Title:            "Lambda — 工具链管理器",
+		Width:            1320,
+		Height:           860,
+		MinWidth:         1024,
+		MinHeight:        680,
+		BackgroundColour: application.NewRGB(15, 23, 42),
+		URL:              "/",
+	})
+
+	return wailsApp.Run()
+}

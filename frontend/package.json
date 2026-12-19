@@ -1,0 +1,10 @@
+{
+  "name": "lambda-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Lambda 桌面端纯静态前端（无框架、无运行时依赖）",
+  "scripts": {
+    "test": "node --test \"tests/*.test.js\""
+  }
+}

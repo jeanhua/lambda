@@ -1,0 +1,16 @@
+{
+  "fixed": {
+    "file_version": "0.1.0",
+    "product_version": "0.1.0"
+  },
+  "info": {
+    "0000": {
+      "ProductVersion": "0.1.0",
+      "CompanyName": "jeanhua",
+      "FileDescription": "Lambda 工具链管理器",
+      "LegalCopyright": "Copyright 2026 jeanhua. Licensed under the Apache License 2.0.",
+      "ProductName": "Lambda",
+      "Comments": "Modular toolchain manager: detect, install, configure and clean up toolchains."
+    }
+  }
+}

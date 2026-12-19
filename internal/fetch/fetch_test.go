@@ -1,0 +1,304 @@
+package fetch
+
+import (
+	"archive/tar"
+	"archive/zip"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func sha256Hex(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func TestGetBytesAndJSON(t *testing.T) {
+	ctx := context.Background()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ok":
+			if r.Header.Get("User-Agent") == "" {
+				t.Errorf("missing user agent")
+			}
+			_, _ = w.Write([]byte(`{"name":"lambda","n":3}`))
+		case "/big":
+			_, _ = w.Write(bytes.Repeat([]byte("x"), 2048))
+		case "/missing":
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer ts.Close()
+
+	data, err := GetBytes(ctx, ts.Client(), ts.URL+"/ok", 1024)
+	if err != nil || string(data) != `{"name":"lambda","n":3}` {
+		t.Fatalf("GetBytes = %q, %v", data, err)
+	}
+	var out struct {
+		Name string `json:"name"`
+		N    int    `json:"n"`
+	}
+	if err := GetJSON(ctx, ts.Client(), ts.URL+"/ok", 1024, &out); err != nil || out.Name != "lambda" || out.N != 3 {
+		t.Fatalf("GetJSON = %+v, %v", out, err)
+	}
+	if _, err := GetBytes(ctx, ts.Client(), ts.URL+"/big", 1024); err == nil || !strings.Contains(err.Error(), "超过限制") {
+		t.Fatalf("expected size limit error, got %v", err)
+	}
+	var statusErr *HTTPStatusError
+	if _, err := GetBytes(ctx, ts.Client(), ts.URL+"/missing", 1024); !errors.As(err, &statusErr) || statusErr.StatusCode != 404 {
+		t.Fatalf("expected HTTP 404 error, got %v", err)
+	}
+	if err := GetJSON(ctx, ts.Client(), ts.URL+"/ok", 1024, &out); err != nil {
+		t.Fatalf("second JSON: %v", err)
+	}
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("not-json"))
+	}))
+	defer bad.Close()
+	if err := GetJSON(ctx, bad.Client(), bad.URL, 1024, &out); err == nil || !strings.Contains(err.Error(), "解析 JSON") {
+		t.Fatalf("expected JSON parse error, got %v", err)
+	}
+}
+
+func TestDownloadFileChecksumOverwriteAndSkip(t *testing.T) {
+	ctx := context.Background()
+	payload := []byte(strings.Repeat("lambda-download-", 4096))
+	sum := sha256Hex(payload)
+	hits := 0
+	failNext := false
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		if failNext {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		_, _ = w.Write(payload)
+	}))
+	defer ts.Close()
+	dest := filepath.Join(t.TempDir(), "downloads", "artifact.bin")
+
+	var lastDone, lastTotal int64
+	calls := 0
+	err := DownloadFile(ctx, ts.Client(), ts.URL+"/artifact", dest, DownloadOptions{
+		ExpectedSHA256: strings.ToUpper(sum),
+		Progress: func(done, total int64) {
+			calls++
+			lastDone, lastTotal = done, total
+		},
+	})
+	if err != nil {
+		t.Fatalf("DownloadFile: %v", err)
+	}
+	got, _ := os.ReadFile(dest)
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("downloaded content mismatch")
+	}
+	if calls == 0 || lastDone != int64(len(payload)) || lastTotal != int64(len(payload)) {
+		t.Fatalf("progress calls=%d last=%d/%d", calls, lastDone, lastTotal)
+	}
+	if hits != 1 {
+		t.Fatalf("expected 1 HTTP hit, got %d", hits)
+	}
+	// Second call skips the network when the cached file matches.
+	skipped := false
+	if err := DownloadFile(ctx, ts.Client(), ts.URL+"/artifact", dest, DownloadOptions{
+		ExpectedSHA256: sum,
+		Progress:       func(done, total int64) { skipped = done == int64(len(payload)) && total == int64(len(payload)) },
+	}); err != nil || hits != 1 || !skipped {
+		t.Fatalf("skip download failed: err=%v hits=%d skipped=%v", err, hits, skipped)
+	}
+	// A corrupted cached file is re-downloaded and replaced.
+	if err := os.WriteFile(dest, []byte("corrupt"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := DownloadFile(ctx, ts.Client(), ts.URL+"/artifact", dest, DownloadOptions{ExpectedSHA256: sum}); err != nil {
+		t.Fatalf("replace corrupted cache: %v", err)
+	}
+	if got, _ := os.ReadFile(dest); !bytes.Equal(got, payload) {
+		t.Fatalf("corrupted cache was not replaced")
+	}
+	// Checksum mismatch must fail and not leave a destination or temp file.
+	dest2 := filepath.Join(t.TempDir(), "bad.bin")
+	if err := DownloadFile(ctx, ts.Client(), ts.URL+"/artifact", dest2, DownloadOptions{ExpectedSHA256: strings.Repeat("0", 64)}); err == nil || !strings.Contains(err.Error(), "SHA-256") {
+		t.Fatalf("expected checksum error, got %v", err)
+	}
+	if _, err := os.Stat(dest2); !os.IsNotExist(err) {
+		t.Fatalf("failed download left destination behind: %v", err)
+	}
+	entries, _ := os.ReadDir(filepath.Dir(dest2))
+	if len(entries) != 0 {
+		t.Fatalf("failed download left temp files: %v", entries)
+	}
+	// HTTP errors propagate and leave no destination.
+	failNext = true
+	dest3 := filepath.Join(t.TempDir(), "http-error.bin")
+	if err := DownloadFile(ctx, ts.Client(), ts.URL+"/artifact", dest3, DownloadOptions{}); err == nil || !strings.Contains(err.Error(), "502") {
+		t.Fatalf("expected HTTP error, got %v", err)
+	}
+	if _, err := os.Stat(dest3); !os.IsNotExist(err) {
+		t.Fatalf("HTTP error left destination behind: %v", err)
+	}
+	// Expected size mismatch is rejected.
+	failNext = false
+	dest4 := filepath.Join(t.TempDir(), "size.bin")
+	if err := DownloadFile(ctx, ts.Client(), ts.URL+"/artifact", dest4, DownloadOptions{ExpectedSize: int64(len(payload)) + 5}); err == nil {
+		t.Fatalf("expected size mismatch error")
+	}
+}
+
+func makeZip(t *testing.T, files map[string]string, symlinks map[string]string) string {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, content := range files {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = w.Write([]byte(content))
+	}
+	for name, target := range symlinks {
+		h := &zip.FileHeader{Name: name}
+		h.SetMode(os.ModeSymlink | 0o777)
+		w, err := zw.CreateHeader(h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = w.Write([]byte(target))
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "archive.zip")
+	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func makeTarGz(t *testing.T, files map[string]string, symlinks map[string]string, dirs []string) string {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	for _, d := range dirs {
+		if err := tw.WriteHeader(&tar.Header{Name: d, Typeflag: tar.TypeDir, Mode: 0o755}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, content := range files {
+		if err := tw.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(content))}); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = tw.Write([]byte(content))
+	}
+	for name, target := range symlinks {
+		if err := tw.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeSymlink, Linkname: target, Mode: 0o777}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "archive.tar.gz")
+	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestExtractArchiveZipAndTar(t *testing.T) {
+	ctx := context.Background()
+	// Zip with strip=1 and a safe internal symlink.
+	zipPath := makeZip(t, map[string]string{
+		"root/bin/tool.txt":        "tool",
+		"root/share/data/file.txt": "data",
+		"README.md":                "top",
+	}, map[string]string{
+		"root/bin/link.txt": "tool.txt",
+	})
+	dest := filepath.Join(t.TempDir(), "zip-out")
+	if err := ExtractArchive(ctx, zipPath, dest, 1, nil); err != nil {
+		t.Fatalf("extract zip: %v", err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dest, "bin", "tool.txt")); string(got) != "tool" {
+		t.Fatalf("zip tool content = %q", got)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dest, "share", "data", "file.txt")); string(got) != "data" {
+		t.Fatalf("zip data content = %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(dest, "README.md")); !os.IsNotExist(err) {
+		t.Fatalf("strip=1 should drop top-level README (err=%v)", err)
+	}
+	// Non-empty destination is rejected.
+	if err := ExtractArchive(ctx, zipPath, dest, 0, nil); err == nil || !strings.Contains(err.Error(), "非空") {
+		t.Fatalf("expected non-empty dest error, got %v", err)
+	}
+
+	// Tar.gz with directories, files and a safe relative symlink.
+	tarPath := makeTarGz(t, map[string]string{
+		"pkg/README": "hello",
+		"pkg/sub/x":  "x",
+	}, map[string]string{
+		"pkg/sub/up": "../README",
+	}, []string{"pkg/", "pkg/sub/"})
+	destTar := filepath.Join(t.TempDir(), "tar-out")
+	if err := ExtractArchive(ctx, tarPath, destTar, 1, nil); err != nil {
+		t.Fatalf("extract tar.gz: %v", err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(destTar, "README")); string(got) != "hello" {
+		t.Fatalf("tar README = %q", got)
+	}
+	if got, _ := os.ReadFile(filepath.Join(destTar, "sub", "up")); string(got) != "hello" {
+		t.Fatalf("tar symlink did not resolve within archive: %q", got)
+	}
+	// Unsupported extension.
+	badExt := filepath.Join(t.TempDir(), "file.rar")
+	_ = os.WriteFile(badExt, []byte("x"), 0o644)
+	if err := ExtractArchive(ctx, badExt, filepath.Join(t.TempDir(), "out"), 0, nil); err == nil || !strings.Contains(err.Error(), "不支持") {
+		t.Fatalf("expected unsupported format error, got %v", err)
+	}
+	if err := ExtractArchive(ctx, tarPath, filepath.Join(t.TempDir(), "out2"), -1, nil); err == nil {
+		t.Fatalf("expected negative strip error")
+	}
+}
+
+func TestExtractArchiveRejectsTraversalAndEscapingLinks(t *testing.T) {
+	ctx := context.Background()
+	cases := []struct {
+		name string
+		path string
+	}{
+		{"zip traversal", makeZip(t, map[string]string{"root/../../evil.txt": "evil", "root/ok.txt": "ok"}, nil)},
+		{"zip absolute", makeZip(t, map[string]string{"/abs/evil.txt": "evil"}, nil)},
+		{"zip symlink escape", makeZip(t, map[string]string{"root/ok.txt": "ok"}, map[string]string{"root/link": "../../outside"})},
+		{"zip symlink absolute", makeZip(t, map[string]string{"root/ok.txt": "ok"}, map[string]string{"root/link": "/etc/passwd"})},
+		{"tar traversal", makeTarGz(t, map[string]string{"root/../../evil.txt": "evil"}, nil, nil)},
+		{"tar symlink escape", makeTarGz(t, map[string]string{"root/ok.txt": "ok"}, map[string]string{"root/link": "../../outside"}, nil)},
+	}
+	for i, tc := range cases {
+		dest := filepath.Join(t.TempDir(), "out")
+		err := ExtractArchive(ctx, tc.path, dest, 0, nil)
+		if err == nil {
+			t.Fatalf("%s: expected error, got nil", tc.name)
+		}
+		// Nothing should be written outside dest.
+		parent := filepath.Dir(dest)
+		if _, statErr := os.Stat(filepath.Join(parent, "evil.txt")); statErr == nil {
+			t.Fatalf("%s: evil file escaped to %s", tc.name, filepath.Join(parent, "evil.txt"))
+		}
+		_ = i
+	}
+}

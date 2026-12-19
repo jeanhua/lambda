@@ -1,0 +1,294 @@
+// Package fsutil provides safe filesystem helpers shared by the engine,
+// providers and storage management.
+package fsutil
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+// AtomicWriteFile writes data to path via a temporary file in the same
+// directory and renames it into place. Existing permission bits are preserved.
+func AtomicWriteFile(path string, data []byte, perm os.FileMode) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("创建目录失败: %w", err)
+	}
+	if info, err := os.Stat(path); err == nil {
+		perm = info.Mode().Perm()
+	}
+	tmp, err := os.CreateTemp(dir, ".lambda-*.tmp")
+	if err != nil {
+		return fmt.Errorf("创建临时文件失败: %w", err)
+	}
+	tmpName := tmp.Name()
+	defer func() { _ = os.Remove(tmpName) }()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("写入临时文件失败: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("同步临时文件失败: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("关闭临时文件失败: %w", err)
+	}
+	_ = os.Chmod(tmpName, perm)
+	if err := os.Rename(tmpName, path); err != nil {
+		return fmt.Errorf("替换文件失败: %w", err)
+	}
+	return nil
+}
+
+// DirStats is the result of measuring a directory tree.
+type DirStats struct {
+	Bytes        int64
+	Files        int64
+	LastModified time.Time
+	Skipped      int
+}
+
+// MeasureDir walks root without following symlinks and computes total size,
+// file count and the most recent modification time. Cancellation is respected.
+func MeasureDir(ctx context.Context, root string) (DirStats, error) {
+	var stats DirStats
+	info, err := os.Lstat(root)
+	if err != nil {
+		return stats, err
+	}
+	if !info.IsDir() {
+		stats.Bytes = info.Size()
+		stats.Files = 1
+		stats.LastModified = info.ModTime()
+		return stats, nil
+	}
+	count := 0
+	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
+		count++
+		if count%256 == 0 {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
+		if walkErr != nil {
+			stats.Skipped++
+			if d != nil && d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			stats.Skipped++
+			return nil
+		}
+		if info.ModTime().After(stats.LastModified) {
+			stats.LastModified = info.ModTime()
+		}
+		if !d.IsDir() {
+			stats.Bytes += info.Size()
+			stats.Files++
+		}
+		return nil
+	})
+	return stats, err
+}
+
+// SafeRemoveAll removes path recursively, handling read-only files (common in
+// Go module caches) by relaxing permissions and retrying.
+func SafeRemoveAll(path string) error {
+	if path == "" {
+		return fmt.Errorf("拒绝删除空路径")
+	}
+	clean := filepath.Clean(path)
+	if clean == "." || clean == string(filepath.Separator) || clean == filepath.VolumeName(clean)+string(filepath.Separator) {
+		return fmt.Errorf("拒绝删除根目录 %q", path)
+	}
+	if err := os.RemoveAll(clean); err == nil {
+		return nil
+	}
+	// Relax permissions and retry once.
+	_ = filepath.WalkDir(clean, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d == nil {
+			return nil
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+		if d.IsDir() {
+			_ = os.Chmod(p, 0o700)
+		} else {
+			_ = os.Chmod(p, 0o600)
+		}
+		return nil
+	})
+	return os.RemoveAll(clean)
+}
+
+// CopyFile copies src to dst atomically (via a temp file and rename).
+func CopyFile(src, dst string, perm os.FileMode) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(dst), ".lambda-copy-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer func() { _ = os.Remove(tmpName) }()
+	if _, err := io.Copy(tmp, in); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	_ = os.Chmod(tmpName, perm)
+	return os.Rename(tmpName, dst)
+}
+
+// CopyDir copies src recursively into dst (which must not exist or be empty).
+// Symlinks are recreated as symlinks. progress receives copied byte counts.
+// Directories and read-only files are created writable first and have their
+// original permission bits restored after the copy completes, so read-only
+// caches (such as Go module caches) can be copied on every platform.
+func CopyDir(ctx context.Context, src, dst string, progress func(copied int64)) error {
+	info, err := os.Stat(src)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%s 不是目录", src)
+	}
+	if _, err := os.Lstat(dst); err == nil {
+		return fmt.Errorf("目标目录 %s 已存在", dst)
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		return err
+	}
+	type dirMode struct {
+		path string
+		mode os.FileMode
+	}
+	var dirModes []dirMode
+	var copied int64
+	err = filepath.WalkDir(src, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		if rel == "." {
+			return nil
+		}
+		target := filepath.Join(dst, rel)
+		if d.Type()&os.ModeSymlink != 0 {
+			link, err := os.Readlink(path)
+			if err != nil {
+				return err
+			}
+			return os.Symlink(link, target)
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				return err
+			}
+			dirModes = append(dirModes, dirMode{path: target, mode: info.Mode().Perm()})
+			return nil
+		}
+		in, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+		if err != nil {
+			_ = in.Close()
+			return err
+		}
+		buf := make([]byte, 256*1024)
+		for {
+			if err := ctx.Err(); err != nil {
+				_ = out.Close()
+				_ = in.Close()
+				return err
+			}
+			n, readErr := in.Read(buf)
+			if n > 0 {
+				if _, wErr := out.Write(buf[:n]); wErr != nil {
+					_ = out.Close()
+					_ = in.Close()
+					return wErr
+				}
+				copied += int64(n)
+				if progress != nil {
+					progress(copied)
+				}
+			}
+			if readErr == io.EOF {
+				break
+			}
+			if readErr != nil {
+				_ = out.Close()
+				_ = in.Close()
+				return readErr
+			}
+		}
+		if err := out.Sync(); err != nil {
+			_ = out.Close()
+			_ = in.Close()
+			return err
+		}
+		if err := out.Close(); err != nil {
+			_ = in.Close()
+			return err
+		}
+		if err := in.Close(); err != nil {
+			return err
+		}
+		if err := os.Chmod(target, info.Mode().Perm()); err != nil {
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if err := os.Chmod(dst, info.Mode().Perm()); err != nil {
+		return err
+	}
+	for i := len(dirModes) - 1; i >= 0; i-- {
+		if err := os.Chmod(dirModes[i].path, dirModes[i].mode); err != nil {
+			return err
+		}
+	}
+	return nil
+}

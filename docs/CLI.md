@@ -1,0 +1,141 @@
+# 命令行使用手册
+
+`lambda` 与桌面端共享同一核心引擎与状态文件。所有修改操作都遵循「计划 → 预览 → 应用 → 校验」流程。
+
+## 全局参数
+
+| 参数 | 说明 |
+| --- | --- |
+| `--json` | 机器可读输出。stdout 仅包含 JSON；进度、确认提示与错误信息写入 stderr。 |
+| `--yes`, `-y` | 跳过交互确认。stdin 非交互时必须显式提供，否则会报错而不是挂起。破坏性操作在交互模式下需要输入完整的 `yes`。 |
+| `--dry-run` | 只生成并输出方案，不执行任何修改。 |
+| `--no-color` | 禁用 ANSI 颜色（也可通过 `NO_COLOR` 环境变量控制）。 |
+
+退出码：`0` 成功（包括只输出命令的手动方案）；`1` 一般错误；`130` 上下文被取消（Ctrl+C）。
+
+## 只读/信息命令
+
+```bash
+lambda version            # 版本、commit、构建日期、Go 版本/平台、数据目录
+lambda providers          # provider ID、名称、描述、能力
+lambda scan [--provider go]
+lambda list [provider]
+lambda versions <provider>
+lambda updates
+lambda doctor
+lambda task list
+lambda task show <task-id>
+lambda settings show
+```
+
+`--json` 示例：
+
+```bash
+lambda scan --json | jq '.detections[] | {provider: .provider, found: .found}'
+lambda doctor --json
+lambda config export --json        # 导出包（敏感字段已遮盖）
+```
+
+## 工具链安装与管理
+
+```bash
+# 安装（默认生成 plan 并交互确认；-y 跳过确认；--dry-run 只预览）
+lambda install go 1.25.0 --activate
+lambda install go 1.25.0 --activate --yes --json
+
+# 升级指定安装（plan 中的 Target 为新版本）
+lambda upgrade go go:<installation-id>
+
+# 卸载 Lambda 托管的安装（破坏性；当前激活的安装会被拒绝）
+lambda uninstall go go:<installation-id>
+
+# 激活 / 停用（修改用户 PATH 与环境变量，修改前自动备份）
+lambda activate go go:<installation-id>
+lambda deactivate go
+```
+
+- 对于系统级或需要提权的操作，命令会输出「手动方案」（`Manual=true`，`Commands` 列出命令）并以 0 退出，不会自动执行。
+- `install` 的 `--activate` 会在安装成功后自动生成并执行激活步骤。
+
+## 配置与镜像
+
+```bash
+lambda config list
+lambda config show npm.user
+lambda config set npm.user --preset npmmirror
+lambda config set npm.user --preset npmmirror --set proxy=http://127.0.0.1:7890
+lambda config set cargo.user --set "registry=sparse+https://rsproxy.cn/index/"
+lambda config set go.env --preset goproxy.cn
+lambda config set maven.settings --preset aliyun
+lambda config test npm.user
+lambda config test npm.user --set registry=https://registry.npmmirror.com/
+lambda config snapshots [npm.user]
+lambda config restore <snapshot-id>
+
+# 导出 / 导入（迁移）
+lambda config export                       # JSON 输出到 stdout，敏感字段为空
+lambda config export -o lambda-config.json # 原子写入文件（0600）
+lambda config export --include-secrets -o full.json
+lambda config import lambda-config.json
+lambda config import lambda-config.json --yes --json
+```
+
+- `config set` 先生成方案；写入前自动为配置文件创建快照（`Snapshots`），`config restore` 恢复前还会再次快照当前内容。
+- 预设值与自定义 `--set` 可以组合，后者优先。未知字段/预设会报错。
+- `config import` 的文件大小上限为 4 MiB，schema 版本高于 1 会被拒绝；本机不存在的目标或字段会被跳过并在警告中列出；敏感字段为空表示保留本机值。
+- `config show`、`config export`（默认）和日志不会输出敏感字段的明文。
+
+## 依赖与存储
+
+```bash
+lambda deps scan                            # 位置、全局包、工作区产物与分类汇总
+lambda deps clean <location-id>              # 默认移入隔离区（可恢复）
+lambda deps clean <location-id> --permanent  # 永久删除（破坏性）
+lambda deps clean id1 id2 --yes
+
+lambda deps relocate <location-id> /abs/new/cache
+lambda deps relocate <location-id> /abs/new/cache --remove-old
+
+lambda deps quarantine list
+lambda deps quarantine restore <quarantine-id>
+lambda deps quarantine purge <quarantine-id>  # 永久删除（破坏性）
+
+lambda deps package uninstall <package-id>
+lambda deps package upgrade <package-id>
+```
+
+- `deps scan` 会为存储位置、全局包与工作区产物生成稳定 ID；请使用扫描结果中的 ID 调用后续命令。
+- 清理前会重新校验安全规则：拒绝根目录、用户主目录、Lambda 数据/配置/托管目录及其上级目录；项目产物必须位于已添加的工作区目录内。
+- `deps relocate` 会复制到新位置并更新 Go 环境变量或 `.npmrc`；默认保留旧目录。加 `--remove-old` 时计划会被标记为破坏性，仅当配置校验成功后才删除旧目录。若相关环境变量（如 `GOMODCACHE`、`GOCACHE`、`npm_config_cache`）覆盖了配置值，会拒绝迁移并提示先移除。
+
+## 设置
+
+```bash
+lambda settings show
+lambda settings workspace add D:\code\my-project
+lambda settings workspace remove D:\code\my-project
+lambda settings workspace set D:\code\a D:\code\b
+```
+
+工作区目录必须存在且为目录，最多 50 个，会自动去重（大小写/符号链接规范化）。`remove` 与 `set` 支持路径规范化匹配。
+
+## 任务
+
+所有通过 CLI 应用的操作都会创建后台任务并持久化：
+
+```bash
+lambda task list
+lambda task show <task-id>
+lambda task cancel <task-id>
+```
+
+`task cancel` 只能取消当前进程中仍在运行的任务；历史任务记录在 `<DataDir>/tasks/` 下。
+
+## 环境变量
+
+| 变量 | 作用 |
+| --- | --- |
+| `LAMBDA_HOME` | 便携/隔离模式根目录（`config/`、`data/`、`cache/`） |
+| `LAMBDA_USER_HOME` | 覆盖用户主目录（测试/沙箱用） |
+| `NO_COLOR` | 禁用彩色输出 |
+| `GOPROXY` 等 | 某些工具链配置与迁移会读取宿主环境变量，进程环境变量优先于工具配置文件 |

@@ -1,0 +1,264 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.ref_name }}
+
+jobs:
+  validate:
+    name: Validate tag and changelog
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate tag format and existing release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s\n' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::标签格式无效：$TAG（应形如 v0.1.0 或 v0.2.0-beta.1）"
+            exit 1
+          fi
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release $TAG 已存在；发布流水线不会覆盖已有 Release。"
+            exit 1
+          fi
+
+      - name: Extract release notes from CHANGELOG.md
+        id: meta
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          sh scripts/release-notes.sh "$TAG" > release-notes.md
+          {
+            echo "version=$version"
+            if printf '%s\n' "$version" | grep -q '-'; then
+              echo "prerelease=true"
+            else
+              echo "prerelease=false"
+            fi
+          } >> "$GITHUB_OUTPUT"
+          echo "----- Release notes preview -----"
+          cat release-notes.md
+
+      - name: Upload release notes
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes.md
+          retention-days: 7
+
+  test:
+    name: Test
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Node.js (JS tests only)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: Go tests
+        run: go test -count=1 ./...
+
+      - name: Frontend unit tests
+        run: node --test "frontend/tests/*.test.js"
+
+  build-cli:
+    name: Build CLI (${{ matrix.goos }}/${{ matrix.goarch }})
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { goos: linux, goarch: amd64 }
+          - { goos: linux, goarch: arm64 }
+          - { goos: windows, goarch: amd64 }
+          - { goos: darwin, goarch: amd64 }
+          - { goos: darwin, goarch: arm64 }
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build CLI
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          ext=""
+          if [ "$GOOS" = "windows" ]; then ext=".exe"; fi
+          mkdir -p dist
+          go build -trimpath \
+            -ldflags="-s -w -X main.version=${TAG} -X main.commit=${GITHUB_SHA} -X main.buildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            -o "dist/lambda${ext}" ./cmd/lambda
+          chmod +x "dist/lambda${ext}" 2>/dev/null || true
+          if [ "$GOOS" = "windows" ]; then
+            (cd dist && zip -q "../lambda-${version}-${GOOS}-${GOARCH}.zip" "lambda${ext}")
+          else
+            tar -C dist -czf "lambda-${version}-${GOOS}-${GOARCH}.tar.gz" "lambda"
+          fi
+          rm -rf dist
+
+      - name: Upload CLI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cli-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: |
+            lambda-*.tar.gz
+            lambda-*.zip
+          retention-days: 7
+
+  build-gui:
+    name: Build GUI (${{ matrix.goos }}/${{ matrix.goarch }})
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { goos: windows, goarch: amd64, tags: 'production', ldflags: '-H windowsgui', ext: '.exe' }
+          - { goos: linux, goarch: amd64, tags: 'production,purego,gtk3', ldflags: '', ext: '' }
+          - { goos: darwin, goarch: arm64, tags: 'production,purego', ldflags: '', ext: '' }
+          - { goos: darwin, goarch: amd64, tags: 'production,purego', ldflags: '', ext: '' }
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build GUI (production, unsigned)
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          mkdir -p dist
+          go build -tags "${{ matrix.tags }}" -trimpath \
+            -ldflags="-s -w ${{ matrix.ldflags }} -X main.version=${TAG} -X main.commit=${GITHUB_SHA} -X main.buildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            -o "dist/lambda-gui${{ matrix.ext }}" ./cmd/lambda-gui
+          chmod +x "dist/lambda-gui${{ matrix.ext }}" 2>/dev/null || true
+          if [ "$GOOS" = "windows" ]; then
+            (cd dist && zip -q "../lambda-gui-${version}-${GOOS}-${GOARCH}.zip" "lambda-gui${{ matrix.ext }}")
+          else
+            tar -C dist -czf "lambda-gui-${version}-${GOOS}-${GOARCH}.tar.gz" "lambda-gui"
+          fi
+          rm -rf dist
+
+      - name: Upload GUI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gui-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: |
+            lambda-gui-*.tar.gz
+            lambda-gui-*.zip
+          retention-days: 7
+
+  release:
+    name: Create GitHub Release
+    needs: [validate, build-cli, build-gui]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download CLI artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: cli-*
+          path: release
+          merge-multiple: true
+
+      - name: Download GUI artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: gui-*
+          path: release
+          merge-multiple: true
+
+      - name: Download release notes
+        uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes-dir
+
+      - name: Generate SHA256SUMS
+        run: |
+          set -euo pipefail
+          cd release
+          ls -la
+          sha256sum ./* > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            release/*.tar.gz
+            release/*.zip
+            release/SHA256SUMS
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PRERELEASE: ${{ needs.validate.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release $TAG 已存在；拒绝覆盖。"
+            exit 1
+          fi
+          args=(release "$TAG" --repo "$GITHUB_REPOSITORY" --title "Lambda $TAG" --notes-file release-notes-dir/release-notes.md)
+          if [ "$PRERELEASE" = "true" ]; then
+            args+=(--prerelease)
+          fi
+          gh release create "${args[@]}" release/*

@@ -1,0 +1,347 @@
+// Overview page: scan summary, provider health cards, quick actions, recent
+// tasks and update check results.
+
+import { html, toHtml } from '../html.js';
+import { icon } from '../icons.js';
+import { api, errorText } from '../api.js';
+import { badge, emptyState, errorBanner, loadingBlock, toastError } from '../ui.js';
+import {
+  formatRelative,
+  formatTime,
+  operationLabel,
+  providerName,
+  statusLabel,
+  statusTone,
+} from '../format.js';
+import { onTaskFinished, snapshotTasks, subscribeTasks } from '../taskstore.js';
+
+const GLYPHS = {
+  go: { text: 'Go', cls: 'g-go' },
+  rust: { text: 'Rs', cls: 'g-rust' },
+  node: { text: 'JS', cls: 'g-node' },
+  java: { text: 'Jv', cls: 'g-java' },
+  cpp: { text: 'C++', cls: 'g-cpp' },
+};
+
+export function providerGlyph(id) {
+  const g = GLYPHS[id] || { text: String(id || '?').slice(0, 2).toUpperCase(), cls: '' };
+  return html`<span class="provider-glyph ${g.cls}">${g.text}</span>`;
+}
+
+function statCard(iconName, tone, value, label, hint = '') {
+  return html`
+    <div class="stat-card">
+      <div class="stat-icon tone-${tone}">${icon(iconName, 21)}</div>
+      <div class="grow">
+        <div class="stat-value">${value}</div>
+        <div class="stat-label">${label}</div>
+        ${hint ? html`<div class="stat-hint">${hint}</div>` : ''}
+      </div>
+    </div>`;
+}
+
+function recentTasksHtml() {
+  const tasks = snapshotTasks().slice(0, 6);
+  if (tasks.length === 0) {
+    return emptyState('还没有任务记录', '安装、升级、配置修改或清理操作会在执行时生成任务。', 'tasks');
+  }
+  return html`
+    <div>
+      ${tasks.map(({ task }) => html`
+        <div class="list-row" data-open-task="${task.id}" role="button" tabindex="0">
+          <span class="dot ${task.status === 'running' ? 'dot-ok' : task.status === 'failed' ? 'dot-danger' : task.status === 'succeeded' ? 'dot-ok' : 'dot-muted'}"></span>
+          <div class="grow">
+            <div class="list-row-title">${task.title || '任务'}</div>
+            <div class="list-row-sub">${operationLabel(task.kind)} · ${formatTime(task.createdAt)}${task.status === 'running' ? ` · ${task.progress}%` : ''}</div>
+          </div>
+          ${badge(statusLabel(task.status), statusTone(task.status))}
+        </div>`)}
+    </div>`;
+}
+
+function updatesHtml(report, checking, error) {
+  if (checking) return loadingBlock('正在检查可用更新…');
+  if (error) return errorBanner(error, '检查更新失败');
+  if (!report || !Array.isArray(report.items) || report.items.length === 0) {
+    return emptyState('尚未检查更新', '点击“检查更新”查询各工具链是否有新版本可用。', 'refresh');
+  }
+  return html`
+    <div>
+      ${report.items.map((item) => {
+        const tone = item.error ? 'warning' : item.updateAvailable ? 'brand' : 'ok';
+        const label = item.error ? '检查失败' : item.updateAvailable ? '有新版本' : '已是最新';
+        return html`
+          <div class="list-row" style="cursor:default">
+            <div class="grow">
+              <div class="list-row-title">${providerName(item.provider)} ${item.current ? html`<span class="muted">· 当前 ${item.current}</span>` : ''}</div>
+              <div class="list-row-sub">
+                ${item.error ? item.error : item.updateAvailable ? `最新版本 ${item.latest || item.latestLts || '未知'}` : `最新 ${item.latest || item.latestLts || item.current || '—'}`}
+              </div>
+            </div>
+            ${badge(label, tone)}
+          </div>`;
+      })}
+    </div>`;
+}
+
+export async function render(container, ctx) {
+  let loading = true;
+  let loadError = '';
+  let providers = [];
+  let scan = null;
+  let settings = null;
+  let scanning = false;
+  let report = null;
+  let checking = false;
+  let updateError = '';
+  let alive = true;
+  let refreshTimer = 0;
+  let offTasks = () => {};
+  let offFinish = () => {};
+
+  function renderAll() {
+    if (!alive) return;
+    if (loading) {
+      container.innerHTML = toHtml(html`${loadingBlock('正在检测本机工具链…')}`);
+      return;
+    }
+    if (loadError && !scan) {
+      container.innerHTML = toHtml(html`${errorBanner(loadError, '加载失败')}`);
+      return;
+    }
+
+    const detections = scan?.providers || [];
+    const foundCount = detections.filter((d) => d.found).length;
+    const totalInstallations = detections.reduce((sum, d) => sum + (d.installations?.length || 0), 0);
+    const managedInstallations = detections.reduce((sum, d) => sum + (d.installations || []).filter((i) => i.managed).length, 0);
+    const totalTools = detections.reduce((sum, d) => sum + (d.tools?.length || 0), 0);
+    const roots = settings?.workspaceRoots || [];
+
+    container.innerHTML = toHtml(html`
+      <div class="row-between">
+        <div class="row muted" style="font-size:12.5px">
+          ${icon('clock', 14)}
+          <span>上次扫描：${scan?.generatedAt ? formatTime(scan.generatedAt, true) : '—'}</span>
+          ${settings?.platform ? html`<span>· 平台 ${settings.platform}</span>` : ''}
+          ${scan?.system?.hostname ? html`<span>· ${scan.system.hostname}</span>` : ''}
+        </div>
+        <div class="row">
+          <button class="btn btn-ghost" type="button" data-action="check-updates" ${checking ? 'disabled' : ''}>
+            ${checking ? html`<span class="spinner spinner-sm" aria-hidden="true"></span><span>检查中…</span>` : html`${icon('refresh', 15)}<span>检查更新</span>`}
+          </button>
+          <button class="btn btn-primary" type="button" data-action="scan" ${scanning ? 'disabled' : ''}>
+            ${scanning ? html`<span class="spinner spinner-sm on-primary" aria-hidden="true"></span><span>正在扫描…</span>` : html`${icon('refresh', 15)}<span>一键扫描</span>`}
+          </button>
+        </div>
+      </div>
+
+      ${loadError ? errorBanner(loadError, '部分数据加载失败') : ''}
+
+      <div class="grid grid-stats">
+        ${statCard('toolchains', '', html`${foundCount}<small> / ${providers.length || detections.length}</small>`, '已检测到的工具链', `相关工具 ${totalTools} 个`)}
+        ${statCard('package', 'info', String(totalInstallations), '发现的工具链安装', '含系统安装与 Lambda 托管')}
+        ${statCard('shield', 'ok', String(managedInstallations), 'Lambda 托管安装', '位于应用数据目录，可安全卸载')}
+        ${statCard('folder', 'warn', String(roots.length), '工作区根目录', roots.length ? '项目产物扫描范围' : '尚未配置，可在设置中添加')}
+      </div>
+
+      <section class="stack" style="gap:10px">
+        <div class="row-between">
+          <h2 style="font-size:15px;font-weight:650">工具链状态</h2>
+          <button class="btn btn-ghost btn-sm" type="button" data-route="toolchains">管理工具链 ${icon('arrowRight', 14)}</button>
+        </div>
+        <div class="provider-cards">
+          ${(providers.length ? providers : detections.map((d) => ({ id: d.provider, name: providerName(d.provider) }))).map((p) => {
+            const det = detections.find((d) => d.provider === p.id);
+            const installs = det?.installations || [];
+            const active = installs.find((i) => i.active) || installs.find((i) => i.selected);
+            const issues = det?.issues || [];
+            return html`
+              <div class="provider-card" data-provider-card="${p.id}" role="button" tabindex="0">
+                <div class="provider-card-head">
+                  ${providerGlyph(p.id)}
+                  <div class="grow">
+                    <div class="provider-card-name">${p.name || providerName(p.id)}</div>
+                    <div class="provider-card-sub">${det?.found ? `当前版本 ${active?.version || installs[0]?.version || '未知'}` : '未检测到安装'}</div>
+                  </div>
+                  ${det?.found ? badge('已就绪', 'ok', 'check') : badge('未找到', 'muted')}
+                </div>
+                <div class="provider-card-meta">
+                  <div class="provider-metric"><strong>${installs.length}</strong><span>安装</span></div>
+                  <div class="provider-metric"><strong>${installs.filter((i) => i.managed).length}</strong><span>受管</span></div>
+                  <div class="provider-metric"><strong>${(det?.tools || []).length}</strong><span>工具</span></div>
+                </div>
+                <div class="provider-card-foot">
+                  <span>${issues.length > 0 ? html`<span style="color:var(--warn)">${issues.length} 条提示</span>` : (det?.error ? html`<span style="color:var(--danger)">检测异常</span>` : '检测正常')}</span>
+                  <span class="row" style="gap:4px">详情 ${icon('arrowRight', 13)}</span>
+                </div>
+              </div>`;
+          })}
+        </div>
+      </section>
+
+      <section class="stack" style="gap:10px">
+        <h2 style="font-size:15px;font-weight:650">快捷操作</h2>
+        <div class="quick-actions">
+          <button class="quick-action" type="button" data-route="toolchains">
+            <span class="qa-icon">${icon('download', 18)}</span>
+            <span><strong>安装工具链</strong><span>选择版本并生成安装方案</span></span>
+          </button>
+          <button class="quick-action" type="button" data-route="config">
+            <span class="qa-icon">${icon('config', 18)}</span>
+            <span><strong>镜像与配置</strong><span>切换镜像源、快照与迁移</span></span>
+          </button>
+          <button class="quick-action" type="button" data-route="deps">
+            <span class="qa-icon">${icon('deps', 18)}</span>
+            <span><strong>依赖与空间</strong><span>清理缓存、迁移与全局包</span></span>
+          </button>
+          <button class="quick-action" type="button" data-route="doctor">
+            <span class="qa-icon">${icon('doctor', 18)}</span>
+            <span><strong>健康诊断</strong><span>检查 PATH 与环境变量</span></span>
+          </button>
+        </div>
+      </section>
+
+      <div class="grid grid-2">
+        <section class="card">
+          <div class="card-head">
+            <div class="card-title">${icon('tasks', 17)}<span>最近任务</span></div>
+            <button class="btn btn-ghost btn-sm" type="button" data-route="tasks">全部任务</button>
+          </div>
+          <div data-recent-tasks>${recentTasksHtml()}</div>
+        </section>
+        <section class="card">
+          <div class="card-head">
+            <div class="card-title">${icon('refresh', 17)}<span>更新检查</span></div>
+            ${report?.checkedAt ? html`<span class="muted" style="font-size:12px">${formatRelative(report.checkedAt)}检查</span>` : ''}
+          </div>
+          <div data-updates>${updatesHtml(report, checking, updateError)}</div>
+        </section>
+      </div>`);
+  }
+
+  function refreshRecent() {
+    if (!alive) return;
+    const el = container.querySelector('[data-recent-tasks]');
+    if (el) el.innerHTML = toHtml(recentTasksHtml());
+  }
+
+  async function doScan() {
+    if (scanning) return;
+    scanning = true;
+    loadError = '';
+    renderAll();
+    try {
+      const [prov, res, set] = await Promise.all([
+        api.listProviders().catch(() => providers),
+        api.scan(),
+        api.getSettings().catch(() => settings),
+      ]);
+      if (!alive) return;
+      if (prov) providers = prov || [];
+      scan = res;
+      if (set) settings = set;
+    } catch (err) {
+      if (!alive) return;
+      loadError = errorText(err);
+      toastError(err, '扫描失败');
+    } finally {
+      scanning = false;
+      renderAll();
+    }
+  }
+
+  function quietRescan() {
+    if (scanning) return;
+    if (refreshTimer) window.clearTimeout(refreshTimer);
+    refreshTimer = window.setTimeout(async () => {
+      if (!alive) return;
+      try {
+        const [res, set] = await Promise.all([api.scan(), api.getSettings()]);
+        if (!alive || scanning) return;
+        scan = res;
+        settings = set;
+        renderAll();
+      } catch {
+        // Quiet refresh failures are non-fatal; the user can scan manually.
+      }
+    }, 250);
+  }
+
+  async function doCheckUpdates() {
+    if (checking) return;
+    checking = true;
+    updateError = '';
+    renderAll();
+    try {
+      report = await api.checkUpdates();
+    } catch (err) {
+      updateError = errorText(err);
+    } finally {
+      checking = false;
+      renderAll();
+    }
+  }
+
+  container.addEventListener('click', (ev) => {
+    const target = ev.target instanceof Element ? ev.target : null;
+    if (!target) return;
+    const actionBtn = target.closest('[data-action]');
+    if (actionBtn) {
+      const action = actionBtn.getAttribute('data-action');
+      if (action === 'scan') doScan();
+      else if (action === 'check-updates') doCheckUpdates();
+      return;
+    }
+    const routeBtn = target.closest('[data-route]');
+    if (routeBtn) {
+      ctx.navigate(routeBtn.getAttribute('data-route') || 'overview');
+      return;
+    }
+    const providerCard = target.closest('[data-provider-card]');
+    if (providerCard) {
+      ctx.navigate('toolchains', providerCard.getAttribute('data-provider-card') || '');
+      return;
+    }
+    const taskRow = target.closest('[data-open-task]');
+    if (taskRow) ctx.navigate('tasks', taskRow.getAttribute('data-open-task') || '');
+  });
+
+  container.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Enter' && ev.key !== ' ') return;
+    const target = ev.target instanceof Element ? ev.target : null;
+    const card = target?.closest('[data-provider-card], [data-open-task]');
+    if (card) {
+      ev.preventDefault();
+      card.click();
+    }
+  });
+
+  offTasks = subscribeTasks(refreshRecent);
+  offFinish = onTaskFinished((task) => {
+    if (!alive) return;
+    if (task && (task.status === 'succeeded' || task.status === 'failed')) quietRescan();
+  });
+
+  const cleanup = () => {
+    alive = false;
+    if (refreshTimer) window.clearTimeout(refreshTimer);
+    offTasks();
+    offFinish();
+  };
+
+  renderAll();
+  try {
+    const [prov, res, set] = await Promise.all([api.listProviders(), api.scan(), api.getSettings()]);
+    if (!alive) return cleanup;
+    providers = prov || [];
+    scan = res;
+    settings = set;
+  } catch (err) {
+    if (!alive) return cleanup;
+    loadError = errorText(err);
+  } finally {
+    loading = false;
+    renderAll();
+  }
+  return cleanup;
+}
