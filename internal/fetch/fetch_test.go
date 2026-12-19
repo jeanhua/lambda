@@ -10,6 +10,8 @@ import (
 	"crypto/sha512"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -187,6 +189,168 @@ func TestDownloadFileRetriesTransientHTTPError(t *testing.T) {
 	got, err := os.ReadFile(dest)
 	if err != nil || !bytes.Equal(got, payload) {
 		t.Fatalf("downloaded content mismatch: %q, %v", got, err)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
+}
+
+func fakeHTTPResponse(code int, body string) *http.Response {
+	return &http.Response{
+		StatusCode: code,
+		Status:     fmt.Sprintf("%d %s", code, http.StatusText(code)),
+		Header:     make(http.Header),
+		Body:       io.NopCloser(strings.NewReader(body)),
+	}
+}
+
+func resetGitHubProxyState(t *testing.T) {
+	t.Helper()
+	githubProxyMu.Lock()
+	githubProxyUntil = time.Time{}
+	githubProxyMu.Unlock()
+	t.Cleanup(func() {
+		githubProxyMu.Lock()
+		githubProxyUntil = time.Time{}
+		githubProxyMu.Unlock()
+	})
+}
+
+func TestRequestCandidatesUsesGitHubProxyWithCooldown(t *testing.T) {
+	resetGitHubProxyState(t)
+	t.Setenv("LAMBDA_GITHUB_PROXY", "https://proxy.test/")
+
+	got := requestCandidates("https://api.github.com/repos/a/b/tags")
+	want := []string{
+		"https://api.github.com/repos/a/b/tags",
+		"https://proxy.test/https://api.github.com/repos/a/b/tags",
+	}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("candidates = %v, want %v", got, want)
+	}
+	if other := requestCandidates("https://nodejs.org/dist/index.json"); len(other) != 1 || other[0] != "https://nodejs.org/dist/index.json" {
+		t.Fatalf("non-GitHub candidates = %v", other)
+	}
+
+	markGitHubDirectFailure()
+	got = requestCandidates("https://github.com/cli/cli/releases/download/v1/tool.zip")
+	want = []string{
+		"https://proxy.test/https://github.com/cli/cli/releases/download/v1/tool.zip",
+		"https://github.com/cli/cli/releases/download/v1/tool.zip",
+	}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("degraded candidates = %v, want %v", got, want)
+	}
+
+	t.Setenv("LAMBDA_GITHUB_PROXY", "off")
+	if got := requestCandidates("https://api.github.com/repos/a/b/tags"); len(got) != 1 || got[0] != "https://api.github.com/repos/a/b/tags" {
+		t.Fatalf("disabled proxy candidates = %v", got)
+	}
+}
+
+func TestGetBytesFallsBackToGitHubProxy(t *testing.T) {
+	oldBase, oldMax := retryBaseDelay, retryMaxDelay
+	retryBaseDelay = time.Millisecond
+	retryMaxDelay = 2 * time.Millisecond
+	defer func() {
+		retryBaseDelay, retryMaxDelay = oldBase, oldMax
+	}()
+	resetGitHubProxyState(t)
+	t.Setenv("LAMBDA_GITHUB_PROXY", "https://proxy.test")
+
+	var directHits, proxyHits int
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		switch req.URL.Host {
+		case "api.github.com":
+			directHits++
+			return fakeHTTPResponse(http.StatusForbidden, ""), nil
+		case "proxy.test":
+			proxyHits++
+			if !strings.Contains(req.URL.Path, "https://api.github.com/") {
+				t.Errorf("proxy path = %q", req.URL.Path)
+			}
+			return fakeHTTPResponse(http.StatusOK, `{"ok":true}`), nil
+		default:
+			return nil, fmt.Errorf("unexpected host %s", req.URL.Host)
+		}
+	})}
+
+	data, err := GetBytes(context.Background(), client, "https://api.github.com/repos/a/b/tags?per_page=1", 1024)
+	if err != nil || string(data) != `{"ok":true}` {
+		t.Fatalf("GetBytes via proxy = %q, %v", data, err)
+	}
+	if directHits != 1 || proxyHits != 1 {
+		t.Fatalf("hits direct=%d proxy=%d, want 1/1", directHits, proxyHits)
+	}
+
+	// Within the cooldown subsequent GitHub requests use the proxy directly.
+	if _, err := GetBytes(context.Background(), client, "https://api.github.com/repos/a/b/releases", 1024); err != nil {
+		t.Fatalf("second GetBytes via proxy: %v", err)
+	}
+	if directHits != 1 || proxyHits != 2 {
+		t.Fatalf("hits after degraded request direct=%d proxy=%d, want 1/2", directHits, proxyHits)
+	}
+
+	// A successful direct request after the cooldown clears degradation.
+	resetGitHubProxyState(t)
+	directHits, proxyHits = 0, 0
+	directOK := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Host != "api.github.com" {
+			return nil, fmt.Errorf("unexpected host %s", req.URL.Host)
+		}
+		directHits++
+		return fakeHTTPResponse(http.StatusOK, "direct"), nil
+	})}
+	if data, err := GetBytes(context.Background(), directOK, "https://api.github.com/repos/a/b/tags", 1024); err != nil || string(data) != "direct" {
+		t.Fatalf("direct GetBytes = %q, %v", data, err)
+	}
+	if proxyHits != 0 {
+		t.Fatalf("proxy hits = %d, want 0", proxyHits)
+	}
+}
+
+func TestDownloadFileFallsBackToGitHubProxy(t *testing.T) {
+	oldBase, oldMax := retryBaseDelay, retryMaxDelay
+	retryBaseDelay = time.Millisecond
+	retryMaxDelay = 2 * time.Millisecond
+	defer func() {
+		retryBaseDelay, retryMaxDelay = oldBase, oldMax
+	}()
+	resetGitHubProxyState(t)
+	t.Setenv("LAMBDA_GITHUB_PROXY", "https://proxy.test")
+
+	payload := []byte(strings.Repeat("github-asset-", 256))
+	sum := sha256Hex(payload)
+	var directHits, proxyHits int
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		switch req.URL.Host {
+		case "github.com":
+			directHits++
+			return nil, fmt.Errorf("dial tcp: connection blocked")
+		case "proxy.test":
+			proxyHits++
+			if !strings.Contains(req.URL.Path, "https://github.com/cli/cli/") {
+				t.Errorf("proxy path = %q", req.URL.Path)
+			}
+			return fakeHTTPResponse(http.StatusOK, string(payload)), nil
+		default:
+			return nil, fmt.Errorf("unexpected host %s", req.URL.Host)
+		}
+	})}
+	dest := filepath.Join(t.TempDir(), "tool.zip")
+	rawURL := "https://github.com/cli/cli/releases/download/v1.0.0/tool.zip"
+	if err := DownloadFile(context.Background(), client, rawURL, dest, DownloadOptions{ExpectedSHA256: sum}); err != nil {
+		t.Fatalf("DownloadFile via proxy: %v", err)
+	}
+	if directHits != 1 || proxyHits != 1 {
+		t.Fatalf("hits direct=%d proxy=%d, want 1/1", directHits, proxyHits)
+	}
+	got, err := os.ReadFile(dest)
+	if err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("downloaded content mismatch: %d bytes, %v", len(got), err)
 	}
 }
 

@@ -17,6 +17,30 @@ import { onTaskFinished, snapshotTasks, subscribeTasks } from '../taskstore.js';
 import { groupProviders } from '../providerfilter.js';
 import { providerGlyph } from '../brandicons.js';
 
+const OVERVIEW_CACHE_TTL = 5 * 60 * 1000;
+
+// Module-level cache shared across route visits so returning to the overview
+// page shows the previous scan instantly instead of re-running full scans.
+const overviewCache = {
+  scan: null,
+  settings: null,
+  providers: null,
+  report: null,
+  loadedAt: 0,
+  dirty: false,
+};
+
+export function invalidateOverviewCache({ clearReport = true } = {}) {
+  overviewCache.dirty = true;
+  if (clearReport) overviewCache.report = null;
+}
+
+onTaskFinished((task) => {
+  if (task && (task.status === 'succeeded' || task.status === 'failed')) {
+    invalidateOverviewCache({ clearReport: task.status === 'succeeded' });
+  }
+});
+
 const GROUP_HINTS = {
   toolchain: '语言运行时与 SDK',
   tool: '构建工具与包管理器',
@@ -106,19 +130,29 @@ function updatesHtml(report, checking, error) {
 }
 
 export async function render(container, ctx) {
-  let loading = true;
+  const cached = Boolean(overviewCache.scan);
+  let loading = !cached;
   let loadError = '';
-  let providers = [];
-  let scan = null;
-  let settings = null;
+  let providers = overviewCache.providers || (Array.isArray(ctx.state.providers) ? ctx.state.providers : []);
+  let scan = overviewCache.scan;
+  let settings = overviewCache.settings;
   let scanning = false;
-  let report = null;
+  let report = overviewCache.report;
   let checking = false;
   let updateError = '';
   let alive = true;
   let refreshTimer = 0;
   let offTasks = () => {};
   let offFinish = () => {};
+
+  function storeOverviewCache() {
+    overviewCache.scan = scan;
+    overviewCache.settings = settings;
+    overviewCache.providers = providers;
+    overviewCache.report = report;
+    overviewCache.loadedAt = Date.now();
+    overviewCache.dirty = false;
+  }
 
   function renderAll() {
     if (!alive) return;
@@ -246,6 +280,7 @@ export async function render(container, ctx) {
       if (prov) providers = prov || [];
       scan = res;
       if (set) settings = set;
+      storeOverviewCache();
     } catch (err) {
       if (!alive) return;
       loadError = errorText(err);
@@ -265,7 +300,8 @@ export async function render(container, ctx) {
         const [res, set] = await Promise.all([api.scan(), api.getSettings()]);
         if (!alive || scanning) return;
         scan = res;
-        settings = set;
+        if (set) settings = set;
+        storeOverviewCache();
         renderAll();
       } catch {
         // Quiet refresh failures are non-fatal; the user can scan manually.
@@ -289,6 +325,7 @@ export async function render(container, ctx) {
     scrollToUpdates();
     try {
       report = await api.checkUpdates();
+      overviewCache.report = report;
     } catch (err) {
       updateError = errorText(err);
     } finally {
@@ -335,7 +372,13 @@ export async function render(container, ctx) {
   offTasks = subscribeTasks(refreshRecent);
   offFinish = onTaskFinished((task) => {
     if (!alive) return;
-    if (task && (task.status === 'succeeded' || task.status === 'failed')) quietRescan();
+    if (task && (task.status === 'succeeded' || task.status === 'failed')) {
+      if (task.status === 'succeeded') {
+        report = null;
+        updateError = '';
+      }
+      quietRescan();
+    }
   });
 
   const cleanup = () => {
@@ -346,18 +389,46 @@ export async function render(container, ctx) {
   };
 
   renderAll();
+
+  const cacheFresh = cached && !overviewCache.dirty && (Date.now() - overviewCache.loadedAt) < OVERVIEW_CACHE_TTL;
+  if (cacheFresh) return cleanup;
+
+  if (cached) {
+    // Show cached data immediately, then refresh quietly in the background.
+    try {
+      const [prov, res, set] = await Promise.all([
+        api.listProviders().catch(() => providers),
+        api.scan(),
+        api.getSettings().catch(() => settings),
+      ]);
+      if (!alive) return cleanup;
+      if (prov) providers = prov || [];
+      scan = res;
+      if (set) settings = set;
+      storeOverviewCache();
+      loadError = '';
+    } catch (err) {
+      if (!alive) return cleanup;
+      loadError = errorText(err);
+    } finally {
+      if (alive) renderAll();
+    }
+    return cleanup;
+  }
+
   try {
     const [prov, res, set] = await Promise.all([api.listProviders(), api.scan(), api.getSettings()]);
     if (!alive) return cleanup;
     providers = prov || [];
     scan = res;
     settings = set;
+    storeOverviewCache();
   } catch (err) {
     if (!alive) return cleanup;
     loadError = errorText(err);
   } finally {
     loading = false;
-    renderAll();
+    if (alive) renderAll();
   }
   return cleanup;
 }

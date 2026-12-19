@@ -12,10 +12,12 @@ import (
 	"hash"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -30,6 +32,13 @@ const (
 	downloadAttemptTimeout = 30 * time.Minute
 	// maxRetryAfter caps server-provided Retry-After delays.
 	maxRetryAfter = 5 * time.Second
+	// defaultGitHubProxy is prepended to GitHub URLs when direct access fails.
+	// It can be overridden with LAMBDA_GITHUB_PROXY (comma-separated, or
+	// "off"/"none" to disable proxying).
+	defaultGitHubProxy = "https://gh-proxy.com"
+	// githubProxyCooldown controls how long subsequent GitHub requests prefer
+	// the proxy after a direct request failed.
+	githubProxyCooldown = 5 * time.Minute
 )
 
 var (
@@ -37,6 +46,11 @@ var (
 	// each subsequent attempt. Variable for tests.
 	retryBaseDelay = 100 * time.Millisecond
 	retryMaxDelay  = 2 * time.Second
+
+	// githubProxyPrefixes lists fallback proxies used for GitHub URLs.
+	githubProxyPrefixes = []string{defaultGitHubProxy}
+	githubProxyMu       sync.Mutex
+	githubProxyUntil    time.Time
 )
 
 // HTTPStatusError reports an unexpected HTTP response.
@@ -124,9 +138,124 @@ func waitRetry(ctx context.Context, delay time.Duration) error {
 	}
 }
 
-// GetBytes performs a bounded GET request with a per-attempt timeout and up
-// to three automatic retries for transient network/server failures.
-func GetBytes(ctx context.Context, client *http.Client, url string, maxBytes int64) ([]byte, error) {
+// attemptOutcome describes how the caller should react to a failed attempt.
+type attemptOutcome struct {
+	retryAfter time.Duration
+	// retryable means retrying the same URL may succeed.
+	retryable bool
+	// fallback means switching to another candidate (such as a GitHub proxy)
+	// may succeed.
+	fallback bool
+}
+
+// isGitHubURL reports whether rawURL points at a GitHub host that can be
+// proxied through gh-proxy-style mirrors.
+func isGitHubURL(rawURL string) bool {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u == nil || u.Host == "" {
+		return false
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	switch host {
+	case "github.com", "api.github.com", "codeload.github.com", "raw.githubusercontent.com":
+		return true
+	}
+	return strings.HasSuffix(host, ".githubusercontent.com")
+}
+
+// configuredGitHubProxies returns the proxy prefixes in use. Set
+// LAMBDA_GITHUB_PROXY to a comma-separated list to override the default, or
+// to "off"/"none" to disable proxy fallback.
+func configuredGitHubProxies() []string {
+	if raw, ok := os.LookupEnv("LAMBDA_GITHUB_PROXY"); ok {
+		raw = strings.TrimSpace(raw)
+		if raw == "" || strings.EqualFold(raw, "off") || strings.EqualFold(raw, "none") {
+			return nil
+		}
+		parts := strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || r == ';' })
+		out := make([]string, 0, len(parts))
+		for _, part := range parts {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			if !strings.HasPrefix(part, "http://") && !strings.HasPrefix(part, "https://") {
+				part = "https://" + part
+			}
+			out = append(out, strings.TrimRight(part, "/"))
+		}
+		return out
+	}
+	return githubProxyPrefixes
+}
+
+func githubProxyURL(prefix, rawURL string) string {
+	return strings.TrimRight(strings.TrimSpace(prefix), "/") + "/" + rawURL
+}
+
+// requestCandidates returns the URLs to try in order for a request. Non-GitHub
+// URLs only use the original address. GitHub URLs fall back to configured
+// proxies, and once direct access has failed recently, proxies are preferred
+// first to avoid waiting on repeated direct timeouts.
+func requestCandidates(rawURL string) []string {
+	if !isGitHubURL(rawURL) {
+		return []string{rawURL}
+	}
+	proxies := configuredGitHubProxies()
+	if len(proxies) == 0 {
+		return []string{rawURL}
+	}
+	candidates := make([]string, 0, len(proxies)+1)
+	for _, prefix := range proxies {
+		if strings.TrimSpace(prefix) != "" {
+			candidates = append(candidates, githubProxyURL(prefix, rawURL))
+		}
+	}
+	if len(candidates) == 0 {
+		return []string{rawURL}
+	}
+	if githubProxyPreferred() {
+		return append(candidates, rawURL)
+	}
+	return append([]string{rawURL}, candidates...)
+}
+
+func githubProxyPreferred() bool {
+	githubProxyMu.Lock()
+	defer githubProxyMu.Unlock()
+	return !githubProxyUntil.IsZero() && time.Now().Before(githubProxyUntil)
+}
+
+func markGitHubDirectFailure() {
+	githubProxyMu.Lock()
+	githubProxyUntil = time.Now().Add(githubProxyCooldown)
+	githubProxyMu.Unlock()
+}
+
+func markGitHubDirectSuccess() {
+	githubProxyMu.Lock()
+	githubProxyUntil = time.Time{}
+	githubProxyMu.Unlock()
+}
+
+func statusOutcome(code int, resp *http.Response) attemptOutcome {
+	if retryableStatus(code) {
+		return attemptOutcome{retryAfter: retryAfterDelay(resp), retryable: true, fallback: true}
+	}
+	if code == http.StatusForbidden {
+		// GitHub returns 403 when the unauthenticated API rate limit is hit;
+		// switching to a proxy gives the request a different egress path.
+		return attemptOutcome{fallback: true}
+	}
+	return attemptOutcome{}
+}
+
+// GetBytes performs a bounded GET request with a per-attempt timeout, up to
+// three automatic retries for transient failures, and GitHub proxy fallback.
+func GetBytes(ctx context.Context, client *http.Client, rawURL string, maxBytes int64) ([]byte, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -134,6 +263,9 @@ func GetBytes(ctx context.Context, client *http.Client, url string, maxBytes int
 		maxBytes = 16 << 20
 	}
 	c := newClient(client)
+	github := isGitHubURL(rawURL)
+	candidates := requestCandidates(rawURL)
+	idx := 0
 	var lastErr error
 	var retryAfter time.Duration
 	for attempt := 0; attempt <= maxRetries; attempt++ {
@@ -142,54 +274,66 @@ func GetBytes(ctx context.Context, client *http.Client, url string, maxBytes int
 				return nil, err
 			}
 		}
-		data, ra, retryable, err := getBytesAttempt(ctx, c, url, maxBytes)
+		target := candidates[idx]
+		data, outcome, err := getBytesAttempt(ctx, c, target, maxBytes)
 		if err == nil {
+			if github && target == rawURL {
+				markGitHubDirectSuccess()
+			}
 			return data, nil
 		}
 		lastErr = err
-		if !retryable || ctx.Err() != nil {
+		if ctx.Err() != nil {
 			return nil, err
 		}
-		retryAfter = ra
+		if github && target == rawURL && outcome.fallback {
+			markGitHubDirectFailure()
+		}
+		if outcome.fallback && idx+1 < len(candidates) {
+			idx++
+			retryAfter = 0
+			continue
+		}
+		if !outcome.retryable {
+			return nil, err
+		}
+		retryAfter = outcome.retryAfter
 	}
 	return nil, lastErr
 }
 
-func getBytesAttempt(ctx context.Context, client *http.Client, url string, maxBytes int64) ([]byte, time.Duration, bool, error) {
+func getBytesAttempt(ctx context.Context, client *http.Client, targetURL string, maxBytes int64) ([]byte, attemptOutcome, error) {
 	attemptCtx, cancel := context.WithTimeout(ctx, defaultAttemptTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(attemptCtx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(attemptCtx, http.MethodGet, targetURL, nil)
 	if err != nil {
-		return nil, 0, false, err
+		return nil, attemptOutcome{}, err
 	}
 	req.Header.Set("User-Agent", "Lambda-Toolchain-Manager")
 	resp, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
-			return nil, 0, false, err
+			return nil, attemptOutcome{}, err
 		}
-		return nil, 0, true, err
+		return nil, attemptOutcome{retryable: true, fallback: true}, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		statusErr := &HTTPStatusError{URL: url, StatusCode: resp.StatusCode}
-		if retryableStatus(resp.StatusCode) {
-			return nil, retryAfterDelay(resp), true, statusErr
-		}
-		return nil, 0, false, statusErr
+		statusErr := &HTTPStatusError{URL: targetURL, StatusCode: resp.StatusCode}
+		return nil, statusOutcome(resp.StatusCode, resp), statusErr
 	}
 	limited := io.LimitReader(resp.Body, maxBytes+1)
 	data, err := io.ReadAll(limited)
 	if err != nil {
 		if ctx.Err() != nil {
-			return nil, 0, false, err
+			return nil, attemptOutcome{}, err
 		}
-		return nil, 0, true, err
+		return nil, attemptOutcome{retryable: true, fallback: true}, err
 	}
 	if int64(len(data)) > maxBytes {
-		return nil, 0, false, fmt.Errorf("响应体超过限制 (%d bytes): %s", maxBytes, url)
+		return nil, attemptOutcome{}, fmt.Errorf("响应体超过限制 (%d bytes): %s", maxBytes, targetURL)
 	}
-	return data, 0, false, nil
+	return data, attemptOutcome{}, nil
 }
 
 // GetJSON downloads and decodes a JSON document.
@@ -269,7 +413,7 @@ func hashMatches(path, expectedSHA256, expectedSHA512 string) bool {
 // moves it into place. If dest already exists with the expected checksum the
 // download is skipped. Transient network and HTTP failures are retried up to
 // three times.
-func DownloadFile(ctx context.Context, client *http.Client, url, dest string, opts DownloadOptions) error {
+func DownloadFile(ctx context.Context, client *http.Client, rawURL, dest string, opts DownloadOptions) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -287,6 +431,9 @@ func DownloadFile(ctx context.Context, client *http.Client, url, dest string, op
 		return err
 	}
 	c := newClient(client)
+	github := isGitHubURL(rawURL)
+	candidates := requestCandidates(rawURL)
+	idx := 0
 	var lastErr error
 	var retryAfter time.Duration
 	for attempt := 0; attempt <= maxRetries; attempt++ {
@@ -295,42 +442,54 @@ func DownloadFile(ctx context.Context, client *http.Client, url, dest string, op
 				return err
 			}
 		}
-		ra, retryable, err := downloadAttempt(ctx, c, url, dest, opts, expected256, expected512)
+		target := candidates[idx]
+		outcome, err := downloadAttempt(ctx, c, target, dest, opts, expected256, expected512)
 		if err == nil {
+			if github && target == rawURL {
+				markGitHubDirectSuccess()
+			}
 			return nil
 		}
 		lastErr = err
-		if !retryable || ctx.Err() != nil {
+		if ctx.Err() != nil {
 			return err
 		}
-		retryAfter = ra
+		if github && target == rawURL && outcome.fallback {
+			markGitHubDirectFailure()
+		}
+		if outcome.fallback && idx+1 < len(candidates) {
+			idx++
+			retryAfter = 0
+			continue
+		}
+		if !outcome.retryable {
+			return err
+		}
+		retryAfter = outcome.retryAfter
 	}
 	return lastErr
 }
 
-func downloadAttempt(ctx context.Context, client *http.Client, url, dest string, opts DownloadOptions, expected256, expected512 string) (time.Duration, bool, error) {
+func downloadAttempt(ctx context.Context, client *http.Client, targetURL, dest string, opts DownloadOptions, expected256, expected512 string) (attemptOutcome, error) {
 	attemptCtx, cancel := context.WithTimeout(ctx, downloadAttemptTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(attemptCtx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(attemptCtx, http.MethodGet, targetURL, nil)
 	if err != nil {
-		return 0, false, err
+		return attemptOutcome{}, err
 	}
 	req.Header.Set("User-Agent", "Lambda-Toolchain-Manager")
 	resp, err := client.Do(req)
 	if err != nil {
 		wrapped := fmt.Errorf("下载失败: %w", err)
 		if ctx.Err() != nil {
-			return 0, false, wrapped
+			return attemptOutcome{}, wrapped
 		}
-		return 0, true, wrapped
+		return attemptOutcome{retryable: true, fallback: true}, wrapped
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		statusErr := &HTTPStatusError{URL: url, StatusCode: resp.StatusCode}
-		if retryableStatus(resp.StatusCode) {
-			return retryAfterDelay(resp), true, statusErr
-		}
-		return 0, false, statusErr
+		statusErr := &HTTPStatusError{URL: targetURL, StatusCode: resp.StatusCode}
+		return statusOutcome(resp.StatusCode, resp), statusErr
 	}
 	total := opts.ExpectedSize
 	if total <= 0 {
@@ -338,7 +497,7 @@ func downloadAttempt(ctx context.Context, client *http.Client, url, dest string,
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(dest), ".lambda-download-*")
 	if err != nil {
-		return 0, false, err
+		return attemptOutcome{}, err
 	}
 	tmpName := tmp.Name()
 	cleanup := true
@@ -357,13 +516,13 @@ func downloadAttempt(ctx context.Context, client *http.Client, url, dest string,
 	for {
 		if err := ctx.Err(); err != nil {
 			_ = tmp.Close()
-			return 0, false, err
+			return attemptOutcome{}, err
 		}
 		n, readErr := resp.Body.Read(buf)
 		if n > 0 {
 			if _, wErr := tmp.Write(buf[:n]); wErr != nil {
 				_ = tmp.Close()
-				return 0, false, wErr
+				return attemptOutcome{}, wErr
 			}
 			_, _ = h256.Write(buf[:n])
 			if h512 != nil {
@@ -380,29 +539,29 @@ func downloadAttempt(ctx context.Context, client *http.Client, url, dest string,
 		if readErr != nil {
 			_ = tmp.Close()
 			if ctx.Err() != nil {
-				return 0, false, ctx.Err()
+				return attemptOutcome{}, ctx.Err()
 			}
-			return 0, true, fmt.Errorf("下载中断: %w", readErr)
+			return attemptOutcome{retryable: true, fallback: true}, fmt.Errorf("下载中断: %w", readErr)
 		}
 	}
 	if err := tmp.Sync(); err != nil {
 		_ = tmp.Close()
-		return 0, false, err
+		return attemptOutcome{}, err
 	}
 	if err := tmp.Close(); err != nil {
-		return 0, false, err
+		return attemptOutcome{}, err
 	}
 	if opts.ExpectedSize > 0 && done != opts.ExpectedSize && total == opts.ExpectedSize {
-		return 0, false, fmt.Errorf("下载大小不匹配: 期望 %d 字节，实际 %d 字节", opts.ExpectedSize, done)
+		return attemptOutcome{fallback: true}, fmt.Errorf("下载大小不匹配: 期望 %d 字节，实际 %d 字节", opts.ExpectedSize, done)
 	}
 	got256 := hex.EncodeToString(h256.Sum(nil))
 	if expected256 != "" && got256 != expected256 {
-		return 0, false, fmt.Errorf("SHA-256 校验失败: 期望 %s，实际 %s", expected256, got256)
+		return attemptOutcome{fallback: true}, fmt.Errorf("SHA-256 校验失败: 期望 %s，实际 %s", expected256, got256)
 	}
 	if expected512 != "" {
 		got512 := hex.EncodeToString(h512.Sum(nil))
 		if got512 != expected512 {
-			return 0, false, fmt.Errorf("SHA-512 校验失败: 期望 %s，实际 %s", expected512, got512)
+			return attemptOutcome{fallback: true}, fmt.Errorf("SHA-512 校验失败: 期望 %s，实际 %s", expected512, got512)
 		}
 	}
 	_ = os.Chmod(tmpName, 0o644)
@@ -412,20 +571,20 @@ func downloadAttempt(ctx context.Context, client *http.Client, url, dest string,
 		// corrupted cached file explicitly.
 		if _, statErr := os.Lstat(dest); statErr == nil {
 			if rmErr := os.Remove(dest); rmErr != nil {
-				return 0, false, fmt.Errorf("替换已有文件 %s 失败: %v（重命名失败: %w）", dest, rmErr, err)
+				return attemptOutcome{}, fmt.Errorf("替换已有文件 %s 失败: %v（重命名失败: %w）", dest, rmErr, err)
 			}
 			if retryErr := os.Rename(tmpName, dest); retryErr != nil {
-				return 0, false, retryErr
+				return attemptOutcome{}, retryErr
 			}
 		} else {
-			return 0, false, err
+			return attemptOutcome{}, err
 		}
 	}
 	cleanup = false
 	if opts.Progress != nil {
 		opts.Progress(done, done)
 	}
-	return 0, false, nil
+	return attemptOutcome{}, nil
 }
 
 // IsNotExist reports whether err indicates a missing file.

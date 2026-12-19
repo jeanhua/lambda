@@ -16,6 +16,7 @@ import {
 } from '../ui.js';
 import { formatTime, providerName } from '../format.js';
 import { showPlan } from '../plans.js';
+import { invalidateOverviewCache } from './overview.js';
 
 const PATH_ROWS = [
   ['configDir', '配置目录'],
@@ -439,6 +440,7 @@ export async function render(container, ctx) {
       if (saved.length > 0) nextMap[provider] = saved;
       else delete nextMap[provider];
       settings.scanDirs = nextMap;
+      invalidateOverviewCache({ clearReport: false });
       toast(`${label} 检测目录已更新`, 'success', 2200);
       renderAll();
     };
@@ -552,6 +554,7 @@ export async function render(container, ctx) {
           await api.setWorkspaceRoots(next);
           savedRoots = [...next];
           if (settings) settings.workspaceRoots = [...next];
+          invalidateOverviewCache({ clearReport: false });
           toast('工作区根目录已保存', 'success', 2400);
           renderAll();
         }, { errorPrefix: '保存失败' });
