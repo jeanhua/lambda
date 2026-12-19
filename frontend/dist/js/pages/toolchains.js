@@ -32,6 +32,13 @@ import {
   relatedProviders,
 } from '../providerfilter.js';
 import { onTaskFinished } from '../taskstore.js';
+import {
+  isScanFresh,
+  latestScanResult,
+  markScanStale,
+  rememberScan,
+  updateScanDetection,
+} from '../scanstore.js';
 import { filterVersions } from '../versionfilter.js';
 import { providerGlyph } from '../brandicons.js';
 
@@ -51,6 +58,19 @@ export async function render(container, ctx) {
   const detectionCache = new Map();
   const detectionErrors = new Map();
   const scanSeq = new Map();
+  let fullScanning = false;
+
+  // Seed every provider's sidebar status from the last full scan (e.g. the
+  // overview page's scan) so checkmarks appear without clicking each item.
+  function seedDetectionCache(scan) {
+    const list = Array.isArray(scan?.providers) ? scan.providers : [];
+    for (const det of list) {
+      if (!det || !det.provider) continue;
+      detectionCache.set(det.provider, det);
+      detectionErrors.delete(det.provider);
+    }
+  }
+  seedDetectionCache(latestScanResult());
 
   // Installation version picker state.
   let versionsTarget = '';
@@ -194,6 +214,7 @@ export async function render(container, ctx) {
       if (!alive || scanSeq.get(provider) !== seq) return;
       detectionCache.set(provider, det);
       detectionErrors.delete(provider);
+      updateScanDetection(det);
       if (provider === current) {
         detection = det;
         detError = '';
@@ -220,6 +241,39 @@ export async function render(container, ctx) {
   async function quietRefresh() {
     if (!alive || !current) return;
     await loadDetection(current, { spinner: false, silent: true });
+  }
+
+  // Run a single full scan to fill sidebar statuses for every provider. A
+  // provider whose per-provider scan started after this one is not overwritten.
+  async function refreshAllDetections() {
+    if (fullScanning) return false;
+    fullScanning = true;
+    if (alive) renderAll();
+    const seqAtStart = new Map(scanSeq);
+    let ok = false;
+    try {
+      const res = await api.scan();
+      if (!alive) return false;
+      ok = true;
+      rememberScan(res);
+      for (const det of (res?.providers || [])) {
+        if (!det || !det.provider) continue;
+        if ((scanSeq.get(det.provider) || 0) !== (seqAtStart.get(det.provider) || 0)) continue;
+        detectionCache.set(det.provider, det);
+        detectionErrors.delete(det.provider);
+        if (det.provider === current) {
+          detection = det;
+          detError = '';
+          loadingDet = false;
+        }
+      }
+    } catch {
+      // Full-scan failures are non-fatal; per-provider detection still works.
+    } finally {
+      fullScanning = false;
+      if (alive) renderAll();
+    }
+    return ok;
   }
 
   async function switchProvider(id) {
@@ -700,7 +754,7 @@ export async function render(container, ctx) {
         : html`<span class="nav-status nav-status-idle" title="未检测到安装"><span class="dot dot-ring" aria-hidden="true"></span><span class="sr-only">未检测到安装</span></span>`;
     } else if (failed) {
       status = html`<span class="nav-status nav-status-danger" title="检测失败">${icon('alert', 12)}<span class="sr-only">检测失败</span></span>`;
-    } else if (active && (loadingDet || loadingProviders)) {
+    } else if (fullScanning || (active && (loadingDet || loadingProviders))) {
       status = html`<span class="spinner spinner-xs" aria-hidden="true"></span>`;
     }
     const desc = String(p.description || '').trim();
@@ -859,7 +913,9 @@ export async function render(container, ctx) {
         detectionCache.clear();
         detectionErrors.clear();
         scanSeq.clear();
+        markScanStale();
         await loadProviders();
+        refreshAllDetections();
         break;
       case 'clear-provider-search':
         clearProviderSearch();
@@ -992,7 +1048,10 @@ export async function render(container, ctx) {
 
   offFinish = onTaskFinished((task) => {
     if (!alive || !task) return;
-    if (task.provider && task.provider !== current) return;
+    if (task.provider && task.provider !== current) {
+      loadDetection(task.provider, { silent: true });
+      return;
+    }
     if (refreshTimer) window.clearTimeout(refreshTimer);
     refreshTimer = window.setTimeout(() => {
       refreshTimer = 0;
@@ -1004,7 +1063,25 @@ export async function render(container, ctx) {
   if (providers.length > 0) {
     loadingProviders = false;
     if (!current) current = providers[0].id;
-    await loadDetection(current, { spinner: true });
+    const seededCurrent = detectionCache.has(current);
+    if (seededCurrent && isScanFresh()) {
+      await loadDetection(current, { spinner: false, silent: true });
+    } else if (seededCurrent) {
+      // Show cached statuses immediately, then refresh all in the background.
+      detection = detectionCache.get(current) || null;
+      detError = '';
+      refreshAllDetections();
+    } else {
+      // No cached scan yet: one full scan fills the current view and all
+      // sidebar statuses at once instead of scanning lazily per click.
+      loadingDet = true;
+      detError = '';
+      renderAll();
+      const ok = await refreshAllDetections();
+      if (!ok && !detectionCache.has(current)) {
+        await loadDetection(current, { spinner: true });
+      }
+    }
   } else {
     await loadProviders();
   }

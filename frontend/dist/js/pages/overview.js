@@ -14,6 +14,7 @@ import {
   statusTone,
 } from '../format.js';
 import { onTaskFinished, snapshotTasks, subscribeTasks } from '../taskstore.js';
+import { markScanStale, rememberScan } from '../scanstore.js';
 import { groupProviders } from '../providerfilter.js';
 import { providerGlyph } from '../brandicons.js';
 
@@ -32,6 +33,7 @@ const overviewCache = {
 
 export function invalidateOverviewCache({ clearReport = true } = {}) {
   overviewCache.dirty = true;
+  markScanStale();
   if (clearReport) overviewCache.report = null;
 }
 
@@ -152,6 +154,7 @@ export async function render(container, ctx) {
     overviewCache.report = report;
     overviewCache.loadedAt = Date.now();
     overviewCache.dirty = false;
+    rememberScan(scan);
   }
 
   function renderAll() {
