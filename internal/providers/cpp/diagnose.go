@@ -40,7 +40,7 @@ func (p *Provider) Diagnose(ctx context.Context, rt *core.Runtime, detection dom
 	if vswhereFound && !msvcOnPath(rt, detection) {
 		vcvars := strings.TrimSpace(vswhereInst.Details["vcvars"])
 		if vcvars == "" && strings.TrimSpace(vswhereInst.Path) != "" {
-			vcvars = filepath.Join(vswhereInst.Path, "VC", "Auxiliary", "Build", "vcvars64.bat")
+			vcvars = joinWindowsPath(vswhereInst.Path, "VC", "Auxiliary", "Build", "vcvars64.bat")
 		}
 		suggestion := "请从“Developer Command Prompt for VS 2022”或“x64 Native Tools Command Prompt”启动终端后再构建；也可以在普通终端中先运行 vcvars64.bat 加载 MSVC 环境。"
 		var commands []string
@@ -305,4 +305,27 @@ func windowsBuildToolCommands(rt *core.Runtime) []string {
 		commands = append([]string{"请先安装 winget（应用安装程序）：https://aka.ms/getwinget"}, commands...)
 	}
 	return commands
+}
+
+// joinWindowsPath joins segments with backslashes when base is a Windows path
+// (for example "C:\VS" or a UNC path), keeping native separators for POSIX
+// paths used by tests on other hosts.
+func joinWindowsPath(base string, parts ...string) string {
+	trimmed := strings.TrimSpace(base)
+	if !strings.ContainsAny(trimmed, `\:`) {
+		return filepath.Join(append([]string{trimmed}, parts...)...)
+	}
+	out := strings.TrimRight(strings.ReplaceAll(trimmed, "/", `\`), `\`)
+	for _, part := range parts {
+		part = strings.Trim(part, `\/`)
+		if part == "" {
+			continue
+		}
+		if out == "" {
+			out = part
+		} else {
+			out += `\` + part
+		}
+	}
+	return out
 }

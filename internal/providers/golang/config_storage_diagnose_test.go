@@ -31,7 +31,7 @@ func TestConfigTargetsNoGo(t *testing.T) {
 
 func TestConfigTargetsSelectedPriorityAndState(t *testing.T) {
 	ctx := context.Background()
-	base := t.TempDir()
+	base := tempDir(t)
 	selectedExe := filepath.Join(base, "selected", "bin", "go.exe")
 	writeTestFile(t, selectedExe, "selected-go")
 	altExe := filepath.Join(base, "alt", "go.exe")
@@ -142,7 +142,7 @@ func TestConfigTargetsFallbackOrder(t *testing.T) {
 			return core.ExecResult{ExitCode: 1}, errors.New("go env failed")
 		}
 		rt := newTestRuntime(t, fake, nil)
-		missingExe := filepath.Join(t.TempDir(), "missing", "bin", "go.exe")
+		missingExe := filepath.Join(tempDir(t), "missing", "bin", "go.exe")
 		rt.SetSelected("go", domain.Installation{
 			ID:         "go:missing",
 			Provider:   "go",
@@ -273,7 +273,7 @@ func TestStorageLocationsNoGoDefaults(t *testing.T) {
 	ctx := context.Background()
 	fake := &fakeExecutor{lookErr: errors.New("go not found")}
 	rt := newTestRuntime(t, fake, nil)
-	localAppData := filepath.Join(t.TempDir(), "localappdata")
+	localAppData := filepath.Join(tempDir(t), "localappdata")
 	setEnvOverrides(rt, map[string]string{"LOCALAPPDATA": localAppData})
 
 	modDir := filepath.Join(rt.Paths.Home, "go", "pkg", "mod")
@@ -334,7 +334,7 @@ func TestStorageLocationsFromGoEnv(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("uses go env -json output", func(t *testing.T) {
-		tmp := t.TempDir()
+		tmp := tempDir(t)
 		exe := filepath.Join(tmp, "go.exe")
 		modDir := filepath.Join(tmp, "modcache")
 		buildDir := filepath.Join(tmp, "buildcache")
@@ -400,7 +400,7 @@ func TestStorageLocationsFromGoEnv(t *testing.T) {
 	})
 
 	t.Run("empty GOBIN falls back to first GOPATH bin", func(t *testing.T) {
-		tmp := t.TempDir()
+		tmp := tempDir(t)
 		exe := filepath.Join(tmp, "go.exe")
 		modDir := filepath.Join(tmp, "mod")
 		buildDir := filepath.Join(tmp, "build")
@@ -440,7 +440,7 @@ func TestStorageLocationsFromGoEnv(t *testing.T) {
 			return core.ExecResult{ExitCode: 1}, errors.New("go env failed")
 		}
 		rt := newTestRuntime(t, fake, nil)
-		localAppData := filepath.Join(t.TempDir(), "localappdata")
+		localAppData := filepath.Join(tempDir(t), "localappdata")
 		setEnvOverrides(rt, map[string]string{"LOCALAPPDATA": localAppData})
 
 		locs, err := (&Provider{}).StorageLocations(ctx, rt)
@@ -464,8 +464,8 @@ func TestStorageLocationsFromGoEnv(t *testing.T) {
 
 func TestDefaultGoBuildCachePlatforms(t *testing.T) {
 	rt := newTestRuntime(t, nil, nil)
-	customLocal := filepath.Join(t.TempDir(), "localappdata")
-	customXDG := filepath.Join(t.TempDir(), "xdgcache")
+	customLocal := filepath.Join(tempDir(t), "localappdata")
+	customXDG := filepath.Join(tempDir(t), "xdgcache")
 	setEnvOverrides(rt, map[string]string{"LOCALAPPDATA": customLocal, "XDG_CACHE_HOME": customXDG})
 
 	rt.GOOS = "windows"
@@ -494,7 +494,7 @@ func TestDefaultGoBuildCachePlatforms(t *testing.T) {
 
 func TestDiagnoseGOROOTMismatch(t *testing.T) {
 	ctx := context.Background()
-	base := t.TempDir()
+	base := tempDir(t)
 	actual := filepath.Join(base, "go-actual")
 	other := filepath.Join(base, "go-other")
 	mkdirTest(t, actual)
@@ -572,7 +572,7 @@ func TestDiagnoseGOROOTMismatch(t *testing.T) {
 
 func TestDiagnoseGOPATHBinNotOnPATH(t *testing.T) {
 	ctx := context.Background()
-	base := t.TempDir()
+	base := tempDir(t)
 	gopath := filepath.Join(base, "gopath")
 	binDir := filepath.Join(gopath, "bin")
 	toolPath := filepath.Join(binDir, "mytool.exe")
@@ -654,7 +654,7 @@ func TestDiagnoseGOPATHBinNotOnPATH(t *testing.T) {
 
 func TestDiagnoseBothIssues(t *testing.T) {
 	ctx := context.Background()
-	base := t.TempDir()
+	base := tempDir(t)
 	gopath := filepath.Join(base, "gopath")
 	gopathBin := filepath.Join(gopath, "bin")
 	writeTestFile(t, filepath.Join(gopathBin, "tool.exe"), "tool")

@@ -216,7 +216,7 @@ func TestArchiveFileName(t *testing.T) {
 }
 
 func TestHomeFromJavaExecutable(t *testing.T) {
-	root := t.TempDir()
+	root := tempDir(t)
 	home := filepath.Join(root, "jdk-21.0.5+11")
 	exe := filepath.Join(home, "bin", exeName(runtime.GOOS, "java"))
 	if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
@@ -238,7 +238,7 @@ func TestHomeFromJavaExecutable(t *testing.T) {
 }
 
 func TestPrependJDKEnv(t *testing.T) {
-	jdkHome := filepath.Join(t.TempDir(), "jdk-21.0.5+11")
+	jdkHome := filepath.Join(tempDir(t), "jdk-21.0.5+11")
 	binDir := filepath.Join(jdkHome, "bin")
 	sep := string(os.PathListSeparator)
 
@@ -603,7 +603,7 @@ func TestJavaExecutableHelpers(t *testing.T) {
 	if got := javaExecutableFor("linux", "/opt/jdk"); got != filepath.Join("/opt/jdk", "bin", "java") {
 		t.Errorf("linux javaExecutableFor = %q, want %q", got, filepath.Join("/opt/jdk", "bin", "java"))
 	}
-	root := t.TempDir()
+	root := tempDir(t)
 	if got, want := javaExecutable(filepath.Join(root, "jdk")), filepath.Join(root, "jdk", "bin", exeName(runtime.GOOS, "java")); got != want {
 		t.Errorf("javaExecutable = %q, want %q", got, want)
 	}

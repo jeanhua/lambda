@@ -40,10 +40,22 @@ jobs:
           fi
 
       - name: go vet
-        run: go vet ./...
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            CGO_ENABLED=0 go vet -tags "production,purego,gtk3" ./...
+          else
+            go vet ./...
+          fi
 
       - name: Go tests
-        run: go test -count=1 ./...
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            CGO_ENABLED=0 go test -tags "production,purego,gtk3" -count=1 ./...
+          else
+            go test -count=1 ./...
+          fi
 
       - name: Set up Node.js (JS tests only)
         if: runner.os == 'Linux'

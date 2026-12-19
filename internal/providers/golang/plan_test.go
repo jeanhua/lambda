@@ -573,7 +573,7 @@ func TestPlanUninstallSafety(t *testing.T) {
 
 	activeRoot := filepath.Join(managedRoot(rt), "1.23.6")
 	writeTestFile(t, filepath.Join(activeRoot, "bin", "go.exe"), "go1236")
-	outsideRoot := filepath.Join(t.TempDir(), "outside-go")
+	outsideRoot := filepath.Join(tempDir(t), "outside-go")
 	writeTestFile(t, filepath.Join(outsideRoot, "bin", "go.exe"), "outside")
 	nestedRoot := filepath.Join(otherRoot, "sub")
 	writeTestFile(t, filepath.Join(nestedRoot, "file.txt"), "nested")

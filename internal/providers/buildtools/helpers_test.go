@@ -67,7 +67,7 @@ func (f *fakeExecutor) setRun(fn func(ctx context.Context, req core.ExecRequest)
 
 func newTestRuntime(t *testing.T, exec core.Executor) (*core.Runtime, string) {
 	t.Helper()
-	base := t.TempDir()
+	base := tempDir(t)
 	home := filepath.Join(base, "home")
 	paths := core.Paths{
 		Home:          home,
@@ -224,4 +224,15 @@ func cleanupStagingDirs(t *testing.T, root string) {
 			t.Errorf("staging directory was not cleaned up: %s", filepath.Join(root, entry.Name()))
 		}
 	}
+}
+
+// tempDir returns a temporary directory with symlinks (and Windows 8.3 short
+// names) resolved so it matches the canonical paths reported by providers.
+func tempDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil && resolved != "" {
+		return resolved
+	}
+	return dir
 }

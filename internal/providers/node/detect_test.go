@@ -350,7 +350,7 @@ func TestDiagnoseFindings(t *testing.T) {
 	p := &Provider{distBase: defaultDistBase}
 	ctx := context.Background()
 
-	activeDir := filepath.Join(t.TempDir(), "active-node")
+	activeDir := filepath.Join(tempDir(t), "active-node")
 	managedDir := filepath.Join(rt.Paths.ManagedDir, "node", "24.16.0")
 	activeInst := domain.Installation{
 		ID:         core.InstallationID(providerID, core.CanonicalPath(activeDir)),
@@ -436,7 +436,7 @@ func TestDiagnoseFindings(t *testing.T) {
 	}
 
 	// A non-managed selection is not compared against PATH.
-	externalSelected := filepath.Join(t.TempDir(), "user-selected")
+	externalSelected := filepath.Join(tempDir(t), "user-selected")
 	rt.SetSelected(providerID, domain.Installation{
 		ID:       core.InstallationID(providerID, core.CanonicalPath(externalSelected)),
 		Provider: providerID,

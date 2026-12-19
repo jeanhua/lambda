@@ -367,7 +367,7 @@ func TestPlanUninstall(t *testing.T) {
 	}
 
 	// Non-managed installations must be refused.
-	outerDir := filepath.Join(t.TempDir(), "external-node")
+	outerDir := filepath.Join(tempDir(t), "external-node")
 	createNodeRoot(t, outerDir, rt.GOOS, true)
 	nonManaged := inst
 	nonManaged.Managed = false

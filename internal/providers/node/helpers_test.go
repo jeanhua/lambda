@@ -65,7 +65,7 @@ func (f *fakeExecutor) Calls() []core.ExecRequest {
 
 func newTestRuntime(t *testing.T, exec core.Executor) (*core.Runtime, string) {
 	t.Helper()
-	base := t.TempDir()
+	base := tempDir(t)
 	home := filepath.Join(base, "home")
 	dataDir := filepath.Join(base, "data")
 	cacheDir := filepath.Join(base, "cache")
@@ -240,3 +240,14 @@ func makeTarGzBytes(t *testing.T, files map[string]string) []byte {
 
 // errExecutor is a convenience for error paths.
 var errExecutor = errors.New("executor unavailable")
+
+// tempDir returns a temporary directory with symlinks (and Windows 8.3 short
+// names) resolved so it matches the canonical paths reported by providers.
+func tempDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil && resolved != "" {
+		return resolved
+	}
+	return dir
+}

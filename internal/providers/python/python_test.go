@@ -72,7 +72,7 @@ func writeTestFile(t *testing.T, path, content string) {
 
 func newTestRuntime(t *testing.T, exec core.Executor, client *http.Client) (*core.Runtime, core.Paths) {
 	t.Helper()
-	root := t.TempDir()
+	root := tempDir(t)
 	paths := core.Paths{
 		Home:          filepath.Join(root, "home"),
 		ConfigDir:     filepath.Join(root, "config"),
@@ -171,11 +171,11 @@ func TestDetectManagedPathAndScanDirWithoutEnv(t *testing.T) {
 
 	managedRootDir := filepath.Join(paths.ManagedDir, "python", "3.12.7")
 	managedExe, managedPip := makePythonRoot(t, managedRootDir, "windows", true)
-	pathRootDir := filepath.Join(t.TempDir(), "path-python")
+	pathRootDir := filepath.Join(tempDir(t), "path-python")
 	pathExe, pathPip := makePythonRoot(t, pathRootDir, "windows", true)
 	exec.look["python"] = pathExe
 
-	customParent := t.TempDir()
+	customParent := tempDir(t)
 	customRoot := filepath.Join(customParent, "py311")
 	customExe, _ := makePythonRoot(t, customRoot, "windows", false)
 	rt.SetScanDirs(map[string][]string{providerID: {customParent}})
@@ -243,7 +243,7 @@ func TestDetectManagedPathAndScanDirWithoutEnv(t *testing.T) {
 	// Without PATH, PYTHONHOME or managed installs, a manual scan directory is still enough.
 	exec2 := &fakeExecutor{look: map[string]string{}}
 	rt2, _ := newTestRuntime(t, exec2, nil)
-	custom2 := filepath.Join(t.TempDir(), "nested", "python311")
+	custom2 := filepath.Join(tempDir(t), "nested", "python311")
 	custom2Exe, _ := makePythonRoot(t, custom2, "windows", false)
 	rt2.SetScanDirs(map[string][]string{providerID: {filepath.Dir(custom2)}})
 	exec2.run = outputHandler(map[string]string{key(custom2Exe, "--version"): "Python 3.11.9\n"})
@@ -537,7 +537,7 @@ func TestUpgradeAndUninstall(t *testing.T) {
 	if _, err := p.PlanUninstall(context.Background(), rt, nonManaged); err == nil {
 		t.Errorf("expected error for non-managed uninstall")
 	}
-	outside := domain.Installation{Provider: providerID, Version: "3.12.7", Path: filepath.Join(t.TempDir(), "python"), Managed: true}
+	outside := domain.Installation{Provider: providerID, Version: "3.12.7", Path: filepath.Join(tempDir(t), "python"), Managed: true}
 	if _, err := p.PlanUninstall(context.Background(), rt, outside); err == nil {
 		t.Errorf("expected error for path outside managed root")
 	}
@@ -562,7 +562,7 @@ func TestUpgradeAndUninstall(t *testing.T) {
 
 func TestStorageAndDiagnose(t *testing.T) {
 	rt, _ := newTestRuntime(t, &fakeExecutor{look: map[string]string{}}, nil)
-	local := filepath.Join(t.TempDir(), "local")
+	local := filepath.Join(tempDir(t), "local")
 	rt.SetOverrides(map[string]string{"LOCALAPPDATA": local})
 	p := &Provider{}
 	locs, err := p.StorageLocations(context.Background(), rt)
@@ -642,4 +642,15 @@ func TestNormalizeAndCompareVersions(t *testing.T) {
 	if got := parseSHA256Digest("sha256:" + strings.Repeat("A", 64)); got != strings.Repeat("a", 64) {
 		t.Errorf("parseSHA256Digest = %q", got)
 	}
+}
+
+// tempDir returns a temporary directory with symlinks (and Windows 8.3 short
+// names) resolved so it matches the canonical paths reported by providers.
+func tempDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil && resolved != "" {
+		return resolved
+	}
+	return dir
 }

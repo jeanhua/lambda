@@ -99,7 +99,7 @@ func (f *fakeExecutor) callsSnapshot() []core.ExecRequest {
 
 func newTestRuntime(t *testing.T, fake *fakeExecutor) (*core.Runtime, core.Paths, string) {
 	t.Helper()
-	root := t.TempDir()
+	root := tempDir(t)
 	paths := core.Paths{
 		Home:          filepath.Join(root, "home"),
 		ConfigDir:     filepath.Join(root, "config"),
@@ -399,4 +399,15 @@ func toolByID(tools []domain.Tool, id string) (domain.Tool, bool) {
 		}
 	}
 	return domain.Tool{}, false
+}
+
+// tempDir returns a temporary directory with symlinks (and Windows 8.3 short
+// names) resolved so it matches the canonical paths reported by providers.
+func tempDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil && resolved != "" {
+		return resolved
+	}
+	return dir
 }

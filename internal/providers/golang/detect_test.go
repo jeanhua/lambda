@@ -34,16 +34,16 @@ func TestDetectManagedAndPathActive(t *testing.T) {
 	exe1242 := filepath.Join(root1242, "bin", "go.exe")
 	fake.paths = map[string]string{"go": exe1242}
 
-	gopath := filepath.Join(t.TempDir(), "gopath")
+	gopath := filepath.Join(tempDir(t), "gopath")
 	envValues := map[string]string{
 		"GOROOT":     root1242,
 		"GOPATH":     gopath,
 		"GOMODCACHE": filepath.Join(gopath, "pkg", "mod"),
-		"GOCACHE":    filepath.Join(t.TempDir(), "go-build"),
+		"GOCACHE":    filepath.Join(tempDir(t), "go-build"),
 		"GOBIN":      filepath.Join(gopath, "bin"),
 		"GOPROXY":    "https://goproxy.cn,direct",
 		"GOSUMDB":    "sum.golang.google.cn",
-		"GOENV":      filepath.Join(t.TempDir(), "env"),
+		"GOENV":      filepath.Join(tempDir(t), "env"),
 		"GOVERSION":  "go1.24.2",
 		"GOOS":       "windows", // ignored extra key
 	}
@@ -191,17 +191,17 @@ func TestDetectSystemPathGorootCommonAndDedupe(t *testing.T) {
 	rt := newTestRuntime(t, fake, nil)
 	rt.GOOS = "windows"
 
-	pathRoot := filepath.Join(t.TempDir(), "syspath", "go")
+	pathRoot := filepath.Join(tempDir(t), "syspath", "go")
 	pathExe := filepath.Join(pathRoot, "bin", "go.exe")
 	writeTestFile(t, pathExe, "path-go")
 	writeTestFile(t, filepath.Join(pathRoot, "bin", "gofmt.exe"), "path-gofmt")
 	writeTestFile(t, filepath.Join(pathRoot, "VERSION"), "go1.24.2\n")
 
-	gorootExtra := filepath.Join(t.TempDir(), "extra-go")
+	gorootExtra := filepath.Join(tempDir(t), "extra-go")
 	writeTestFile(t, filepath.Join(gorootExtra, "bin", "go.exe"), "extra-go")
 	writeTestFile(t, filepath.Join(gorootExtra, "VERSION"), "go1.21.0\n")
 
-	programFiles := t.TempDir()
+	programFiles := tempDir(t)
 	pfGoRoot := filepath.Join(programFiles, "Go")
 	writeTestFile(t, filepath.Join(pfGoRoot, "bin", "go.exe"), "pf-go")
 	writeTestFile(t, filepath.Join(pfGoRoot, "VERSION"), "go1.23.5\n")
@@ -220,11 +220,11 @@ func TestDetectSystemPathGorootCommonAndDedupe(t *testing.T) {
 		"GOROOT":     pathRoot,
 		"GOPATH":     filepath.Join(rt.Paths.Home, "gopath"),
 		"GOMODCACHE": filepath.Join(rt.Paths.Home, "gopath", "pkg", "mod"),
-		"GOCACHE":    filepath.Join(t.TempDir(), "cache"),
+		"GOCACHE":    filepath.Join(tempDir(t), "cache"),
 		"GOBIN":      "",
 		"GOPROXY":    "https://proxy.golang.org,direct",
 		"GOSUMDB":    "sum.golang.org",
-		"GOENV":      filepath.Join(t.TempDir(), "env"),
+		"GOENV":      filepath.Join(tempDir(t), "env"),
 		"GOVERSION":  "go1.24.2",
 	}
 	fake.runFn = func(ctx context.Context, req core.ExecRequest) (core.ExecResult, error) {
@@ -348,13 +348,13 @@ func TestDetectSelectedManagedProbedWithoutPath(t *testing.T) {
 
 	envValues := map[string]string{
 		"GOROOT":     root,
-		"GOPATH":     filepath.Join(t.TempDir(), "gp"),
-		"GOMODCACHE": filepath.Join(t.TempDir(), "mod"),
-		"GOCACHE":    filepath.Join(t.TempDir(), "cache"),
+		"GOPATH":     filepath.Join(tempDir(t), "gp"),
+		"GOMODCACHE": filepath.Join(tempDir(t), "mod"),
+		"GOCACHE":    filepath.Join(tempDir(t), "cache"),
 		"GOBIN":      "",
 		"GOPROXY":    "direct",
 		"GOSUMDB":    "off",
-		"GOENV":      filepath.Join(t.TempDir(), "env"),
+		"GOENV":      filepath.Join(tempDir(t), "env"),
 		"GOVERSION":  "go1.24.2",
 	}
 	fake.runFn = func(ctx context.Context, req core.ExecRequest) (core.ExecResult, error) {

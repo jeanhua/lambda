@@ -70,7 +70,7 @@ func (f *fakeExecutor) Lookups() []string {
 
 func newTestRuntime(t *testing.T, exec core.Executor, client *http.Client) *core.Runtime {
 	t.Helper()
-	base := t.TempDir()
+	base := tempDir(t)
 	paths := core.Paths{
 		Home:          filepath.Join(base, "home"),
 		ConfigDir:     filepath.Join(base, "config"),
@@ -333,4 +333,15 @@ func downloadEntries(t *testing.T, rt *core.Runtime) []string {
 		names = append(names, e.Name())
 	}
 	return names
+}
+
+// tempDir returns a temporary directory with symlinks (and Windows 8.3 short
+// names) resolved so it matches the canonical paths reported by providers.
+func tempDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil && resolved != "" {
+		return resolved
+	}
+	return dir
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"unicode/utf16"
@@ -508,6 +509,9 @@ func TestPlanDoctorFixEnvConflictWithSelection(t *testing.T) {
 }
 
 func TestPlanDoctorFixMsvcEnvCapture(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("MSVC 环境修复仅在 Windows 上可用")
+	}
 	ctx := context.Background()
 	root := t.TempDir()
 	vcvars := filepath.Join(root, "vcvars64.bat")

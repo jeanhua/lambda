@@ -644,7 +644,7 @@ func TestPlanUninstallSafetyAndApply(t *testing.T) {
 	}
 	forged := nonManaged
 	forged.Managed = true
-	forged.Path = filepath.Join(t.TempDir(), "outside")
+	forged.Path = filepath.Join(tempDir(t), "outside")
 	if _, err := p.PlanUninstall(context.Background(), rt, forged); err == nil {
 		t.Error("forged managed path outside managed dir must be refused")
 	}

@@ -41,9 +41,14 @@ endif
 ifeq ($(UNAME_S),Linux)
   GUI_TAGS ?= production,purego,gtk3
   GUI_CGO ?= 0
+  # Linux 上对 ./... 运行 vet/test 时同样需要 purego 标签，避免 pkg-config 查找 GTK 开发头文件。
+  TEST_TAGS := -tags "production,purego,gtk3"
+  TEST_CGO := CGO_ENABLED=0
 else
   GUI_TAGS ?= production
   GUI_CGO ?=
+  TEST_TAGS :=
+  TEST_CGO :=
 endif
 
 SYSO_ICON := build/windows/icon.ico
@@ -85,10 +90,10 @@ fmt-check:
 	fi
 
 vet:
-	$(GO) vet ./...
+	$(TEST_CGO) $(GO) vet $(TEST_TAGS) ./...
 
 test:
-	$(GO) test ./...
+	$(TEST_CGO) $(GO) test $(TEST_TAGS) ./...
 
 test-js:
 	$(NODE) --test "frontend/tests/*.test.js"

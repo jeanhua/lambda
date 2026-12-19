@@ -19,6 +19,19 @@ func runCLI(t *testing.T, args ...string) (string, error) {
 	root := t.TempDir()
 	t.Setenv("LAMBDA_HOME", filepath.Join(root, "portable"))
 	t.Setenv("LAMBDA_USER_HOME", filepath.Join(root, "user"))
+	// Isolate home and tool caches so storage scans never walk real user data.
+	home := filepath.Join(root, "home")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "xdg-config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "xdg-data"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(root, "xdg-cache"))
+	t.Setenv("GOPATH", filepath.Join(home, "go"))
+	t.Setenv("GOMODCACHE", filepath.Join(home, "go", "pkg", "mod"))
+	t.Setenv("GOCACHE", filepath.Join(home, ".cache", "go-build"))
+	t.Setenv("CARGO_HOME", filepath.Join(home, ".cargo"))
+	t.Setenv("RUSTUP_HOME", filepath.Join(home, ".rustup"))
+	t.Setenv("npm_config_cache", filepath.Join(home, ".npm"))
 
 	outFile, err := os.CreateTemp(root, "cli-out-*")
 	if err != nil {

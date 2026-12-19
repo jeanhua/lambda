@@ -670,7 +670,7 @@ func TestRuntimeSelectionFallbacks(t *testing.T) {
 	t.Run("manager installation id when no selected or path runtime", func(t *testing.T) {
 		exec := &fakeExecutor{}
 		rt, _ := newTestRuntime(t, exec)
-		nvmBase := filepath.Join(t.TempDir(), "nvm")
+		nvmBase := filepath.Join(tempDir(t), "nvm")
 		var root string
 		if rt.GOOS == "windows" {
 			overrideEnv(rt, map[string]string{"NVM_HOME": nvmBase})

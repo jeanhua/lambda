@@ -39,6 +39,8 @@ go test ./internal/providers/golang -run TestName -v
 node --test frontend/tests/format.test.js
 ```
 
+在 Linux 上，`make vet` / `make test` 会自动附带 `CGO_ENABLED=0` 与 `-tags "production,purego,gtk3"`；直接运行 `go vet ./...` 或 `go test ./...` 时也请带上这些参数，否则 Wails 的默认 cgo 后端会尝试通过 pkg-config 查找 GTK 开发库。
+
 ## 项目结构
 
 ```text

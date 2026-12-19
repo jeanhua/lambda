@@ -72,7 +72,7 @@ func writeTestFile(t *testing.T, path, content string) {
 
 func newTestRuntime(t *testing.T, exec core.Executor, client *http.Client) (*core.Runtime, core.Paths) {
 	t.Helper()
-	root := t.TempDir()
+	root := tempDir(t)
 	paths := core.Paths{
 		Home:          filepath.Join(root, "home"),
 		ConfigDir:     filepath.Join(root, "config"),
@@ -150,11 +150,11 @@ func TestDetectManagedPathAndScanDirWithoutEnv(t *testing.T) {
 
 	managedDir := filepath.Join(paths.ManagedDir, "dotnet", "9.0.100")
 	managedExe := makeDotnetRoot(t, managedDir, "windows")
-	pathDir := filepath.Join(t.TempDir(), "path-dotnet")
+	pathDir := filepath.Join(tempDir(t), "path-dotnet")
 	pathExe := makeDotnetRoot(t, pathDir, "windows")
 	exec.look["dotnet"] = pathExe
 
-	customParent := t.TempDir()
+	customParent := tempDir(t)
 	customDir := filepath.Join(customParent, "dotnet8")
 	customExe := makeDotnetRoot(t, customDir, "windows")
 	rt.SetScanDirs(map[string][]string{providerID: {customParent}})
@@ -215,7 +215,7 @@ func TestDetectManagedPathAndScanDirWithoutEnv(t *testing.T) {
 	// Without PATH, DOTNET_ROOT or managed installs, a scan directory is enough.
 	exec2 := &fakeExecutor{look: map[string]string{}}
 	rt2, _ := newTestRuntime(t, exec2, nil)
-	custom2Root := filepath.Join(t.TempDir(), "sdk", "dotnet")
+	custom2Root := filepath.Join(tempDir(t), "sdk", "dotnet")
 	custom2Exe := makeDotnetRoot(t, custom2Root, "windows")
 	rt2.SetScanDirs(map[string][]string{providerID: {custom2Root}})
 	exec2.run = outputHandler(map[string]string{cmdKey(custom2Exe, "--version"): "9.0.201\n"})
@@ -230,7 +230,7 @@ func TestDetectManagedPathAndScanDirWithoutEnv(t *testing.T) {
 
 func TestProbeFallbacksAndDOTNETRootDetails(t *testing.T) {
 	rt, _ := newTestRuntime(t, &fakeExecutor{look: map[string]string{}}, nil)
-	exe := makeDotnetRoot(t, filepath.Join(t.TempDir(), "dotnet"), "windows")
+	exe := makeDotnetRoot(t, filepath.Join(tempDir(t), "dotnet"), "windows")
 
 	exec := &fakeExecutor{look: map[string]string{}}
 	rt.Exec = exec
@@ -265,7 +265,7 @@ func TestProbeFallbacksAndDOTNETRootDetails(t *testing.T) {
 	}
 
 	// DOTNET_ROOT validation and issues.
-	rootEnv := filepath.Join(t.TempDir(), "dotnet-root")
+	rootEnv := filepath.Join(tempDir(t), "dotnet-root")
 	rootExe := makeDotnetRoot(t, rootEnv, "windows")
 	exec2 := &fakeExecutor{look: map[string]string{}}
 	rt2, _ := newTestRuntime(t, exec2, nil)
@@ -562,7 +562,7 @@ func TestUpgradeAndUninstall(t *testing.T) {
 	if _, err := p.PlanUninstall(context.Background(), rt, domain.Installation{Provider: providerID, Path: oldDir, Version: "9.0.100"}); err == nil {
 		t.Errorf("expected non-managed uninstall error")
 	}
-	outside := domain.Installation{Provider: providerID, Path: filepath.Join(t.TempDir(), "dotnet"), Managed: true, Version: "9.0.100"}
+	outside := domain.Installation{Provider: providerID, Path: filepath.Join(tempDir(t), "dotnet"), Managed: true, Version: "9.0.100"}
 	if _, err := p.PlanUninstall(context.Background(), rt, outside); err == nil {
 		t.Errorf("expected outside managed root error")
 	}
@@ -586,7 +586,7 @@ func TestUpgradeAndUninstall(t *testing.T) {
 
 func TestStorageDiagnoseAndHelpers(t *testing.T) {
 	rt, paths := newTestRuntime(t, &fakeExecutor{look: map[string]string{}}, nil)
-	local := filepath.Join(t.TempDir(), "local")
+	local := filepath.Join(tempDir(t), "local")
 	rt.SetOverrides(map[string]string{"LOCALAPPDATA": local, "NUGET_PACKAGES": ""})
 	p := &Provider{}
 	locs, err := p.StorageLocations(context.Background(), rt)
@@ -605,7 +605,7 @@ func TestStorageDiagnoseAndHelpers(t *testing.T) {
 		t.Errorf("http cache location = %+v", locs[1])
 	}
 	writeTestFile(t, filepath.Join(wantPackages, "x"), "x")
-	override := filepath.Join(t.TempDir(), "custom-packages")
+	override := filepath.Join(tempDir(t), "custom-packages")
 	rt.SetOverrides(map[string]string{"LOCALAPPDATA": local, "NUGET_PACKAGES": override})
 	locs, _ = p.StorageLocations(context.Background(), rt)
 	if locs[0].Path != override || locs[0].Exists {
@@ -677,4 +677,15 @@ func hasFinding(findings []domain.Finding, id, severity string) bool {
 		}
 	}
 	return false
+}
+
+// tempDir returns a temporary directory with symlinks (and Windows 8.3 short
+// names) resolved so it matches the canonical paths reported by providers.
+func tempDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil && resolved != "" {
+		return resolved
+	}
+	return dir
 }

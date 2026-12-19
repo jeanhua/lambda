@@ -233,8 +233,8 @@ func TestPlanApplyReplacesBinaryAndRelaunches(t *testing.T) {
 	if !strings.Contains(result.Message, "v1.2.0") {
 		t.Fatalf("result message = %q", result.Message)
 	}
-	if len(result.ChangedPaths) != 1 || result.ChangedPaths[0] != binary {
-		t.Fatalf("ChangedPaths = %v", result.ChangedPaths)
+	if len(result.ChangedPaths) != 1 || result.ChangedPaths[0] != up.binaryPath {
+		t.Fatalf("ChangedPaths = %v, want [%s]", result.ChangedPaths, up.binaryPath)
 	}
 	got, err := os.ReadFile(binary)
 	if err != nil {
@@ -271,8 +271,8 @@ func TestPlanApplyReplacesBinaryAndRelaunches(t *testing.T) {
 	if err := up.Relaunch(); err != nil {
 		t.Fatalf("Relaunch: %v", err)
 	}
-	if launchedPath != binary {
-		t.Fatalf("Relaunch path = %q, want %q", launchedPath, binary)
+	if launchedPath != up.binaryPath {
+		t.Fatalf("Relaunch path = %q, want %q", launchedPath, up.binaryPath)
 	}
 	if len(launchedArgs) != 1 || launchedArgs[0] != "--minimized" {
 		t.Fatalf("Relaunch args = %v", launchedArgs)

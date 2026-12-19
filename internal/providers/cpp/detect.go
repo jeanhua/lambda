@@ -521,7 +521,7 @@ func (p *Provider) detectMSVC(ctx context.Context, rt *core.Runtime) msvcDetecti
 		return msvcDetection{}
 	}
 	msbuildPath := findVSMSBuild(vsInstall)
-	vcvars := filepath.Join(vsInstall, "VC", "Auxiliary", "Build", "vcvars64.bat")
+	vcvars := joinWindowsPath(vsInstall, "VC", "Auxiliary", "Build", "vcvars64.bat")
 	inst := domain.Installation{
 		ID:         core.InstallationID(providerID, core.CanonicalPath(vsInstall)+"#msvc"),
 		Provider:   providerID,
