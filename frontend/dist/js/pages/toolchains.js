@@ -86,6 +86,8 @@ export async function render(container, ctx) {
   let providersError = '';
   let providerQuery = '';
   let revealActive = true;
+  let lastNavKey = '';
+  let lastMainHtml = '';
 
   // Cached detections power sidebar status dots and make provider switching
   // instant; each scan is still refreshed in the background on switch.
@@ -182,7 +184,13 @@ export async function render(container, ctx) {
   function updateProviderNav() {
     const nav = container.querySelector('[data-provider-nav]');
     if (nav) {
-      nav.innerHTML = toHtml(providerNavHtml());
+      const key = navStateKey();
+      if (key !== lastNavKey) {
+        lastNavKey = key;
+        nav.innerHTML = toHtml(providerNavHtml());
+      } else {
+        syncActiveNavItem(nav);
+      }
       if (providerQuery.trim().length > 0) nav.scrollTop = 0;
       else scrollActiveIntoView(nav);
     }
@@ -982,6 +990,7 @@ export async function render(container, ctx) {
 
   function updateVersionList() {
     if (!alive || !versions || versionsTarget !== current) return;
+    lastMainHtml = '';
     const filtered = filterVersions(versions, versionQuery);
     const listEl = container.querySelector('[data-version-list]');
     if (listEl) listEl.innerHTML = toHtml(versionRowsHtml(filtered));
@@ -1102,18 +1111,25 @@ export async function render(container, ctx) {
 
   // ---- Sidebar rendering ---------------------------------------------------
 
+  function providerStatusKind(p) {
+    const cached = detectionCache.get(p.id);
+    if (cached) return cached.found ? 'ok' : 'idle';
+    if (detectionErrors.has(p.id)) return 'danger';
+    if (fullScanning || (p.id === current && (loadingDet || loadingProviders))) return 'loading';
+    return '';
+  }
+
   function providerNavItem(p) {
     const active = p.id === current;
-    const cached = detectionCache.get(p.id);
-    const failed = !cached && detectionErrors.has(p.id);
+    const kind = providerStatusKind(p);
     let status = '';
-    if (cached) {
-      status = cached.found
-        ? html`<span class="nav-status nav-status-ok" title="${t('已检测到安装')}">${icon('check', 12)}<span class="sr-only">${t('已检测到安装')}</span></span>`
-        : html`<span class="nav-status nav-status-idle" title="${t('未检测到安装')}"><span class="dot dot-ring" aria-hidden="true"></span><span class="sr-only">${t('未检测到安装')}</span></span>`;
-    } else if (failed) {
+    if (kind === 'ok') {
+      status = html`<span class="nav-status nav-status-ok" title="${t('已检测到安装')}">${icon('check', 12)}<span class="sr-only">${t('已检测到安装')}</span></span>`;
+    } else if (kind === 'idle') {
+      status = html`<span class="nav-status nav-status-idle" title="${t('未检测到安装')}"><span class="dot dot-ring" aria-hidden="true"></span><span class="sr-only">${t('未检测到安装')}</span></span>`;
+    } else if (kind === 'danger') {
       status = html`<span class="nav-status nav-status-danger" title="${t('检测失败')}">${icon('alert', 12)}<span class="sr-only">${t('检测失败')}</span></span>`;
-    } else if (fullScanning || (active && (loadingDet || loadingProviders))) {
+    } else if (kind === 'loading') {
       status = html`<span class="spinner spinner-xs" aria-hidden="true"></span>`;
     }
     const desc = String(p.description || '').trim();
@@ -1147,6 +1163,54 @@ export async function render(container, ctx) {
       </div>`)}`;
   }
 
+  function navStateKey() {
+    return JSON.stringify([
+      providerQuery,
+      providers.map((p) => [
+        p.id,
+        p.name || '',
+        p.description || '',
+        p.ecosystem || '',
+        providerStatusKind(p),
+      ]),
+    ]);
+  }
+
+  function syncActiveNavItem(nav) {
+    if (!nav) return;
+    for (const item of nav.querySelectorAll('.provider-nav-item')) {
+      const active = item.getAttribute('data-provider') === current;
+      item.classList.toggle('active', active);
+      item.setAttribute('aria-current', active ? 'true' : 'false');
+    }
+  }
+
+  function syncProviderNav() {
+    const nav = container.querySelector('[data-provider-nav]');
+    if (!nav) return;
+    const key = navStateKey();
+    if (key === lastNavKey) {
+      syncActiveNavItem(nav);
+    } else {
+      lastNavKey = key;
+      const savedFocus = captureSidebarFocus();
+      const savedScroll = nav.scrollTop;
+      nav.innerHTML = toHtml(providerNavHtml());
+      nav.scrollTop = savedScroll;
+      restoreSidebarFocus(savedFocus);
+    }
+    if (revealActive) {
+      revealActive = false;
+      scrollActiveIntoView(nav);
+    }
+  }
+
+  function syncSidebarChrome() {
+    const count = container.querySelector('.provider-sidebar-head .count-pill');
+    if (count) count.textContent = String(providers.length);
+    syncSearchTail();
+  }
+
   function renderSidebar() {
     const hasValue = providerQuery.length > 0;
     return html`
@@ -1164,46 +1228,55 @@ export async function render(container, ctx) {
       </aside>`;
   }
 
+  function syncMainContent() {
+    const main = container.querySelector('[data-toolchains-main]');
+    if (!main) return;
+    const markup = toHtml(html`
+      ${renderDetectionCard()}
+      ${renderRelatedProviders()}
+      ${renderTools()}
+      ${renderInstallCard()}`);
+    if (markup === lastMainHtml) return;
+    lastMainHtml = markup;
+    main.innerHTML = markup;
+  }
+
   function renderAll() {
     if (!alive) return;
     if (loadingProviders && providers.length === 0) {
+      lastNavKey = '';
+      lastMainHtml = '';
       container.innerHTML = toHtml(html`${loadingBlock(t('正在加载工具链提供者…'))}`);
       return;
     }
     if (providersError && providers.length === 0) {
+      lastNavKey = '';
+      lastMainHtml = '';
       container.innerHTML = toHtml(html`
         ${errorBanner(providersError, t('加载工具链提供者失败'))}
         <div class="row" style="justify-content:center"><button class="btn btn-primary" type="button" data-action="reload-providers">${t('重试')}</button></div>`);
       return;
     }
 
-    const savedFocus = captureSidebarFocus();
-    const oldNav = container.querySelector('[data-provider-nav]');
-    const savedNavScroll = oldNav ? oldNav.scrollTop : 0;
-
-    container.innerHTML = toHtml(html`
-      <div class="toolchains-split">
-        ${renderSidebar()}
-        <div class="stack toolchains-main">
-          ${renderDetectionCard()}
-          ${renderRelatedProviders()}
-          ${renderTools()}
-          ${renderInstallCard()}
-        </div>
-      </div>`);
-
-    const newNav = container.querySelector('[data-provider-nav]');
-    if (newNav) {
-      if (revealActive) {
-        revealActive = false;
-        scrollActiveIntoView(newNav);
-      } else {
-        newNav.scrollTop = savedNavScroll;
+    let nav = container.querySelector('[data-provider-nav]');
+    if (!nav) {
+      lastNavKey = '';
+      lastMainHtml = '';
+      revealActive = true;
+      container.innerHTML = toHtml(html`
+        <div class="toolchains-split">
+          ${renderSidebar()}
+          <div class="stack toolchains-main" data-toolchains-main></div>
+        </div>`);
+      nav = container.querySelector('[data-provider-nav]');
+      if (nav) {
+        lastNavKey = navStateKey();
+        if (providerQuery.trim().length > 0) nav.scrollTop = 0;
       }
-    } else {
-      revealActive = false;
     }
-    restoreSidebarFocus(savedFocus);
+    syncProviderNav();
+    syncSidebarChrome();
+    syncMainContent();
     if (container.querySelector('[data-provider-search]')) ctx.searchReady?.();
   }
 

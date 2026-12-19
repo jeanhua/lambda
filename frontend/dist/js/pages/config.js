@@ -49,6 +49,11 @@ export async function render(container, ctx) {
   let alive = true;
   let refreshTimer = 0;
   let offFinish = () => {};
+  let loadSeq = 0;
+  let loadingTarget = false;
+  let listBuilt = false;
+  let listBuiltTargets = null;
+  let listBuiltQuery = '';
 
   const currentTargetInfo = () => {
     if (configState?.target) return configState.target;
@@ -62,9 +67,43 @@ export async function render(container, ctx) {
 
   // ---- Data loading --------------------------------------------------------
 
+  async function fetchTargetState(id) {
+    const [stateRes, snapsRes] = await Promise.allSettled([api.configState(id), api.configSnapshots(id)]);
+    const result = {
+      configState: null,
+      stateError: '',
+      snapshots: [],
+      snapshotsError: '',
+    };
+    if (stateRes.status === 'fulfilled') result.configState = stateRes.value;
+    else result.stateError = errorText(stateRes.reason);
+    if (snapsRes.status === 'fulfilled') result.snapshots = Array.isArray(snapsRes.value) ? snapsRes.value : [];
+    else result.snapshotsError = errorText(snapsRes.reason);
+    return result;
+  }
+
+  function applyLoaded(result) {
+    loadingState = false;
+    if (result.stateError) {
+      configState = null;
+      formValues = {};
+      initialValues = {};
+      stateError = result.stateError;
+    } else {
+      configState = result.configState;
+      stateError = '';
+      applyStateToForm(configState);
+    }
+    snapshots = result.snapshots;
+    snapshotsError = result.snapshotsError;
+    renderMain();
+  }
+
   async function loadList() {
     loadingList = true;
     listError = '';
+    ++loadSeq;
+    loadingTarget = false;
     renderAll();
     try {
       const list = await api.configList();
@@ -80,38 +119,30 @@ export async function render(container, ctx) {
     } finally {
       loadingList = false;
     }
-    if (selectedId) await loadCurrent();
+    if (selectedId) await loadCurrent({ showLoading: true });
     else renderAll();
   }
 
-  async function loadCurrent() {
+  async function loadCurrent({ showLoading = false } = {}) {
     if (!selectedId) return;
     const id = selectedId;
-    loadingState = true;
-    stateError = '';
-    snapshotsError = '';
+    const seq = ++loadSeq;
+    loadingTarget = true;
     testResult = null;
     testError = '';
-    renderAll();
-    const [stateRes, snapsRes] = await Promise.allSettled([api.configState(id), api.configSnapshots(id)]);
-    if (!alive || id !== selectedId) return;
-    if (stateRes.status === 'fulfilled') {
-      configState = stateRes.value;
+    if (showLoading) {
+      loadingState = true;
       stateError = '';
-      applyStateToForm(configState);
-    } else {
-      configState = null;
-      stateError = errorText(stateRes.reason);
-    }
-    if (snapsRes.status === 'fulfilled') {
-      snapshots = Array.isArray(snapsRes.value) ? snapsRes.value : [];
       snapshotsError = '';
-    } else {
-      snapshots = [];
-      snapshotsError = errorText(snapsRes.reason);
+      renderAll();
     }
-    loadingState = false;
-    renderAll();
+    try {
+      const result = await fetchTargetState(id);
+      if (!alive || seq !== loadSeq || id !== selectedId) return;
+      applyLoaded(result);
+    } finally {
+      if (seq === loadSeq) loadingTarget = false;
+    }
   }
 
   function applyStateToForm(state) {
@@ -124,30 +155,43 @@ export async function render(container, ctx) {
   }
 
   async function quietReload() {
-    if (!alive || !selectedId) return;
+    if (!alive || !selectedId || loadingState || loadingTarget) return;
     const id = selectedId;
+    const seq = ++loadSeq;
+    loadingTarget = true;
     try {
       const [stateRes, snapsRes] = await Promise.all([api.configState(id), api.configSnapshots(id)]);
-      if (!alive || id !== selectedId || loadingState) return;
+      if (!alive || seq !== loadSeq || id !== selectedId || loadingState) return;
       configState = stateRes;
+      stateError = '';
       snapshots = Array.isArray(snapsRes) ? snapsRes : [];
       snapshotsError = '';
       applyStateToForm(stateRes);
-      renderAll();
+      renderMain();
     } catch {
       // Quiet refresh failures keep the current view.
+    } finally {
+      if (seq === loadSeq) loadingTarget = false;
     }
   }
 
   async function selectTarget(id) {
     if (!id || id === selectedId) return;
     selectedId = id;
-    configState = null;
-    snapshots = [];
-    formValues = {};
-    initialValues = {};
+    testResult = null;
+    testError = '';
+    testing = false;
     try { history.replaceState(null, '', `#/config/${encodeURIComponent(id)}`); } catch { /* ignore */ }
-    await loadCurrent();
+    syncTargetActive();
+    const seq = ++loadSeq;
+    loadingTarget = true;
+    try {
+      const result = await fetchTargetState(id);
+      if (!alive || seq !== loadSeq || id !== selectedId) return;
+      applyLoaded(result);
+    } finally {
+      if (seq === loadSeq) loadingTarget = false;
+    }
   }
 
   // ---- Modals --------------------------------------------------------------
@@ -355,17 +399,9 @@ export async function render(container, ctx) {
       </div>`)}`;
   }
 
-  function updateTargetListUi({ reveal = false } = {}) {
-    const list = container.querySelector('[data-target-list]');
+  function syncSidebarChrome() {
     const input = container.querySelector('[data-config-search]');
     if (input instanceof HTMLInputElement && input.value !== targetQuery) input.value = targetQuery;
-    if (list) {
-      const prevScroll = list.scrollTop;
-      list.innerHTML = toHtml(targetListHtml());
-      if (targetQuery.trim().length > 0) list.scrollTop = 0;
-      else if (reveal) scrollTargetIntoView(list);
-      else list.scrollTop = prevScroll;
-    }
     const filtering = targetQuery.trim().length > 0;
     const matched = filtering ? filterConfigTargets(targets, targetQuery).length : targets.length;
     const count = container.querySelector('[data-target-count]');
@@ -376,6 +412,39 @@ export async function render(container, ctx) {
     if (kbd) kbd.hidden = targetQuery.length !== 0;
     const field = container.querySelector('.config-sidebar .search-field');
     if (field) field.classList.toggle('has-value', targetQuery.length !== 0);
+  }
+
+  function syncTargetActive() {
+    const list = container.querySelector('[data-target-list]');
+    if (!list) return;
+    for (const item of list.querySelectorAll('.target-item')) {
+      const active = item.getAttribute('data-target') === selectedId;
+      item.classList.toggle('active', active);
+      item.setAttribute('aria-current', active ? 'true' : 'false');
+      const status = item.querySelector('.target-item-status');
+      if (status) status.innerHTML = active ? toHtml(html`${icon('check', 13)}`) : '';
+    }
+  }
+
+  function updateTargetListUi({ reveal = false, force = false } = {}) {
+    const list = container.querySelector('[data-target-list]');
+    const initialBuild = !listBuilt;
+    const needsRebuild = force || !listBuilt || listBuiltTargets !== targets || listBuiltQuery !== targetQuery;
+    if (list && needsRebuild) {
+      const savedScroll = list.scrollTop;
+      const savedFocus = captureSidebarFocus();
+      list.innerHTML = toHtml(targetListHtml());
+      listBuilt = true;
+      listBuiltTargets = targets;
+      listBuiltQuery = targetQuery;
+      if (targetQuery.trim().length > 0) list.scrollTop = 0;
+      else if (initialBuild || reveal) scrollTargetIntoView(list);
+      else list.scrollTop = savedScroll;
+      restoreSidebarFocus(savedFocus);
+    } else if (list) {
+      syncTargetActive();
+    }
+    syncSidebarChrome();
   }
 
   function clearConfigSearch() {
@@ -588,59 +657,84 @@ export async function render(container, ctx) {
       </section>`;
   }
 
-  function renderAll() {
-    if (!alive) return;
-    if (loadingList) {
-      container.innerHTML = toHtml(html`${loadingBlock(t('正在加载配置目标…'))}`);
-      return;
-    }
-    if (listError) {
-      container.innerHTML = toHtml(html`
-        ${errorBanner(listError, t('加载配置目标失败'))}
-        <div class="row" style="justify-content:center"><button class="btn btn-primary" type="button" data-action="reload-list">${t('重试')}</button></div>`);
-      return;
-    }
-
-    const savedFocus = captureSidebarFocus();
-    const oldList = container.querySelector('[data-target-list]');
-    const savedListScroll = oldList ? oldList.scrollTop : 0;
-    const hasValue = targetQuery.length > 0;
-    const filtering = targetQuery.trim().length > 0;
-    const matchedCount = filtering ? filterConfigTargets(targets, targetQuery).length : targets.length;
-
-    container.innerHTML = toHtml(html`
+  function renderActionsRow() {
+    return html`
       <div class="row-between">
         <div class="muted" style="font-size:12.5px">${t('修改前自动备份，可随时恢复；导出默认隐藏敏感字段。')}</div>
         <div class="row">
           <button class="btn btn-ghost" type="button" data-action="export-config">${icon('upload', 15)}<span>${t('导出配置')}</span></button>
           <button class="btn btn-ghost" type="button" data-action="import-config">${icon('download', 15)}<span>${t('导入配置')}</span></button>
         </div>
-      </div>
+      </div>`;
+  }
 
-      ${targets.length === 0 ? html`
-        <section class="card"><div class="card-body">${emptyState(t('没有可管理的配置目标'), t('检测到 npm、pnpm、Gradle、Cargo、Go 等工具后，会自动列出可用配置。'), 'config')}</div></section>` : html`
-        <div class="split">
-          <aside class="card config-sidebar" aria-label="${t('配置目标')}">
-            <div class="config-sidebar-head">
-              <div class="card-title">${icon('config', 17)}<span>${t('配置目标')}</span><span class="count-pill" data-target-count>${filtering ? `${matchedCount}/${targets.length}` : targets.length}</span></div>
-              <div class="search-field ${hasValue ? 'has-value' : ''}">
-                <span class="search-icon">${icon('search', 15)}</span>
-                <input class="input input-sm search-input" type="search" value="${targetQuery}" placeholder="${t('搜索配置目标…')}" data-config-search data-page-search autocomplete="off" spellcheck="false" aria-label="${t('搜索配置目标')}">
-                <kbd class="search-kbd" ${hasValue ? 'hidden' : ''}>Ctrl K</kbd>
-                <button class="icon-btn btn-sm search-clear" type="button" data-action="clear-config-search" data-clear-config-search title="${t('清空搜索')}" aria-label="${t('清空搜索')}" ${hasValue ? '' : 'hidden'}>${icon('close', 14)}</button>
-              </div>
-            </div>
-            <div class="target-list" data-target-list>${targetListHtml()}</div>
-          </aside>
-          <div class="stack">${renderTargetState()}</div>
-        </div>`}`);
+  function renderSidebar() {
+    const hasValue = targetQuery.length > 0;
+    const filtering = targetQuery.trim().length > 0;
+    const matched = filtering ? filterConfigTargets(targets, targetQuery).length : targets.length;
+    return html`
+      <aside class="card config-sidebar" aria-label="${t('配置目标')}">
+        <div class="config-sidebar-head">
+          <div class="card-title">${icon('config', 17)}<span>${t('配置目标')}</span><span class="count-pill" data-target-count>${filtering ? `${matched}/${targets.length}` : targets.length}</span></div>
+          <div class="search-field ${hasValue ? 'has-value' : ''}">
+            <span class="search-icon">${icon('search', 15)}</span>
+            <input class="input input-sm search-input" type="search" value="${targetQuery}" placeholder="${t('搜索配置目标…')}" data-config-search data-page-search autocomplete="off" spellcheck="false" aria-label="${t('搜索配置目标')}">
+            <kbd class="search-kbd" ${hasValue ? 'hidden' : ''}>Ctrl K</kbd>
+            <button class="icon-btn btn-sm search-clear" type="button" data-action="clear-config-search" data-clear-config-search title="${t('清空搜索')}" aria-label="${t('清空搜索')}" ${hasValue ? '' : 'hidden'}>${icon('close', 14)}</button>
+          </div>
+        </div>
+        <div class="target-list" data-target-list></div>
+      </aside>`;
+  }
 
-    const newList = container.querySelector('[data-target-list]');
-    if (newList) {
-      if (oldList) newList.scrollTop = savedListScroll;
-      else scrollTargetIntoView(newList);
+  function renderMain() {
+    const main = container.querySelector('[data-config-main]');
+    if (!main) return;
+    main.innerHTML = toHtml(renderTargetState());
+  }
+
+  function renderAll() {
+    if (!alive) return;
+    if (loadingList) {
+      listBuilt = false;
+      listBuiltTargets = null;
+      listBuiltQuery = '';
+      container.innerHTML = toHtml(html`${loadingBlock(t('正在加载配置目标…'))}`);
+      return;
     }
-    restoreSidebarFocus(savedFocus);
+    if (listError) {
+      listBuilt = false;
+      listBuiltTargets = null;
+      listBuiltQuery = '';
+      container.innerHTML = toHtml(html`
+        ${errorBanner(listError, t('加载配置目标失败'))}
+        <div class="row" style="justify-content:center"><button class="btn btn-primary" type="button" data-action="reload-list">${t('重试')}</button></div>`);
+      return;
+    }
+
+    if (targets.length === 0) {
+      listBuilt = false;
+      listBuiltTargets = null;
+      listBuiltQuery = '';
+      container.innerHTML = toHtml(html`
+        ${renderActionsRow()}
+        <section class="card"><div class="card-body">${emptyState(t('没有可管理的配置目标'), t('检测到 npm、pnpm、Gradle、Cargo、Go 等工具后，会自动列出可用配置。'), 'config')}</div></section>`);
+      return;
+    }
+
+    if (!container.querySelector('[data-config-main]')) {
+      listBuilt = false;
+      listBuiltTargets = null;
+      listBuiltQuery = '';
+      container.innerHTML = toHtml(html`
+        ${renderActionsRow()}
+        <div class="split">
+          ${renderSidebar()}
+          <div class="stack" data-config-main></div>
+        </div>`);
+    }
+    updateTargetListUi();
+    renderMain();
     if (container.querySelector('[data-config-search]')) ctx.searchReady?.();
   }
 
@@ -735,22 +829,25 @@ export async function render(container, ctx) {
         renderAll();
         break;
       case 'test-config': {
+        const targetId = selectedId;
         testing = true;
         testError = '';
         renderAll();
         try {
           const values = {};
           for (const f of fields()) values[f.key] = String(formValues[f.key] ?? '');
-          const res = await api.configTest({ targetId: selectedId, values });
-          if (!alive) return;
+          const res = await api.configTest({ targetId, values });
+          if (!alive || selectedId !== targetId) return;
           testResult = res;
         } catch (err) {
-          if (!alive) return;
+          if (!alive || selectedId !== targetId) return;
           testResult = null;
           testError = errorText(err);
         } finally {
-          testing = false;
-          renderAll();
+          if (alive && selectedId === targetId) {
+            testing = false;
+            renderAll();
+          }
         }
         break;
       }
