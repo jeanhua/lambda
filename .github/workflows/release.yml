@@ -257,7 +257,7 @@ jobs:
             echo "::error::Release $TAG 已存在；拒绝覆盖。"
             exit 1
           fi
-          args=(release "$TAG" --repo "$GITHUB_REPOSITORY" --title "Lambda $TAG" --notes-file release-notes-dir/release-notes.md)
+          args=("$TAG" --repo "$GITHUB_REPOSITORY" --title "Lambda $TAG" --notes-file release-notes-dir/release-notes.md)
           if [ "$PRERELEASE" = "true" ]; then
             args+=(--prerelease)
           fi
