@@ -11,6 +11,8 @@
 
 Lambda is a modular, extensible local development toolchain manager. It ships both a **Wails v3 desktop app** and a **command-line tool** that share the same core engine and state.
 
+![Snipaste](./docs/Snipaste.png)
+
 ## Features
 
 ### Toolchain management
