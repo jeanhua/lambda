@@ -1,40 +1,20 @@
-# Lambda — 本地工具链管理器
+<div align="center">
+  <img src="./icon/lambda-256.png" width="200" alt="Lambda"/>
+  <h1>Lambda</h1>
+  <p>本地工具链管理器</p>
+</div>
 
-[![CI](https://github.com/jeanhua/lambda/actions/workflows/ci.yml/badge.svg)](https://github.com/jeanhua/lambda/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 Lambda 是一个模块化、可扩展的本地开发工具链管理器，同时提供 **Wails v3 桌面应用** 与 **命令行工具**，二者共享同一套核心引擎与状态。
 
 它可以帮你：
 
-- 🔍 **一键检测**本机的 Go、Rust、Node.js、Java、C/C++ 工具链，以及 Maven、Gradle、CMake、vcpkg 等构建工具，还有 npm、cargo、mvn、gradle、cmake、ninja、make、msbuild、ccache 等配套工具；
-- 📦 **一键安装、升级、卸载**语言工具链与构建工具（全部来自官方源并校验 SHA-256 / SHA-512）；
-- 🪞 **管理镜像与配置**：npm、pnpm、Cargo、Go、Maven、Gradle 的常用镜像预设、自定义值、连通性测试；
-- 🗂 **管理依赖与磁盘占用**：查看并清理 Go/npm/Cargo/Maven/Gradle 缓存、全局 npm 包、Cargo 全局工具、工作区项目产物，支持隔离区恢复与缓存迁移；
-- 🩺 **健康诊断**：检查 PATH、环境变量、激活状态、配置与检测异常；
-- 🧾 **任务中心**：所有修改操作都先生成可审阅的方案，再在后台任务中执行，提供实时进度、日志、取消与历史记录。
-
-## 核心理念：计划 → 预览 → 应用 → 校验
-
-Lambda 不会在「检测」或「生成方案」阶段修改任何东西。
-
-1. **Plan（计划）**：根据当前状态生成一份只读方案，列出每一步的目标、风险和说明；无法自动完成的系统级操作会生成「手动方案」，只展示需要你亲自执行的命令。
-2. **Preview（预览）**：CLI 会打印完整方案并请求确认（`--yes` 可跳过，`--dry-run` 只预览）；GUI 以确认对话框展示。
-3. **Apply（应用）**：真正执行时作为后台任务运行，写入配置前自动创建快照，失败时尽力回滚。
-4. **Verify（校验）**：写入后回读校验；任务完成状态、日志与退出信息都会被持久化。
-
-### 安全设计要点
-
-- **从不自动提权**：Windows UAC / sudo 由你自行完成；系统级安装（如 MSVC、via winget/brew/apt）只给出手动命令。
-- **可逆的用户环境修改**：激活工具链通过 Windows 注册表（`HKCU`）或 Unix 受管 `env.sh` 与带标记的 shell 配置块完成，修改前自动备份，停用/切换时清理旧条目。
-- **受保护路径**：拒绝清理根目录、用户主目录、Lambda 数据/配置/托管目录以及其上级目录。
-- **隔离区**：默认清理是移入隔离区而非永久删除；永久删除必须显式确认并标记为破坏性操作。
-- **配置快照**：修改 `.npmrc`、pnpm 配置、`config.toml`、`settings.xml`、Gradle 初始化脚本、`go env` 前自动快照，可随时回滚；恢复前还会再次快照当前内容。
-- **保留未知内容**：配置编辑保留注释、未知字段、认证条目与行尾风格。
-- **敏感信息保护**：日志、方案与配置导出默认遮盖敏感字段（如令牌）；只有显式 `--include-secrets` 才会导出。
-- **仅扫描你添加的工作区**：项目产物扫描只发生在用户显式配置的工作区根目录，且不跟随符号链接。
-- **下载与解压安全**：官方源下载、SHA-256 / SHA-512 校验、原子落盘；压缩包解压拒绝路径穿越、绝对路径与越界符号链接。
-- **受控的包管理**：全局包通过 `npm uninstall -g` / `cargo uninstall` 等原生包管理器命令操作，绝不直接删除全局包目录。
+- **一键检测**本机的 Go、Rust、Node.js、Java、C/C++ 工具链，以及 Maven、Gradle、CMake、vcpkg 等构建工具，还有 npm、cargo、mvn、gradle、cmake、ninja、make、msbuild、ccache 等配套工具；
+- **一键安装、升级、卸载**语言工具链与构建工具（全部来自官方源并校验 SHA-256 / SHA-512）；
+- **管理镜像与配置**：npm、pnpm、Cargo、Go、Maven、Gradle 的常用镜像预设、自定义值、连通性测试；
+- **管理依赖与磁盘占用**：查看并清理 Go/npm/Cargo/Maven/Gradle 缓存、全局 npm 包、Cargo 全局工具、工作区项目产物，支持隔离区恢复与缓存迁移；
+- **健康诊断**：检查 PATH、环境变量、激活状态、配置与检测异常；
 
 ## 支持的工具链
 
@@ -79,86 +59,6 @@ make test
 ```
 
 Windows 上桌面端需要 WebView2 Runtime（Windows 11 通常已预装），并自动内嵌已提交的 `cmd/lambda-gui/wails_windows_*.syso` 图标、清单与版本资源；Linux 默认使用 purego 纯 Go 后端，运行时需要 GTK3 与 WebKit2GTK 4.1 系统库（无需开发头文件）；macOS 使用系统 WebKit，`make build-gui` 默认使用系统工具链（cgo 后端），发布流水线则使用 purego 交叉编译。
-
-## 使用
-
-### 桌面端
-
-启动 `lambda-gui` 后，左侧导航包含：
-
-- **概览**：按「语言工具链 / 构建与包管理工具」分组展示工具状态、告警与快捷操作；
-- **工具链**：左侧可搜索的提供者侧边栏（支持 `Ctrl+K` 聚焦搜索、方向键切换），右侧展示检测结果、同生态相关工具、相关安装/升级/卸载/激活/停用、可用更新以及版本安装；
-- **镜像与配置**：左侧按工具分组的配置目标列表（支持搜索与 `Ctrl+K`）、动态表单、预设、连通性测试、快照回滚、导出/导入迁移包；
-- **依赖与空间**：存储占用、全局包、工作区目录、隔离区、清理与迁移；
-- **健康诊断**：Doctor 发现与建议；
-- **任务与日志**：实时进度、日志与历史；
-- **设置与关于**：数据目录、版本信息、主题模式（默认跟随系统的深浅色设置，也可固定为深色或浅色）。
-
-桌面端与 CLI 共用状态文件，可以随时在两者之间切换操作。
-
-### 网络与代理
-
-Lambda 的 HTTP 请求（版本列表、下载、镜像连通性测试等）按以下优先级选择代理：
-
-1. 标准代理环境变量 `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` 与 `NO_PROXY`（设置后优先于系统代理）；
-2. 未设置代理环境变量时，自动读取操作系统系统代理：Windows 读取注册表 `Internet Settings`（`ProxyEnable` / `ProxyServer` / `ProxyOverride`），macOS 读取 `scutil --proxy`；
-3. 系统未启用代理时直连。回环地址（`localhost`、`127.0.0.1`、`::1`）始终直连。
-
-系统代理地址支持 `http://`、`socks5://` 以及 Windows 常见的 `host:port` 写法。PAC 自动配置脚本暂不解析；若系统仅配置了 PAC，可手动设置 `HTTPS_PROXY` / `HTTP_PROXY` 环境变量后重启 Lambda。
-
-### 命令行
-
-```bash
-lambda version                     # 版本与数据目录
-lambda providers                   # 列出已注册 provider 与能力
-lambda scan                        # 一键只读检测所有工具链
-lambda scan --provider go          # 只检测 Go
-lambda list [provider]             # 列出已检测安装
-lambda versions go                 # 列出可安装版本
-lambda install go 1.25.0 --activate --yes   # 生成方案、确认、安装并激活
-lambda upgrade go <installation-id>
-lambda uninstall go <installation-id>
-lambda activate go <installation-id>
-lambda deactivate go
-lambda updates                     # 检查可用更新
-
-lambda config list
-lambda config show npm.user
-lambda config set npm.user --preset npmmirror
-lambda config set cargo.user --set registry=sparse+https://rsproxy.cn/index/
-lambda config test npm.user
-lambda config snapshots [target-id]
-lambda config restore <snapshot-id>
-lambda config export -o lambda-config.json          # 敏感字段默认遮盖
-lambda config export --include-secrets -o full.json
-lambda config import lambda-config.json --yes
-
-lambda deps scan                   # 存储占用、全局包、工作区产物
-lambda deps clean <location-id> [--permanent]
-lambda deps relocate <location-id> <destination> [--remove-old]
-lambda deps quarantine list
-lambda deps quarantine restore <quarantine-id>
-lambda deps quarantine purge <quarantine-id>
-lambda deps package uninstall <package-id>
-lambda deps package upgrade <package-id>
-lambda settings workspace add D:\code
-lambda settings workspace remove D:\code
-lambda doctor
-lambda task list
-lambda task show <task-id>
-lambda task cancel <task-id>
-```
-
-全局参数：
-
-- `--json`：机器可读输出（进度与确认提示写入 stderr，stdout 保持干净）；
-- `--yes, -y`：跳过确认（非交互环境下必须显式提供；破坏性操作仍建议 `--dry-run` 先检查）；
-- `--dry-run`：只生成并展示方案，不执行；
-- `--no-color`：禁用颜色。
-
-退出码：`0` 成功（手动方案也返回 0，命令会打印在输出中）；`1` 一般错误；`130` 被用户中断。
-
-更多示例与输出说明见 [docs/CLI.md](docs/CLI.md)。
 
 ## 数据目录
 
@@ -237,8 +137,6 @@ go build -trimpath -ldflags="-s -w -X main.version=0.1.0 -X main.commit=<sha> -X
 # GUI（生产标签禁用调试工具；Windows 使用 GUI 子系统，并自动内嵌 wails_windows_amd64.syso 资源）
 go build -tags production -trimpath -ldflags="-s -w -H windowsgui -X main.version=0.1.0 -X main.commit=<sha> -X main.buildDate=<iso8601>" -o lambda-gui.exe ./cmd/lambda-gui
 ```
-
-不盲目统一设置 `CGO_ENABLED=0`：CLI 交叉编译可静态构建；Linux GUI 使用 `-tags production,purego,gtk3` 与 `CGO_ENABLED=0` 的纯 Go 后端（运行时需要 GTK3/WebKit2GTK 库），发布流水线中的 macOS GUI 同样使用 `production,purego` 纯 Go 后端交叉编译；本地 macOS `make build-gui` 默认使用系统工具链。不使用 UPX，产物默认不签名，发布时提供 `SHA256SUMS` 与 GitHub 构建来源证明。
 
 ## 许可证
 
