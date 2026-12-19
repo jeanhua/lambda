@@ -162,7 +162,11 @@ export function badge(text, tone = 'muted', iconName = '') {
 }
 
 export function loadingBlock(text = '正在加载…') {
-  return html`<div class="loading-block"><span class="spinner" aria-hidden="true"></span><span>${text}</span></div>`;
+  const label = String(text).replace(/(?:…|\.\.\.)+$/, '');
+  return html`<div class="loading-block" role="status" aria-live="polite">
+    <span class="loading-mark" aria-hidden="true"><span class="loading-orb"></span></span>
+    <span class="loading-label"><span>${label}</span><span class="loading-dots" aria-hidden="true"><i></i><i></i><i></i></span></span>
+  </div>`;
 }
 
 export function emptyState(title, desc = '', iconName = 'info') {

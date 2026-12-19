@@ -231,7 +231,7 @@ export async function render(container, ctx) {
     if (alive && task && task.kind === 'doctor.optimize') load(false);
   });
 
-  await load(false);
+  await load(true);
 
   return () => {
     alive = false;
