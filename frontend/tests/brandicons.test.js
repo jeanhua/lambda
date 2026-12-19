@@ -4,6 +4,9 @@ import assert from 'node:assert/strict';
 import { BRAND_PROVIDERS, hasBrandIcon, providerGlyph } from '../dist/js/brandicons.js';
 
 test('every built-in provider renders an inline brand SVG', () => {
+  for (const id of ['git', 'gh']) {
+    assert.ok(BRAND_PROVIDERS.includes(id), `expected brand icon for ${id}`);
+  }
   for (const id of BRAND_PROVIDERS) {
     assert.equal(hasBrandIcon(id), true, id);
     const out = String(providerGlyph(id));
@@ -28,6 +31,8 @@ test('brand icons namespace their internal SVG ids and references', () => {
 test('unknown providers fall back to a short text glyph', () => {
   assert.equal(hasBrandIcon('zig'), false);
   assert.equal(String(providerGlyph('zig')), '<span class="provider-glyph" aria-hidden="true">ZI</span>');
+  assert.equal(hasBrandIcon('git-lfs'), false);
+  assert.equal(String(providerGlyph('git-lfs')), '<span class="provider-glyph" aria-hidden="true">GL</span>');
   assert.equal(String(providerGlyph('')), '<span class="provider-glyph" aria-hidden="true">?</span>');
   assert.equal(String(providerGlyph(null)), '<span class="provider-glyph" aria-hidden="true">?</span>');
 });

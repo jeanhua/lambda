@@ -10,8 +10,8 @@ import (
 func TestProvidersReturnsFreshInstances(t *testing.T) {
 	a := Providers()
 	b := Providers()
-	if len(a) != 9 || len(b) != 9 {
-		t.Fatalf("expected 9 built-in providers, got %d and %d", len(a), len(b))
+	if len(a) != 12 || len(b) != 12 {
+		t.Fatalf("expected 12 built-in providers, got %d and %d", len(a), len(b))
 	}
 	if a[0] == b[0] {
 		t.Fatalf("Providers must return fresh provider instances")
@@ -30,6 +30,7 @@ func TestProvidersReturnsFreshInstances(t *testing.T) {
 	for _, id := range []string{
 		domain.ProviderGo, domain.ProviderRust, domain.ProviderNode, domain.ProviderJava, domain.ProviderCPP,
 		domain.ProviderMaven, domain.ProviderGradle, domain.ProviderCMake, domain.ProviderVcpkg,
+		domain.ProviderGit, domain.ProviderGitHubCLI, domain.ProviderGitLFS,
 	} {
 		if !seen[id] {
 			t.Errorf("missing built-in provider %q", id)
@@ -43,8 +44,8 @@ func TestRegisterPopulatesRegistry(t *testing.T) {
 		t.Fatalf("Register: %v", err)
 	}
 	infos := reg.Infos()
-	if len(infos) != 9 {
-		t.Fatalf("expected 9 registered providers, got %d", len(infos))
+	if len(infos) != 12 {
+		t.Fatalf("expected 12 registered providers, got %d", len(infos))
 	}
 	capsByID := map[string]map[string]bool{}
 	for _, info := range infos {
@@ -77,6 +78,25 @@ func TestRegisterPopulatesRegistry(t *testing.T) {
 			}
 		} else if caps[domain.CapConfig] {
 			t.Errorf("build tool %s should not expose config capability: %v", id, caps)
+		}
+	}
+	for _, id := range []string{domain.ProviderGit, domain.ProviderGitHubCLI, domain.ProviderGitLFS} {
+		caps := capsByID[id]
+		for _, want := range []string{domain.CapVersions, domain.CapInstall, domain.CapUpgrade, domain.CapUninstall, domain.CapDoctor} {
+			if !caps[want] {
+				t.Errorf("git tool %s lacks capability %q: %v", id, want, caps)
+			}
+		}
+		if caps[domain.CapConfig] {
+			t.Errorf("git tool %s should not expose config capability: %v", id, caps)
+		}
+	}
+	for _, info := range infos {
+		switch info.ID {
+		case domain.ProviderGit, domain.ProviderGitHubCLI, domain.ProviderGitLFS:
+			if info.Category != domain.CategoryVCS || info.Ecosystem != "git" {
+				t.Errorf("git tool %s has unexpected category/ecosystem: %+v", info.ID, info)
+			}
 		}
 	}
 	// Registering the same set again must report duplicate IDs.

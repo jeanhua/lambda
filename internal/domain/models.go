@@ -5,22 +5,27 @@ package domain
 import "time"
 
 const (
-	ProviderGo     = "go"
-	ProviderRust   = "rust"
-	ProviderNode   = "node"
-	ProviderJava   = "java"
-	ProviderCPP    = "cpp"
-	ProviderMaven  = "maven"
-	ProviderGradle = "gradle"
-	ProviderCMake  = "cmake"
-	ProviderVcpkg  = "vcpkg"
+	ProviderGo        = "go"
+	ProviderRust      = "rust"
+	ProviderNode      = "node"
+	ProviderJava      = "java"
+	ProviderCPP       = "cpp"
+	ProviderMaven     = "maven"
+	ProviderGradle    = "gradle"
+	ProviderCMake     = "cmake"
+	ProviderVcpkg     = "vcpkg"
+	ProviderGit       = "git"
+	ProviderGitHubCLI = "gh"
+	ProviderGitLFS    = "git-lfs"
 )
 
 // Provider categories distinguish language toolchains from ecosystem tools
-// such as build systems and package managers.
+// such as build systems and package managers, and from version control and
+// developer tools.
 const (
 	CategoryToolchain = "toolchain"
 	CategoryTool      = "tool"
+	CategoryVCS       = "vcs"
 )
 
 const (

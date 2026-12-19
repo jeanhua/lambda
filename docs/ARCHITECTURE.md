@@ -18,7 +18,7 @@ cmd/lambda (Cobra)          cmd/lambda-gui (Wails v3 + 静态前端)
                                 │
                      internal/core (Provider SPI + Registry + Runtime)
                                 │
-            internal/providers/{golang,rust,node,java,cpp,buildtools}  →  internal/providers/all
+            internal/providers/{golang,rust,node,java,cpp,buildtools,gittools}  →  internal/providers/all
 ```
 
 支撑包：

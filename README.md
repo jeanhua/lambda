@@ -10,8 +10,8 @@ Lambda 是一个模块化、可扩展的本地开发工具链管理器，同时�
 
 它可以帮你：
 
-- **一键检测**本机的 Go、Rust、Node.js、Java、C/C++ 工具链，以及 Maven、Gradle、CMake、vcpkg 等构建工具，还有 npm、cargo、mvn、gradle、cmake、ninja、make、msbuild、ccache 等配套工具；
-- **一键安装、升级、卸载**语言工具链与构建工具（全部来自官方源并校验 SHA-256 / SHA-512）；
+- **一键检测**本机的 Go、Rust、Node.js、Java、C/C++ 工具链，Maven、Gradle、CMake、vcpkg 等构建工具，以及 Git、GitHub CLI、Git LFS 等版本控制工具，还有 npm、cargo、mvn、gradle、cmake、ninja、make、msbuild、ccache 等配套工具；
+- **一键安装、升级、卸载**语言工具链、构建工具与版本控制工具（全部来自官方源并校验 SHA-256 / SHA-512）；
 - **管理镜像与配置**：npm、pnpm、Cargo、Go、Maven、Gradle 的常用镜像预设、自定义值、连通性测试；
 - **管理依赖与磁盘占用**：查看并清理 Go/npm/Cargo/Maven/Gradle 缓存、全局 npm 包、Cargo 全局工具、工作区项目产物，支持隔离区恢复与缓存迁移；
 - **健康诊断**：检查 PATH、环境变量、激活状态、配置与检测异常；
@@ -29,12 +29,16 @@ Lambda 是一个模块化、可扩展的本地开发工具链管理器，同时�
 | **Gradle** (`gradle`) | ✅ PATH、`GRADLE_HOME`、SDKMAN、Homebrew、Program Files、Lambda 托管 | ✅ services.gradle.org 版本清单 + 官方分发包（SHA-256） | ✅ `~/.gradle/init.d/lambda-repositories.gradle`（Maven Central 镜像重写） | — | — | ✅（含 JDK 依赖与激活一致性检查） |
 | **CMake** (`cmake`) | ✅ PATH、Homebrew、Program Files、`/Applications/CMake.app`、`/usr`、`/usr/local`、Lambda 托管 | ✅ GitHub Release 标签 + 官方发行包（SHA-256） | — | — | — | ✅ |
 | **vcpkg** (`vcpkg`) | ✅ PATH、`VCPKG_ROOT`、常见目录、Lambda 托管 | ✅ GitHub 标签与提交校验，浅克隆固定标签后运行官方 bootstrap（需要 git） | — | — | — | ✅ |
+| **Git** (`git`) | ✅ PATH、Program Files / 用户目录、Scoop、Homebrew、Xcode CLT、`/usr`、`/usr/local`、Lambda 托管 | ✅ Windows：GitHub Release + Git for Windows MinGit 便携包（SHA-256）；Linux/macOS：系统包管理器手动方案 | — | — | — | ✅ |
+| **GitHub CLI** (`gh`) | ✅ PATH、Program Files / 用户目录、Scoop、Homebrew、`/usr/local`、Lambda 托管 | ✅ GitHub Release 标签 + 官方发行包（SHA-256） | — | — | — | ✅ |
+| **Git LFS** (`git-lfs`) | ✅ PATH、Program Files / 用户目录、Scoop、Homebrew、`/usr/local`、Lambda 托管 | ✅ GitHub Release 标签 + 官方发行包（SHA-256） | — | — | — | ✅ |
 
 > 说明：
 > - C/C++ 工具链通常由系统包管理器或 Visual Studio Build Tools 管理，Lambda 不会自动提权或静默修改系统，因此提供组件目标（推荐 / MSVC / LLVM / CMake / Ninja / GCC）与需要你手动执行的安装、升级、卸载命令（手动方案），并支持激活（PATH）与诊断。CMake 与 vcpkg 则作为独立构建工具由 Lambda 直接检测、安装、升级和卸载。
 > - Maven 与 Gradle 需要可用的 JDK 才能运行；检测到安装但缺少 JDK 时，Doctor 会给出提示。Gradle 配置通过在 `init.d` 写入受管初始化脚本，将 Maven Central 镜像地址重写到 `beforeSettings` / `beforeProject`，删除或切换镜像时会清理该脚本。
 > - pnpm 配置会按 `PNPM_CONFIG_HOME`（Windows 下支持 `%VAR%` 展开）、`$XDG_CONFIG_HOME/pnpm` 与平台默认目录（macOS `~/Library/Preferences/pnpm`、Windows `%LOCALAPPDATA%\pnpm\config` 等）自动定位配置目录，在 `config.yaml` / `auth.ini` / `rc` 中保留注释、认证条目与其他字段，仅更新 `registry`。目录中尚无 pnpm 配置文件时会探测 `pnpm --version`：pnpm 10 及更早版本优先写入 `rc`，较新版本写入 `auth.ini`/`config.yaml`；已有配置文件时沿用原文件。
 > - CMake 在 macOS 上安装官方 `CMake.app` 发行包时会自动展开 `CMake.app/Contents`，保持与 Linux/Windows 一致的 `<安装目录>/bin/cmake` 布局。
+> - Git 在 Windows 上使用官方 Git for Windows 的 MinGit 便携压缩包（精简版，不含 Git Bash / GUI，激活时仅将 `cmd` 目录加入 PATH）；Git、GitHub CLI 与 Git LFS 在 Linux/macOS 上通常由系统包管理器维护，安装与升级会给出需要手动执行的命令。GitHub CLI 与 Git LFS 的归档会规范化为 `<安装目录>/bin/<可执行文件>`，校验和分别取自官方 `checksums.txt` 与 clearsigned `sha256sums.asc`。
 > - 其他工具链或版本管理器（Python、.NET、Deno 等）可通过 Provider SPI 增量扩展，见 [docs/PROVIDERS.md](docs/PROVIDERS.md)。
 
 ## 安装
@@ -92,7 +96,7 @@ internal/
   engine/             编排核心：检测、安装、激活、配置、依赖、隔离、迁移、诊断、任务
   providers/
     all/              内置 provider 聚合注册
-    golang/ rust/ node/ java/ cpp/ buildtools/
+    golang/ rust/ node/ java/ cpp/ buildtools/ gittools/
   fetch/              经校验的 HTTP 下载与安全归档解压
   fsutil/             原子写入、复制、测量、只读安全删除
   platform/           OS 路径、进程执行、系统/环境代理发现、用户环境修改（注册表 / shell 配置块）
@@ -120,7 +124,7 @@ make bindings     # 重新生成 Wails JS 绑定（需要 wails3 CLI）
 make verify       # fmt 检查 + vet + test
 ```
 
-- 新增工具链或构建工具：实现 `internal/core/provider.go` 中的接口并在 `internal/providers/all` 注册，详见 [docs/PROVIDERS.md](docs/PROVIDERS.md)。在 `Info()` 中设置 `Category`（`toolchain` / `tool`）与 `Ecosystem` 后，前端会自动归入对应的侧边栏分组并展示同生态相关工具。
+- 新增工具链或构建工具：实现 `internal/core/provider.go` 中的接口并在 `internal/providers/all` 注册，详见 [docs/PROVIDERS.md](docs/PROVIDERS.md)。在 `Info()` 中设置 `Category`（`toolchain` / `tool` / `vcs`）与 `Ecosystem` 后，前端会自动归入对应的侧边栏分组并展示同生态相关工具。
 - 架构说明：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 - 发布流程：[docs/RELEASING.md](docs/RELEASING.md)。
 - 贡献指南：[CONTRIBUTING.md](CONTRIBUTING.md)。

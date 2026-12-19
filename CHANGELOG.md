@@ -13,7 +13,7 @@
 ### 新增
 
 #### 工具链检测与管理
-- 一键并行检测 Go、Rust、Node.js、Java、C/C++ 及 cmake、ninja、make、mvn、gradle、vcpkg、msbuild、ccache 等工具链与配套工具。
+- 一键并行检测 Go、Rust、Node.js、Java、C/C++ 及 cmake、ninja、make、mvn、gradle、vcpkg、msbuild、ccache、git 等工具链与配套工具。
 - 支持 Apache Maven、Gradle、CMake、vcpkg 的检测、版本列表、安装、升级、卸载与诊断。
 - 工具链页提供按类别分组的可搜索侧边栏，概览页按类别展示提供者状态与相关工具。
 - 统一展示工具链的安装位置、版本、来源与检测问题。

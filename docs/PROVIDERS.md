@@ -50,8 +50,8 @@ type Diagnoser interface {
 
 ### 通用
 
-- `Info()` 返回稳定的 `ID`（小写、简短，如 `go`、`rust`、`node`、`java`、`cpp`、`maven`、`gradle`、`cmake`、`vcpkg`）、显示名、描述。`ID` 也是状态键、路径组成部分与 ID 前缀。
-- `Info()` 可声明 `Category`（`toolchain` 语言工具链 / `tool` 构建与包管理工具）与 `Ecosystem`（如 `java`、`cpp`）：前端侧边栏与概览页据此分组，并据此展示「同生态相关工具」。新增类别无需修改前端，未声明的旧 provider 默认归入 `toolchain`。
+- `Info()` 返回稳定的 `ID`（小写、简短，如 `go`、`rust`、`node`、`java`、`cpp`、`maven`、`gradle`、`cmake`、`vcpkg`、`git`、`gh`、`git-lfs`）、显示名、描述。`ID` 也是状态键、路径组成部分与 ID 前缀。
+- `Info()` 可声明 `Category`（`toolchain` 语言工具链 / `tool` 构建与包管理工具 / `vcs` 版本控制与 Git 工具）与 `Ecosystem`（如 `java`、`cpp`、`git`）：前端侧边栏与概览页据此分组，并据此展示「同生态相关工具」。内置分组（`toolchain`、`tool`、`vcs`）在 `frontend/dist/js/providerfilter.js` 中声明固定顺序与中文标签；未声明的旧 provider 默认归入 `toolchain`，其他未知类别会保留原始名称显示。
 - 所有方法都必须尊重 `ctx`（取消/超时）；不要在没有超时的情况下运行外部命令或发起 HTTP 请求。
 - 通过 `rt.Exec` 执行外部命令、`rt.HTTP` 发起网络请求、`rt.Getenv` 读取环境变量（它会把选中安装的激活环境与覆盖值考虑在内）、`rt.Paths` 获取目录、`rt.DownloadLock(path)` 串行化同一路径的下载、`rt.NowTime()` 读取时钟。
 - 中文优先：方案标题、步骤说明、警告、错误信息尽量使用清晰的中文。
@@ -171,7 +171,7 @@ func Register(reg *core.Registry) error {
 }
 ```
 
-> 具体字段名请以 `internal/domain/models.go` 与现有 provider（`golang`、`node`、`rust`、`java`、`cpp`、`buildtools`）为准。
+> 具体字段名请以 `internal/domain/models.go` 与现有 provider（`golang`、`node`、`rust`、`java`、`cpp`、`buildtools`、`gittools`）为准。
 
 ## 测试
 

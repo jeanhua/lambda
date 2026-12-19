@@ -131,6 +131,9 @@ const PROVIDER_NAMES = {
   gradle: 'Gradle',
   cmake: 'CMake',
   vcpkg: 'vcpkg',
+  git: 'Git',
+  gh: 'GitHub CLI',
+  'git-lfs': 'Git LFS',
 };
 
 export function providerName(id) {

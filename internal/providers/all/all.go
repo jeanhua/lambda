@@ -9,6 +9,7 @@ import (
 	"github.com/jeanhua/lambda/internal/core"
 	"github.com/jeanhua/lambda/internal/providers/buildtools"
 	"github.com/jeanhua/lambda/internal/providers/cpp"
+	"github.com/jeanhua/lambda/internal/providers/gittools"
 	"github.com/jeanhua/lambda/internal/providers/golang"
 	"github.com/jeanhua/lambda/internal/providers/java"
 	"github.com/jeanhua/lambda/internal/providers/node"
@@ -27,6 +28,9 @@ func Providers() []core.Provider {
 		buildtools.NewGradle(),
 		buildtools.NewCMake(),
 		buildtools.NewVcpkg(),
+		gittools.NewGit(),
+		gittools.NewGitHubCLI(),
+		gittools.NewGitLFS(),
 	}
 }
 

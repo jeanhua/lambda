@@ -119,6 +119,9 @@ test('label helpers cover known values and fall back gracefully', () => {
   assert.equal(providerName('gradle'), 'Gradle');
   assert.equal(providerName('cmake'), 'CMake');
   assert.equal(providerName('vcpkg'), 'vcpkg');
+  assert.equal(providerName('git'), 'Git');
+  assert.equal(providerName('gh'), 'GitHub CLI');
+  assert.equal(providerName('git-lfs'), 'Git LFS');
   assert.equal(providerName('zig'), 'zig');
   assert.equal(operationLabel('deps.relocate'), '迁移缓存');
   assert.equal(operationLabel('custom.op'), 'custom.op');

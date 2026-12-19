@@ -23,17 +23,23 @@ const PROVIDERS = [
   { id: 'gradle', name: 'Gradle', description: 'Java 构建工具与镜像配置', category: 'tool', ecosystem: 'java' },
   { id: 'cmake', name: 'CMake', description: '跨平台构建工具', category: 'tool', ecosystem: 'cpp' },
   { id: 'vcpkg', name: 'vcpkg', description: 'C/C++ 包管理器', category: 'tool', ecosystem: 'cpp' },
+  { id: 'git', name: 'Git', description: 'Git 版本控制工具', category: 'vcs', ecosystem: 'git' },
+  { id: 'gh', name: 'GitHub CLI', description: 'GitHub 命令行工具', category: 'vcs', ecosystem: 'git' },
+  { id: 'git-lfs', name: 'Git LFS', description: 'Git 大文件存储扩展', category: 'vcs', ecosystem: 'git' },
 ];
 
 const ids = (list) => list.map((item) => item.id);
 
 test('providerCategory and categoryLabel honor explicit and legacy categories', () => {
   assert.equal(providerCategory({ id: 'maven' }), 'tool');
+  assert.equal(providerCategory({ id: 'git' }), 'vcs');
+  assert.equal(providerCategory({ id: 'gh' }), 'vcs');
   assert.equal(providerCategory({ id: 'go' }), 'toolchain');
   assert.equal(providerCategory({ id: 'go', category: 'tool' }), 'tool');
   assert.equal(providerCategory({ id: 'docker', category: 'container' }), 'container');
   assert.equal(categoryLabel('toolchain'), '语言工具链');
   assert.equal(categoryLabel('tool'), '构建与包管理工具');
+  assert.equal(categoryLabel('vcs'), '版本控制与 Git 工具');
   assert.equal(categoryLabel('container'), 'container');
   assert.equal(categoryLabel(''), '其他');
 });
@@ -42,8 +48,12 @@ test('providerEcosystem and ecosystemLabel fall back for legacy payloads', () =>
   assert.equal(providerEcosystem({ id: 'maven' }), '');
   assert.equal(providerEcosystem({ id: 'maven', ecosystem: 'Java' }), 'java');
   assert.equal(providerEcosystem({ id: 'cpp' }), 'cpp');
+  assert.equal(providerEcosystem({ id: 'git' }), 'git');
+  assert.equal(providerEcosystem({ id: 'gh' }), 'git');
+  assert.equal(providerEcosystem({ id: 'git-lfs' }), 'git');
   assert.equal(ecosystemLabel('java'), 'Java');
   assert.equal(ecosystemLabel('cpp'), 'C/C++');
+  assert.equal(ecosystemLabel('git'), 'Git');
   assert.equal(ecosystemLabel('zig'), 'zig');
   assert.equal(ecosystemLabel(''), '');
 });
@@ -56,6 +66,9 @@ test('filterProviders matches names, ids, descriptions, ecosystems and category 
   assert.deepEqual(ids(filterProviders(PROVIDERS, 'java 构建')), ['maven', 'gradle']);
   assert.deepEqual(ids(filterProviders(PROVIDERS, 'c/c++')), ['cpp', 'cmake', 'vcpkg']);
   assert.deepEqual(ids(filterProviders(PROVIDERS, '包管理')), ['maven', 'gradle', 'cmake', 'vcpkg']);
+  assert.deepEqual(ids(filterProviders(PROVIDERS, '版本控制')), ['git', 'gh', 'git-lfs']);
+  assert.deepEqual(ids(filterProviders(PROVIDERS, 'git')), ['git', 'gh', 'git-lfs']);
+  assert.deepEqual(ids(filterProviders(PROVIDERS, 'github')), ['gh']);
   assert.deepEqual(ids(filterProviders(PROVIDERS, '不存在')), []);
   assert.deepEqual(filterProviders(null, 'x'), []);
   assert.deepEqual(filterProviders([null, { id: 'go', name: 'Go' }], 'go'), [{ id: 'go', name: 'Go' }]);
@@ -63,16 +76,18 @@ test('filterProviders matches names, ids, descriptions, ecosystems and category 
 
 test('groupProviders keeps known groups first and preserves later categories', () => {
   const groups = groupProviders(PROVIDERS, '');
-  assert.deepEqual(groups.map((g) => g.id), ['toolchain', 'tool']);
-  assert.deepEqual(groups.map((g) => g.label), ['语言工具链', '构建与包管理工具']);
+  assert.deepEqual(groups.map((g) => g.id), ['toolchain', 'tool', 'vcs']);
+  assert.deepEqual(groups.map((g) => g.label), ['语言工具链', '构建与包管理工具', '版本控制与 Git 工具']);
   assert.deepEqual(ids(groups[0].providers), ['go', 'rust', 'node', 'java', 'cpp']);
   assert.deepEqual(ids(groups[1].providers), ['maven', 'gradle', 'cmake', 'vcpkg']);
+  assert.deepEqual(ids(groups[2].providers), ['git', 'gh', 'git-lfs']);
 
   const mixed = PROVIDERS.map((p) => ({ ...p, category: p.id === 'maven' ? 'container' : p.category }));
-  assert.deepEqual(groupProviders(mixed, '').map((g) => g.id), ['toolchain', 'tool', 'container']);
+  assert.deepEqual(groupProviders(mixed, '').map((g) => g.id), ['toolchain', 'tool', 'vcs', 'container']);
   assert.deepEqual(groupProviders(PROVIDERS, 'java').map((g) => g.id), ['toolchain', 'tool']);
   assert.deepEqual(ids(groupProviders(PROVIDERS, 'java')[0].providers), ['java']);
   assert.deepEqual(ids(groupProviders(PROVIDERS, 'java')[1].providers), ['maven', 'gradle']);
+  assert.deepEqual(groupProviders(PROVIDERS, 'git').map((g) => g.id), ['vcs']);
   assert.deepEqual(groupProviders(PROVIDERS, '不存在'), []);
 });
 
@@ -81,11 +96,15 @@ test('relatedProviders returns same-ecosystem siblings without the current one',
   assert.deepEqual(ids(relatedProviders(PROVIDERS, 'maven')), ['java', 'gradle']);
   assert.deepEqual(ids(relatedProviders(PROVIDERS, 'cpp')), ['cmake', 'vcpkg']);
   assert.deepEqual(ids(relatedProviders(PROVIDERS, 'cmake')), ['cpp', 'vcpkg']);
+  assert.deepEqual(ids(relatedProviders(PROVIDERS, 'git')), ['gh', 'git-lfs']);
+  assert.deepEqual(ids(relatedProviders(PROVIDERS, 'gh')), ['git', 'git-lfs']);
+  assert.deepEqual(ids(relatedProviders(PROVIDERS, 'git-lfs')), ['git', 'gh']);
   assert.deepEqual(relatedProviders(PROVIDERS, 'node'), []);
   assert.deepEqual(relatedProviders(PROVIDERS, 'missing'), []);
   assert.deepEqual(relatedProviders(null, 'java'), []);
   // Legacy payloads without category/ecosystem still resolve by id.
   assert.deepEqual(ids(relatedProviders([{ id: 'java' }, { id: 'maven' }], 'java')), []);
+  assert.deepEqual(ids(relatedProviders([{ id: 'git' }, { id: 'gh' }], 'git')), ['gh']);
 });
 
 const TARGETS = [

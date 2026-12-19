@@ -723,7 +723,7 @@ export async function render(container, ctx) {
         <div class="provider-nav-empty">
           <div class="empty-icon">${icon('search', 22)}</div>
           <div class="empty-title">没有匹配的工具</div>
-          <div class="empty-desc">没有找到与“${providerQuery.trim()}”匹配的提供者，试试名称、生态（如 java、cpp）或“构建”。</div>
+          <div class="empty-desc">没有找到与“${providerQuery.trim()}”匹配的提供者，试试名称、生态（如 java、cpp、git）或“构建”。</div>
           <button class="btn btn-ghost btn-sm" type="button" data-action="clear-provider-search">${icon('close', 14)}<span>清空搜索</span></button>
         </div>`;
     }

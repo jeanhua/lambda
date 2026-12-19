@@ -20,6 +20,7 @@ import { providerGlyph } from '../brandicons.js';
 const GROUP_HINTS = {
   toolchain: '语言运行时与 SDK',
   tool: '构建工具与包管理器',
+  vcs: 'Git、GitHub CLI 与 Git LFS',
 };
 
 function providerCardHtml(p, det) {
@@ -160,7 +161,7 @@ export async function render(container, ctx) {
       ${loadError ? errorBanner(loadError, '部分数据加载失败') : ''}
 
       <div class="grid grid-stats">
-        ${statCard('toolchains', '', html`${foundCount}<small> / ${providers.length || detections.length}</small>`, '已检测到的工具', '含语言工具链与构建工具')}
+        ${statCard('toolchains', '', html`${foundCount}<small> / ${providers.length || detections.length}</small>`, '已检测到的工具', '含语言工具链、构建工具与版本控制工具')}
         ${statCard('package', 'info', String(totalInstallations), '发现的工具链安装', `相关工具 ${totalTools} 个，含系统安装与 Lambda 托管`)}
         ${statCard('shield', 'ok', String(managedInstallations), 'Lambda 托管安装', '位于应用数据目录，可安全卸载')}
         ${statCard('folder', 'warn', String(roots.length), '工作区根目录', roots.length ? '项目产物扫描范围' : '尚未配置，可在设置中添加')}
@@ -168,7 +169,7 @@ export async function render(container, ctx) {
 
       <section class="stack" style="gap:14px">
         <div class="row-between">
-          <h2 style="font-size:15px;font-weight:650">工具链与构建工具</h2>
+          <h2 style="font-size:15px;font-weight:650">工具链与开发工具</h2>
           <button class="btn btn-ghost btn-sm" type="button" data-route="toolchains">管理全部 ${icon('arrowRight', 14)}</button>
         </div>
         ${providerGroups.map((group) => html`
@@ -189,7 +190,7 @@ export async function render(container, ctx) {
         <div class="quick-actions">
           <button class="quick-action" type="button" data-route="toolchains">
             <span class="qa-icon">${icon('download', 18)}</span>
-            <span><strong>安装工具链与工具</strong><span>支持 Maven、Gradle、CMake、vcpkg 等</span></span>
+            <span><strong>安装工具链与工具</strong><span>支持 Maven、Gradle、CMake、vcpkg、Git、GitHub CLI、Git LFS 等</span></span>
           </button>
           <button class="quick-action" type="button" data-route="config">
             <span class="qa-icon">${icon('config', 18)}</span>

@@ -29,8 +29,8 @@ func TestNewWithIsolatedHome(t *testing.T) {
 	if a.Registry == nil || a.Engine == nil || a.Runtime == nil || a.Store == nil {
 		t.Fatalf("app graph incomplete: %+v", a)
 	}
-	if got := len(a.Engine.Providers()); got != 9 {
-		t.Fatalf("expected 9 providers registered, got %d", got)
+	if got := len(a.Engine.Providers()); got != 12 {
+		t.Fatalf("expected 12 providers registered, got %d", got)
 	}
 }
 

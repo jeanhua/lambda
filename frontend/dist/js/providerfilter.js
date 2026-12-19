@@ -7,16 +7,21 @@ import { providerName } from './format.js';
 export const PROVIDER_GROUP_LABELS = {
   toolchain: '语言工具链',
   tool: '构建与包管理工具',
+  vcs: '版本控制与 Git 工具',
 };
 
-const GROUP_ORDER = ['toolchain', 'tool'];
+const GROUP_ORDER = ['toolchain', 'tool', 'vcs'];
 const TOOL_PROVIDER_IDS = new Set(['maven', 'gradle', 'cmake', 'vcpkg']);
+const VCS_PROVIDER_IDS = new Set(['git', 'gh', 'git-lfs']);
 const ECOSYSTEM_BY_PROVIDER = {
   go: 'go',
   rust: 'rust',
   node: 'node',
   java: 'java',
   cpp: 'cpp',
+  git: 'git',
+  gh: 'git',
+  'git-lfs': 'git',
 };
 
 const ECOSYSTEM_LABELS = {
@@ -25,6 +30,7 @@ const ECOSYSTEM_LABELS = {
   node: 'Node.js',
   java: 'Java',
   cpp: 'C/C++',
+  git: 'Git',
 };
 
 function normalizeQuery(query) {
@@ -47,13 +53,14 @@ export function categoryLabel(category) {
 
 /**
  * Resolve the sidebar/overview group for a provider. Providers may declare a
- * category explicitly; known build tools fall back to "tool" and everything
- * else to "toolchain" so older payloads keep working.
+ * category explicitly; known Git tools fall back to "vcs", known build tools
+ * to "tool" and everything else to "toolchain" so older payloads keep working.
  */
 export function providerCategory(provider) {
   const explicit = provider && typeof provider.category === 'string' ? provider.category.trim() : '';
   if (explicit) return explicit;
   const id = provider && provider.id;
+  if (VCS_PROVIDER_IDS.has(id)) return 'vcs';
   return TOOL_PROVIDER_IDS.has(id) ? 'tool' : 'toolchain';
 }
 
@@ -101,8 +108,8 @@ function groupRank(category) {
 
 /**
  * Group providers by category for sidebars and overview cards. Known groups
- * come first in a stable order (toolchains, then tools); any additional
- * category added later is preserved after them in input order.
+ * come first in a stable order (toolchains, then tools, then vcs); any
+ * additional category added later is preserved after them in input order.
  */
 export function groupProviders(providers, query = '') {
   const matched = filterProviders(providers, query);
