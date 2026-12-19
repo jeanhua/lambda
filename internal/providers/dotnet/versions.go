@@ -1,9 +1,11 @@
 package dotnet
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -52,6 +54,79 @@ type channelRelease struct {
 	ReleaseVersion string     `json:"release-version"`
 	ReleaseDate    string     `json:"release-date"`
 	SDK            []sdkEntry `json:"sdk"`
+}
+
+// UnmarshalJSON accepts both release metadata shapes published by Microsoft:
+// older files store the SDKs in a "sdk" array, while current files store the
+// primary SDK as a "sdk" object plus all SDKs in a "sdks" array. Entries are
+// merged and deduplicated by normalized version.
+func (r *channelRelease) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		ReleaseVersion string          `json:"release-version"`
+		ReleaseDate    string          `json:"release-date"`
+		SDK            json.RawMessage `json:"sdk"`
+		SDKs           json.RawMessage `json:"sdks"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	r.ReleaseVersion = raw.ReleaseVersion
+	r.ReleaseDate = raw.ReleaseDate
+
+	entries := make([]sdkEntry, 0, 2)
+	seen := map[string]bool{}
+	add := func(list []sdkEntry) {
+		for _, item := range list {
+			key := strings.ToLower(NormalizeVersion(item.Version))
+			if key != "" {
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
+			}
+			entries = append(entries, item)
+		}
+	}
+	sdks, err := decodeSDKEntries(raw.SDKs)
+	if err != nil {
+		return fmt.Errorf("解析 .NET 发行信息的 sdks 字段失败: %w", err)
+	}
+	add(sdks)
+	sdk, err := decodeSDKEntries(raw.SDK)
+	if err != nil {
+		return fmt.Errorf("解析 .NET 发行信息的 sdk 字段失败: %w", err)
+	}
+	add(sdk)
+	r.SDK = entries
+	return nil
+}
+
+// decodeSDKEntries decodes a field that may hold a single SDK object, an
+// array of SDK objects, or null/absent.
+func decodeSDKEntries(raw json.RawMessage) ([]sdkEntry, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil, nil
+	}
+	switch trimmed[0] {
+	case '[':
+		var list []sdkEntry
+		if err := json.Unmarshal(trimmed, &list); err != nil {
+			return nil, err
+		}
+		return list, nil
+	case '{':
+		var single sdkEntry
+		if err := json.Unmarshal(trimmed, &single); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(single.Version) == "" && len(single.Files) == 0 {
+			return nil, nil
+		}
+		return []sdkEntry{single}, nil
+	default:
+		return nil, fmt.Errorf("不支持的 SDK 字段格式")
+	}
 }
 
 type sdkEntry struct {

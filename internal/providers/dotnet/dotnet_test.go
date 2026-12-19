@@ -584,6 +584,103 @@ func TestUpgradeAndUninstall(t *testing.T) {
 	}
 }
 
+func TestChannelReleaseSupportsNewMetadataFormat(t *testing.T) {
+	archive := makeZip(t, map[string]string{"dotnet.exe": "stub-dotnet"})
+	sha := sha512Hex(archive)
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/releases-index.json":
+			_ = json.NewEncoder(w).Encode(releaseIndex{Releases: []channelEntry{{
+				ChannelVersion: "11.0", LatestSDK: "11.0.101", LatestReleaseDate: "2026-12-08",
+				ReleaseType: "sts", SupportPhase: "active", ReleasesJSON: srv.URL + "/releases/11.0.json",
+			}}})
+		case "/releases/11.0.json":
+			// Mirrors the live 11.0 metadata shape: "sdk" is an object and
+			// "sdks" lists every SDK shipped in the release.
+			fmt.Fprintf(w, `{
+  "channel-version": "11.0",
+  "latest-sdk": "11.0.101",
+  "releases": [
+    {
+      "release-date": "2026-12-08",
+      "release-version": "11.0.1",
+      "sdk": {
+        "version": "11.0.101",
+        "files": [{"name": "dotnet-sdk-11.0.101-win-x64.zip", "rid": "win-x64", "url": "%s/files/sdk.zip", "hash": "sha512-%s"}]
+      },
+      "sdks": [
+        {"version": "11.0.101", "files": [{"name": "dotnet-sdk-11.0.101-win-x64.zip", "rid": "win-x64", "url": "%s/files/sdk.zip", "hash": "sha512-%s"}]},
+        {"version": "11.0.100", "files": [{"name": "dotnet-sdk-11.0.100-win-x64.zip", "rid": "win-x64", "url": "%s/files/sdk.zip", "hash": "sha512-%s"}]}
+      ]
+    }
+  ]
+}`, srv.URL, sha, srv.URL, sha, srv.URL, sha)
+		case "/files/sdk.zip":
+			_, _ = w.Write(archive)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	rt, paths := newTestRuntime(t, &fakeExecutor{look: map[string]string{}}, srv.Client())
+	p := &Provider{ReleasesIndexURL: srv.URL + "/releases-index.json"}
+
+	versions, err := p.ListVersions(context.Background(), rt)
+	if err != nil {
+		t.Fatalf("ListVersions: %v", err)
+	}
+	if len(versions) != 1 || versions[0].Version != "11.0.101" {
+		t.Fatalf("versions = %+v", versions)
+	}
+
+	// The exact SDK listed only in the "sdks" array must resolve as well.
+	plan, err := p.PlanInstall(context.Background(), rt, domain.InstallRequest{Version: "11.0.100"})
+	if err != nil {
+		t.Fatalf("PlanInstall 11.0.100: %v", err)
+	}
+	if plan.Target == nil || plan.Target.Version != "11.0.100" ||
+		plan.Target.Path != filepath.Join(paths.ManagedDir, "dotnet", "11.0.100") {
+		t.Fatalf("plan target = %+v", plan.Target)
+	}
+	if _, err := plan.Apply(context.Background(), planner.NopReporter{}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if !isRegularFile(filepath.Join(paths.ManagedDir, "dotnet", "11.0.100", "dotnet.exe")) {
+		t.Fatalf("dotnet.exe missing after install")
+	}
+}
+
+func TestChannelReleaseUnmarshalFormats(t *testing.T) {
+	legacy := []byte(`{"release-version":"8.0.1","sdk":[{"version":"8.0.100"}]}`)
+	var lr channelRelease
+	if err := json.Unmarshal(legacy, &lr); err != nil {
+		t.Fatalf("legacy unmarshal: %v", err)
+	}
+	if len(lr.SDK) != 1 || lr.SDK[0].Version != "8.0.100" {
+		t.Fatalf("legacy SDK = %+v", lr.SDK)
+	}
+
+	current := []byte(`{"release-version":"11.0.1","sdk":{"version":"11.0.101"},"sdks":[{"version":"11.0.101"},{"version":"11.0.100"}]}`)
+	var cr channelRelease
+	if err := json.Unmarshal(current, &cr); err != nil {
+		t.Fatalf("current unmarshal: %v", err)
+	}
+	if len(cr.SDK) != 2 || cr.SDK[0].Version != "11.0.101" || cr.SDK[1].Version != "11.0.100" {
+		t.Fatalf("current SDK = %+v", cr.SDK)
+	}
+
+	objectOnly := []byte(`{"sdk":{"version":"11.0.101"}}`)
+	var or channelRelease
+	if err := json.Unmarshal(objectOnly, &or); err != nil {
+		t.Fatalf("object unmarshal: %v", err)
+	}
+	if len(or.SDK) != 1 || or.SDK[0].Version != "11.0.101" {
+		t.Fatalf("object SDK = %+v", or.SDK)
+	}
+}
+
 func TestStorageDiagnoseAndHelpers(t *testing.T) {
 	rt, paths := newTestRuntime(t, &fakeExecutor{look: map[string]string{}}, nil)
 	local := filepath.Join(tempDir(t), "local")
