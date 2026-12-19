@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 
 	"github.com/jeanhua/lambda/internal/core"
@@ -190,6 +191,34 @@ func (e *Engine) Doctor(ctx context.Context) (domain.DoctorReport, error) {
 					Risk:          "low",
 					WorkspaceRoot: root,
 				},
+			})
+		}
+	}
+
+	scanProviders := make([]string, 0, len(state.Settings.ScanDirs))
+	for provider := range state.Settings.ScanDirs {
+		scanProviders = append(scanProviders, provider)
+	}
+	sort.Strings(scanProviders)
+	for _, provider := range scanProviders {
+		for i, dir := range state.Settings.ScanDirs[provider] {
+			info, err := os.Stat(dir)
+			if err == nil && info.IsDir() {
+				continue
+			}
+			detail := dir
+			if err != nil {
+				detail = fmt.Sprintf("%s（%v）", dir, err)
+			} else {
+				detail = dir + "（不是目录）"
+			}
+			add(domain.Finding{
+				ID:         fmt.Sprintf("scan-dir-%s-%d", provider, i),
+				Severity:   "warning",
+				Provider:   provider,
+				Title:      "手动检测目录不可用",
+				Detail:     detail,
+				Suggestion: "在设置中移除或更新该检测目录。",
 			})
 		}
 	}

@@ -41,7 +41,7 @@ type State struct {
 func defaultState() State {
 	return State{
 		SchemaVersion: StateSchemaVersion,
-		Settings:      domain.Settings{WorkspaceRoots: []string{}},
+		Settings:      domain.Settings{WorkspaceRoots: []string{}, ScanDirs: map[string][]string{}},
 		Selections:    map[string]domain.Installation{},
 		Activation: ActivationState{
 			PathPrefix: []string{},
@@ -87,6 +87,9 @@ func Open(path string) (*Store, error) {
 	if st.Settings.WorkspaceRoots == nil {
 		st.Settings.WorkspaceRoots = []string{}
 	}
+	if st.Settings.ScanDirs == nil {
+		st.Settings.ScanDirs = map[string][]string{}
+	}
 	if st.Selections == nil {
 		st.Selections = map[string]domain.Installation{}
 	}
@@ -120,6 +123,9 @@ func cloneState(st State) State {
 	}
 	if out.Settings.WorkspaceRoots == nil {
 		out.Settings.WorkspaceRoots = []string{}
+	}
+	if out.Settings.ScanDirs == nil {
+		out.Settings.ScanDirs = map[string][]string{}
 	}
 	if out.Selections == nil {
 		out.Selections = map[string]domain.Installation{}
@@ -172,4 +178,43 @@ func (s *Store) Mutate(fn func(*State) error) error {
 	}
 	s.state = next
 	return nil
+}
+
+// WriteStateFile atomically persists st at path using the same schema and
+// formatting as Store.Mutate.
+func WriteStateFile(path string, st State) error {
+	st.SchemaVersion = StateSchemaVersion
+	if st.Settings.WorkspaceRoots == nil {
+		st.Settings.WorkspaceRoots = []string{}
+	}
+	if st.Settings.ScanDirs == nil {
+		st.Settings.ScanDirs = map[string][]string{}
+	}
+	if st.Selections == nil {
+		st.Selections = map[string]domain.Installation{}
+	}
+	if st.EnvOverrides == nil {
+		st.EnvOverrides = map[string]string{}
+	}
+	data, err := json.MarshalIndent(st, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	if err := fsutil.AtomicWriteFile(path, data, 0o600); err != nil {
+		return fmt.Errorf("保存状态失败: %w", err)
+	}
+	return nil
+}
+
+// SwitchTo switches the store's backing path and in-memory state to st. The
+// file at path is assumed to have been persisted by the caller.
+func (s *Store) SwitchTo(path string, st State) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.path = path
+	s.state = cloneState(st)
 }

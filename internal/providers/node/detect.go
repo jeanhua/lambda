@@ -69,6 +69,7 @@ func (p *Provider) Detect(ctx context.Context, rt *core.Runtime) (domain.Detecti
 	candidates = append(candidates, p.scanFNMCandidates(ctx, rt)...)
 	candidates = append(candidates, p.scanVoltaCandidates(ctx, rt)...)
 	candidates = append(candidates, p.scanSystemCandidates(ctx, rt)...)
+	candidates = append(candidates, p.scanCustomCandidates(ctx, rt)...)
 
 	if err := ctx.Err(); err != nil {
 		return det, err
@@ -383,6 +384,51 @@ func (p *Provider) scanVoltaCandidates(ctx context.Context, rt *core.Runtime) []
 	return out
 }
 
+// scanCustomCandidates probes manually configured detection directories. A
+// directory may be a Node installation root, its bin directory, or a parent
+// containing one-level installation subdirectories.
+func (p *Provider) scanCustomCandidates(ctx context.Context, rt *core.Runtime) []nodeCandidate {
+	scanDirs := rt.ScanDirs(providerID)
+	if len(scanDirs) == 0 {
+		return nil
+	}
+	out := []nodeCandidate{}
+	inspect := func(root, exe string) {
+		if c, ok := inspectNodeExecutable(ctx, rt, exe, root, "custom"); ok {
+			out = append(out, c)
+		}
+	}
+	for _, raw := range scanDirs {
+		dir := cleanAbs(raw)
+		if dir == "" {
+			continue
+		}
+		if exe := nodeExecutable(dir, rt.GOOS); isRegularFile(exe) {
+			inspect(dir, exe)
+			continue
+		}
+		if strings.EqualFold(filepath.Base(dir), "bin") {
+			exe := filepath.Join(dir, "node")
+			root := filepath.Dir(dir)
+			if isWindows(rt.GOOS) {
+				exe = filepath.Join(dir, "node.exe")
+				root = dir
+			}
+			if isRegularFile(exe) {
+				inspect(root, exe)
+				continue
+			}
+		}
+		for _, child := range readSubdirNames(dir) {
+			root := filepath.Join(dir, child)
+			if exe := nodeExecutable(root, rt.GOOS); isRegularFile(exe) {
+				inspect(root, exe)
+			}
+		}
+	}
+	return out
+}
+
 func (p *Provider) scanSystemCandidates(ctx context.Context, rt *core.Runtime) []nodeCandidate {
 	exes := make([]string, 0, 3)
 	if isWindows(rt.GOOS) {
@@ -468,18 +514,20 @@ func sourceRank(source string) int {
 	switch source {
 	case "managed":
 		return 0
-	case "nvm":
+	case "custom":
 		return 1
-	case "fnm":
+	case "nvm":
 		return 2
-	case "volta":
+	case "fnm":
 		return 3
-	case "path":
+	case "volta":
 		return 4
-	case "system":
+	case "path":
 		return 5
-	default:
+	case "system":
 		return 6
+	default:
+		return 7
 	}
 }
 

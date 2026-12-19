@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { BRAND_PROVIDERS, hasBrandIcon, providerGlyph } from '../dist/js/brandicons.js';
 
 test('every built-in provider renders an inline brand SVG', () => {
-  for (const id of ['git', 'gh']) {
+  for (const id of ['git', 'gh', 'python', 'dotnet']) {
     assert.ok(BRAND_PROVIDERS.includes(id), `expected brand icon for ${id}`);
   }
   for (const id of BRAND_PROVIDERS) {

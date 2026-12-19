@@ -13,7 +13,10 @@ import (
 	"github.com/jeanhua/lambda/internal/store"
 )
 
-const maxWorkspaceRoots = 50
+const (
+	maxWorkspaceRoots = 50
+	maxScanDirs       = 50
+)
 
 // GetSettings returns persisted settings along with app paths and platform.
 func (e *Engine) GetSettings(ctx context.Context) (domain.SettingsView, error) {
@@ -22,10 +25,21 @@ func (e *Engine) GetSettings(ctx context.Context) (domain.SettingsView, error) {
 	if roots == nil {
 		roots = []string{}
 	}
+	scanDirs := map[string][]string{}
+	for provider, dirs := range snap.Settings.ScanDirs {
+		if len(dirs) == 0 {
+			continue
+		}
+		scanDirs[provider] = append([]string{}, dirs...)
+	}
 	return domain.SettingsView{
 		WorkspaceRoots: roots,
+		ScanDirs:       scanDirs,
 		Paths:          e.Runtime.Paths.AppPaths(),
 		Platform:       e.Runtime.GOOS,
+		Portable:       e.Runtime.Paths.Portable,
+		DataDirCustom:  e.Runtime.Paths.DataDirCustom,
+		DefaultDataDir: e.Runtime.Paths.DefaultDataDir,
 	}, nil
 }
 
@@ -72,4 +86,66 @@ func (e *Engine) SetWorkspaceRoots(ctx context.Context, roots []string) error {
 		st.Settings.WorkspaceRoots = cleaned
 		return nil
 	})
+}
+
+// SetScanDirs validates and persists the manual toolchain detection
+// directories for one provider, then publishes them to the runtime so the
+// next detection immediately probes them. Empty dirs removes the override.
+func (e *Engine) SetScanDirs(ctx context.Context, provider string, dirs []string) ([]string, error) {
+	provider = strings.TrimSpace(provider)
+	if _, err := e.requireProvider(provider); err != nil {
+		return nil, err
+	}
+	cleaned := []string{}
+	seen := map[string]bool{}
+	for _, raw := range dirs {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		abs, err := filepath.Abs(raw)
+		if err != nil {
+			return nil, fmt.Errorf("无效的检测目录 %q: %w", raw, err)
+		}
+		info, err := os.Stat(abs)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil, fmt.Errorf("检测目录不存在: %s", abs)
+			}
+			return nil, fmt.Errorf("无法访问检测目录 %s: %w", abs, err)
+		}
+		if !info.IsDir() {
+			return nil, fmt.Errorf("检测路径不是目录: %s", abs)
+		}
+		key := core.CanonicalPath(abs)
+		if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+			key = core.CanonicalPath(resolved)
+		}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		cleaned = append(cleaned, filepath.Clean(abs))
+		if len(cleaned) > maxScanDirs {
+			return nil, fmt.Errorf("单个工具链的检测目录数量不能超过 %d 个", maxScanDirs)
+		}
+	}
+	e.activationMu.Lock()
+	defer e.activationMu.Unlock()
+	err := e.Store.Mutate(func(st *store.State) error {
+		if st.Settings.ScanDirs == nil {
+			st.Settings.ScanDirs = map[string][]string{}
+		}
+		if len(cleaned) == 0 {
+			delete(st.Settings.ScanDirs, provider)
+		} else {
+			st.Settings.ScanDirs[provider] = append([]string{}, cleaned...)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	e.Runtime.SetScanDirs(e.Store.Snapshot().Settings.ScanDirs)
+	return cleaned, nil
 }

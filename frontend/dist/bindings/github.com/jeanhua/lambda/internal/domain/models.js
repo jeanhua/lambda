@@ -954,6 +954,51 @@ export class ConnectivityResult {
 }
 
 /**
+ * DataDirChangeRequest describes a data-directory change planned by the user.
+ */
+export class DataDirChangeRequest {
+    /**
+     * Creates a new DataDirChangeRequest instance.
+     * @param {Partial<DataDirChangeRequest>} [$$source = {}] - The source object to create the DataDirChangeRequest.
+     */
+    constructor($$source = {}) {
+        if (!("destination" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["destination"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["migrate"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["removeOld"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DataDirChangeRequest instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {DataDirChangeRequest}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new DataDirChangeRequest(/** @type {Partial<DataDirChangeRequest>} */($$parsedSource));
+    }
+}
+
+/**
  * Detection is the read-only result of probing one provider.
  */
 export class Detection {
@@ -2014,6 +2059,34 @@ export class SettingsView {
              */
             this["platform"] = "";
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {{ [_ in string]?: string[] } | undefined}
+             */
+            this["scanDirs"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["portable"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["dataDirCustom"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["defaultDataDir"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }
@@ -2032,6 +2105,13 @@ export class SettingsView {
         }
         if ("paths" in $$parsedSource) {
             $$parsedSource["paths"] = $$createField1_0($$parsedSource["paths"]);
+        }
+        if ("scanDirs" in $$parsedSource && $$parsedSource["scanDirs"] != null) {
+            const cleaned = {};
+            for (const [key, value] of Object.entries($$parsedSource["scanDirs"])) {
+                cleaned[key] = Array.isArray(value) ? value.slice() : [];
+            }
+            $$parsedSource["scanDirs"] = cleaned;
         }
         return new SettingsView(/** @type {Partial<SettingsView>} */($$parsedSource));
     }

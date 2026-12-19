@@ -9,6 +9,8 @@ const (
 	ProviderRust      = "rust"
 	ProviderNode      = "node"
 	ProviderJava      = "java"
+	ProviderPython    = "python"
+	ProviderDotnet    = "dotnet"
 	ProviderCPP       = "cpp"
 	ProviderMaven     = "maven"
 	ProviderGradle    = "gradle"

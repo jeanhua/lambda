@@ -9,10 +9,12 @@ import (
 	"github.com/jeanhua/lambda/internal/core"
 	"github.com/jeanhua/lambda/internal/providers/buildtools"
 	"github.com/jeanhua/lambda/internal/providers/cpp"
+	"github.com/jeanhua/lambda/internal/providers/dotnet"
 	"github.com/jeanhua/lambda/internal/providers/gittools"
 	"github.com/jeanhua/lambda/internal/providers/golang"
 	"github.com/jeanhua/lambda/internal/providers/java"
 	"github.com/jeanhua/lambda/internal/providers/node"
+	"github.com/jeanhua/lambda/internal/providers/python"
 	"github.com/jeanhua/lambda/internal/providers/rust"
 )
 
@@ -23,6 +25,8 @@ func Providers() []core.Provider {
 		rust.New(),
 		node.New(),
 		java.New(),
+		python.New(),
+		dotnet.New(),
 		cpp.New(),
 		buildtools.NewMaven(),
 		buildtools.NewGradle(),

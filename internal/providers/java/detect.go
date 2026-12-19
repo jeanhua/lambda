@@ -181,6 +181,11 @@ func collectJavaCandidates(rt *core.Runtime, pathJava string) []javaCandidate {
 		add(javaHome, sourceJavaHome)
 	}
 
+	// 3b. Manually configured detection directories.
+	for _, raw := range rt.ScanDirs(providerID) {
+		addCustomJavaCandidates(raw, goos, add)
+	}
+
 	// 4. SDKMAN candidates (scanned on every OS).
 	if home != "" {
 		for _, dir := range globCandidateDirs(filepath.Join(home, ".sdkman", "candidates", "java", "*"), goos) {
@@ -246,6 +251,47 @@ func collectJavaCandidates(rt *core.Runtime, pathJava string) []javaCandidate {
 		}
 	}
 	return candidates
+}
+
+// addCustomJavaCandidates expands a manually configured directory into JDK
+// homes. It accepts a JDK home, its bin directory, or a directory containing
+// JDK homes one level below it.
+func addCustomJavaCandidates(raw, goos string, add func(dir, source string)) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return
+	}
+	if abs, err := filepath.Abs(raw); err == nil {
+		raw = filepath.Clean(abs)
+	}
+	exe := exeName(goos, "java")
+	hasJava := func(home string) bool {
+		info, err := os.Stat(filepath.Join(home, "bin", exe))
+		return err == nil && !info.IsDir()
+	}
+	if hasJava(raw) {
+		add(raw, sourceCustom)
+		return
+	}
+	if strings.EqualFold(filepath.Base(raw), "bin") {
+		if parent := filepath.Dir(raw); hasJava(parent) {
+			add(parent, sourceCustom)
+			return
+		}
+	}
+	entries, err := os.ReadDir(raw)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		child := filepath.Join(raw, entry.Name())
+		if hasJava(child) {
+			add(child, sourceCustom)
+		}
+	}
 }
 
 // globCandidateDirs expands a glob and keeps directories that contain the

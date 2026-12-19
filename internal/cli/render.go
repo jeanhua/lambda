@@ -363,7 +363,37 @@ func printSettings(w io.Writer, v domain.SettingsView) {
 	for _, r := range v.WorkspaceRoots {
 		fmt.Fprintf(w, "  - %s\n", r)
 	}
-	fmt.Fprintln(w, "数据目录:")
+	fmt.Fprintln(w, "手动检测目录:")
+	if len(v.ScanDirs) == 0 {
+		fmt.Fprintln(w, "  （未设置；可在 settings scan-dir 中按工具链添加）")
+	} else {
+		providers := make([]string, 0, len(v.ScanDirs))
+		for provider := range v.ScanDirs {
+			providers = append(providers, provider)
+		}
+		sort.Strings(providers)
+		for _, provider := range providers {
+			fmt.Fprintf(w, "  %s:\n", provider)
+			for _, dir := range v.ScanDirs[provider] {
+				fmt.Fprintf(w, "    - %s\n", dir)
+			}
+		}
+	}
+	dataMode := "默认"
+	if v.Portable {
+		dataMode = "便携模式（LAMBDA_HOME）"
+	} else if v.DataDirCustom {
+		dataMode = "自定义"
+	}
+	fmt.Fprintf(w, "数据目录（%s）:\n", dataMode)
+	if v.Portable {
+		fmt.Fprintf(w, "  便携模式下数据目录固定为: %s\n", v.Paths.DataDir)
+	} else {
+		if v.DataDirCustom {
+			fmt.Fprintf(w, "  默认数据目录: %s\n", v.DefaultDataDir)
+		}
+		fmt.Fprintf(w, "  修改命令: lambda settings data-dir set <目录> [--migrate] [--remove-old]\n")
+	}
 	fmt.Fprintf(w, "  配置: %s\n  数据: %s\n  缓存: %s\n  托管工具链: %s\n  下载缓存: %s\n  快照: %s\n  隔离区: %s\n  任务: %s\n",
 		v.Paths.ConfigDir, v.Paths.DataDir, v.Paths.CacheDir, v.Paths.ManagedDir,
 		v.Paths.DownloadsDir, v.Paths.SnapshotsDir, v.Paths.QuarantineDir, v.Paths.TasksDir)

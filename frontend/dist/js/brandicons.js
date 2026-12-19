@@ -54,9 +54,17 @@ const BRANDS = {
     viewBox: "0 0 16 16",
     body: "<path d=\"M7.27287 5.05296C3.94764 3.87505 1.57018 5.3753 0.192701 7.10237C0.140493 7.16604 0.0400939 7.12624 0.0521418 7.04268C0.132461 6.58504 0.321213 5.68967 0.690683 4.86991C2.19266 1.53913 6.18855 -0.0804928 8.56601 0.0030751C10.9435 0.086643 13.7908 1.6426 12.8029 3.83924C11.9314 5.7812 10.7507 6.28658 7.27287 5.05296Z\" fill=\"url(#lmb-vcpkg-paint0_linear)\"/>\n<path d=\"M4.77944 4.99812C4.77944 4.95434 4.74731 4.91455 4.69912 4.91455C3.59473 4.94241 1.24539 5.67462 0.0285453 7.88718C0.0245293 7.89514 0.0205128 7.9031 0.0205128 7.91504C-0.356989 10.5614 4.59872 12.2884 4.77944 4.99812Z\" fill=\"url(#lmb-vcpkg-paint1_linear)\"/>\n<path d=\"M8.74113 10.947C12.0664 12.1249 14.4438 10.6247 15.8213 8.89762C15.8735 8.83395 15.9739 8.87374 15.9618 8.95731C15.8815 9.41495 15.6928 10.3103 15.3233 11.1301C13.8253 14.4609 9.82946 16.0805 7.452 15.9969C5.07454 15.9133 2.22722 14.3574 3.21515 12.1607C4.0826 10.2228 5.26731 9.71738 8.74113 10.947Z\" fill=\"url(#lmb-vcpkg-paint2_linear)\"/>\n<path d=\"M11.2125 11.07C11.2125 11.1138 11.2447 11.1536 11.2928 11.1536C12.3972 11.1258 14.7546 10.3577 15.9715 8.14119C15.9755 8.13323 15.9795 8.12527 15.9795 8.11333C16.357 5.47099 11.3932 3.77974 11.2125 11.07Z\" fill=\"url(#lmb-vcpkg-paint3_linear)\"/>\n<defs>\n<linearGradient id=\"lmb-vcpkg-paint0_linear\" x1=\"0.324315\" y1=\"7.86759\" x2=\"13.877\" y2=\"-0.453912\" gradientUnits=\"userSpaceOnUse\">\n<stop stop-color=\"#FC950B\"/>\n<stop offset=\"0.592076\" stop-color=\"#F9C438\"/>\n</linearGradient>\n<linearGradient id=\"lmb-vcpkg-paint1_linear\" x1=\"5.64274\" y1=\"4.08734\" x2=\"0.327581\" y2=\"10.3649\" gradientUnits=\"userSpaceOnUse\">\n<stop stop-color=\"#FC950B\"/>\n<stop offset=\"1\" stop-color=\"#F9C438\"/>\n</linearGradient>\n<linearGradient id=\"lmb-vcpkg-paint2_linear\" x1=\"17.2883\" y1=\"9.94356\" x2=\"2.09626\" y2=\"14.7361\" gradientUnits=\"userSpaceOnUse\">\n<stop stop-color=\"#FC950B\"/>\n<stop offset=\"0.612893\" stop-color=\"#F9C438\"/>\n</linearGradient>\n<linearGradient id=\"lmb-vcpkg-paint3_linear\" x1=\"14.1247\" y1=\"13.4565\" x2=\"12.6976\" y2=\"2.10704\" gradientUnits=\"userSpaceOnUse\">\n<stop stop-color=\"#FC950B\"/>\n<stop offset=\"1\" stop-color=\"#F9C438\"/>\n</linearGradient>\n</defs>",
   },
+  python: {
+    viewBox: "0 0 24 24",
+    body: "<path fill=\"#3776AB\" d=\"M12 2c-3.3 0-6 1-6 3.5V8h6v1H5.5C3 9 2 11 2 13.5S3 18 5.5 18H7v-3c0-2 1.5-3.5 3.5-3.5h5c1.6 0 3-1.2 3-2.8V5.5C18.5 3.2 15.3 2 12 2zm-2.3 2a1 1 0 1 1 0 2 1 1 0 0 1 0-2z\"/><path fill=\"#FFD43B\" d=\"M12 22c3.3 0 6-1 6-3.5V16h-6v-1h6.5C21 15 22 13 22 10.5S21 6 18.5 6H17v3c0 2-1.5 3.5-3.5 3.5h-5c-1.6 0-3 1.2-3 2.8v1.2C5.5 20.8 8.7 22 12 22zm2.3-2a1 1 0 1 1 0-2 1 1 0 0 1 0 2z\"/>",
+  },
+  dotnet: {
+    viewBox: "0 0 24 24",
+    body: "<rect x=\"2\" y=\"3\" width=\"20\" height=\"18\" rx=\"3\" fill=\"#512BD4\"/><path fill=\"#FFFFFF\" d=\"M6.2 8.4h1.4l1.6 4.2 1.6-4.2h1.4l-2.4 6H8.6L6.2 8.4zm6.4 0h5.1v1.2h-1.8v4.8h-1.4v-4.8h-1.9V8.4z\"/>",
+  },
 };
 
-export const BRAND_PROVIDERS = Object.freeze(["go", "rust", "node", "java", "cpp", "maven", "gradle", "cmake", "vcpkg", "git", "gh"]);
+export const BRAND_PROVIDERS = Object.freeze(["go", "rust", "node", "java", "python", "dotnet", "cpp", "maven", "gradle", "cmake", "vcpkg", "git", "gh"]);
 
 export function hasBrandIcon(id) {
   return Object.prototype.hasOwnProperty.call(BRANDS, String(id || ""));

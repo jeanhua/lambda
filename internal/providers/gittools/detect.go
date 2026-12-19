@@ -289,6 +289,8 @@ func toolSourceRank(source string) int {
 	switch source {
 	case sourceManaged:
 		return 0
+	case "custom":
+		return 1
 	case sourcePath:
 		return 1
 	case "scoop":
@@ -409,6 +411,48 @@ func (p *Provider) commonRoots(rt *core.Runtime) []toolRoot {
 			addScoop("git")
 		default:
 			addUnixCommon()
+		}
+	}
+	seenCustom := map[string]bool{}
+	considerCustom := func(root string) {
+		root = cleanAbs(root)
+		if root == "" {
+			return
+		}
+		exe := firstExecutableInRoot(p.spec.id, goos, root)
+		if exe == "" {
+			return
+		}
+		normalized := rootFromExecutable(p.spec.id, goos, exe)
+		if normalized == "" {
+			return
+		}
+		key := canonicalKey(normalized)
+		if seenCustom[key] {
+			return
+		}
+		seenCustom[key] = true
+		add(normalized, "custom")
+	}
+	for _, raw := range rt.ScanDirs(p.spec.id) {
+		dir := cleanAbs(raw)
+		if dir == "" {
+			continue
+		}
+		considerCustom(dir)
+		if strings.EqualFold(filepath.Base(dir), "bin") {
+			considerCustom(filepath.Dir(dir))
+			continue
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+				continue
+			}
+			considerCustom(filepath.Join(dir, entry.Name()))
 		}
 	}
 	return out

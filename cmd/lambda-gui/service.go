@@ -139,6 +139,18 @@ func (s *Service) SetWorkspaceRoots(ctx context.Context, roots []string) error {
 	return s.app.Engine.SetWorkspaceRoots(ctx, roots)
 }
 
+// SetScanDirs replaces the manually configured detection directories for one
+// provider and returns the normalized directories.
+func (s *Service) SetScanDirs(ctx context.Context, provider string, dirs []string) ([]string, error) {
+	return s.app.Engine.SetScanDirs(ctx, provider, dirs)
+}
+
+// PlanSetDataDir builds a plan to change (and optionally migrate) Lambda's
+// data directory.
+func (s *Service) PlanSetDataDir(ctx context.Context, req domain.DataDirChangeRequest) (domain.Plan, error) {
+	return s.app.Engine.PlanSetDataDir(ctx, req)
+}
+
 // ---- Configuration / mirrors ----------------------------------------------
 
 // ConfigList lists every configuration target contributed by providers.

@@ -460,6 +460,29 @@ export function SetWorkspaceRoots(roots) {
 }
 
 /**
+ * SetScanDirs replaces the manually configured detection directories for one
+ * provider and returns the normalized directories.
+ * @param {string} provider
+ * @param {string[]} dirs
+ * @returns {$CancellablePromise<string[]>}
+ */
+export function SetScanDirs(provider, dirs) {
+    return $Call.ByID(3702438238, provider, dirs);
+}
+
+/**
+ * PlanSetDataDir builds a plan to change (and optionally migrate) Lambda's
+ * data directory.
+ * @param {domain$0.DataDirChangeRequest} req
+ * @returns {$CancellablePromise<domain$0.Plan>}
+ */
+export function PlanSetDataDir(req) {
+    return $Call.ByID(1980605993, req).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType12($result);
+    }));
+}
+
+/**
  * Versions lists installable versions for a provider.
  * @param {string} provider
  * @returns {$CancellablePromise<domain$0.VersionOption[]>}

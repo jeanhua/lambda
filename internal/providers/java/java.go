@@ -28,6 +28,7 @@ const (
 	sourceJavaHome = "JAVA_HOME"
 	sourceSDKMAN   = "sdkman"
 	sourceSystem   = "system"
+	sourceCustom   = "custom"
 
 	probeTimeout = 5 * time.Second
 	toolTimeout  = 6 * time.Second

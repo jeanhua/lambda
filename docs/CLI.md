@@ -118,9 +118,21 @@ lambda settings show
 lambda settings workspace add D:\code\my-project
 lambda settings workspace remove D:\code\my-project
 lambda settings workspace set D:\code\a D:\code\b
+
+lambda settings data-dir show
+lambda settings data-dir set D:\lambda-data              # 迁移现有数据（--migrate 默认 true）
+lambda settings data-dir set D:\lambda-data --migrate=false  # 仅切换目录
+lambda settings data-dir set D:\lambda-data --remove-old     # 迁移校验后删除旧目录（破坏性）
+lambda settings data-dir default                        # 恢复默认数据目录
+
+lambda settings scan-dir list [provider]
+lambda settings scan-dir add <provider> <directory> [directory...]
+lambda settings scan-dir remove <provider> <directory> [directory...]
+lambda settings scan-dir set <provider> [directory...]
+lambda settings scan-dir clear <provider> [provider...]
 ```
 
-工作区目录必须存在且为目录，最多 50 个，会自动去重（大小写/符号链接规范化）。`remove` 与 `set` 支持路径规范化匹配。
+工作区目录与手动检测目录必须存在且为目录，每个列表最多 50 个，会自动去重（大小写/符号链接规范化）。`remove` 与 `set` 支持路径规范化匹配。数据目录修改在便携模式（`LAMBDA_HOME`）下不可用；迁移方案会更新状态、托管安装 ID 与已激活环境变量，默认保留旧目录，失败时回滚。
 
 ## 任务
 
@@ -138,7 +150,7 @@ lambda task cancel <task-id>
 
 | 变量 | 作用 |
 | --- | --- |
-| `LAMBDA_HOME` | 便携/隔离模式根目录（`config/`、`data/`、`cache/`） |
+| `LAMBDA_HOME` | 便携/隔离模式根目录（`config/`、`data/`、`cache/`）；该模式下数据目录固定，不能修改 |
 | `LAMBDA_USER_HOME` | 覆盖用户主目录（测试/沙箱用） |
 | `NO_COLOR` | 禁用彩色输出 |
 | `GOPROXY` 等 | 某些工具链配置与迁移会读取宿主环境变量，进程环境变量优先于工具配置文件 |

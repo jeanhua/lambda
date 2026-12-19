@@ -12,8 +12,10 @@ import {
   loadingBlock,
   runAction,
   toast,
+  toastError,
 } from '../ui.js';
-import { formatTime } from '../format.js';
+import { formatTime, providerName } from '../format.js';
+import { showPlan } from '../plans.js';
 
 const PATH_ROWS = [
   ['configDir', '配置目录'],
@@ -34,6 +36,7 @@ export async function render(container, ctx) {
   let error = '';
   let rootsDraft = [];
   let savedRoots = [];
+  let providers = [];
   let alive = true;
 
   const isWindows = () => (info?.os || settings?.platform || '').toLowerCase().includes('win');
@@ -48,12 +51,14 @@ export async function render(container, ctx) {
     error = '';
     renderAll();
     try {
-      const [set, inf] = await Promise.all([
+      const [set, inf, provs] = await Promise.all([
         api.getSettings(),
         api.getInfo().catch(() => info),
+        api.listProviders().catch(() => []),
       ]);
       if (!alive) return;
       settings = set;
+      providers = Array.isArray(provs) ? provs : [];
       if (inf) {
         info = inf;
         ctx.state.info = inf;
@@ -161,6 +166,116 @@ export async function render(container, ctx) {
       </section>`;
   }
 
+  function renderDataDirCard() {
+    const paths = settings?.paths || {};
+    const portable = !!settings?.portable;
+    const custom = !!settings?.dataDirCustom;
+    const defaultDir = settings?.defaultDataDir || '';
+    const currentDir = paths.dataDir || '';
+    const badgeHtml = portable
+      ? badge('便携模式（LAMBDA_HOME）', 'muted', 'folder')
+      : (custom ? badge('自定义目录', 'info', 'folder') : badge('默认目录', 'muted', 'folder'));
+    return html`
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">${icon('deps', 17)}<span>数据目录</span>${badgeHtml}</div>
+            <div class="card-sub">受管工具链、下载缓存、状态文件、任务记录与隔离区都位于数据目录下。修改后可选择自动迁移现有数据，迁移方案会先预览再执行。</div>
+          </div>
+          <button class="btn btn-ghost btn-sm" type="button" data-action="reload">${icon('refresh', 14)}<span>刷新</span></button>
+        </div>
+        <div class="card-body stack" style="gap:14px">
+          ${portable
+            ? infoBanner('当前由环境变量 LAMBDA_HOME 启用便携模式，数据目录固定在便携根目录内；如需自定义数据目录，请先移除 LAMBDA_HOME 环境变量后重启 Lambda。', 'info', 'folder')
+            : html`
+              <div class="stack" style="gap:8px">
+                <div class="field-label">修改数据目录</div>
+                <div class="input-group">
+                  <input class="input" data-new-datadir type="text" placeholder="${defaultDir || currentDir || '输入新的数据目录绝对路径'}" autocomplete="off" spellcheck="false">
+                  <button class="btn btn-ghost" type="button" data-action="browse-datadir">${icon('folder', 15)}<span>选择目录…</span></button>
+                </div>
+                <div class="row" style="gap:16px;flex-wrap:wrap">
+                  <label class="ack-check"><input type="checkbox" data-datadir-migrate checked><span>迁移现有数据到新目录（推荐）</span></label>
+                  <label class="ack-check"><input type="checkbox" data-datadir-remove-old><span>迁移成功后删除旧目录（不可恢复）</span></label>
+                </div>
+                <div class="field-desc">新目录必须为空或尚不存在，且不能与当前数据目录、配置目录、缓存目录重叠。迁移会复制数据、更新状态文件与激活环境变量，并在执行前生成可预览方案；不迁移时仅切换数据目录并初始化空目录。</div>
+                <div class="row">
+                  <button class="btn btn-primary btn-sm" type="button" data-action="plan-datadir">${icon('play', 14)}<span>生成修改方案</span></button>
+                </div>
+              </div>`}
+          ${defaultDir && defaultDir !== currentDir && !portable
+            ? html`<div class="field-desc">默认数据目录：<span class="mono">${defaultDir}</span>（清空输入框或直接填写默认目录可恢复默认）</div>`
+            : ''}
+          <div class="table-wrap">${renderPathsTable()}</div>
+        </div>
+        ${settings?.platform ? html`<div class="card-foot"><span class="muted" style="font-size:12px">当前平台：${settings.platform}</span></div>` : ''}
+      </section>`;
+  }
+
+  function scanDirsList(provider) {
+    const dirs = settings?.scanDirs?.[provider];
+    return Array.isArray(dirs) ? dirs : [];
+  }
+
+  function renderScanDirsCard() {
+    const ids = [];
+    const seen = new Set();
+    for (const p of providers) {
+      if (p && p.id && !seen.has(p.id)) {
+        seen.add(p.id);
+        ids.push(p.id);
+      }
+    }
+    for (const id of Object.keys(settings?.scanDirs || {})) {
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        ids.push(id);
+      }
+    }
+    const total = ids.reduce((sum, id) => sum + scanDirsList(id).length, 0);
+    return html`
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">${icon('folder', 17)}<span>手动检测目录</span><span class="count-pill">${total}</span></div>
+            <div class="card-sub">即使没有设置 PATH、GOROOT、JAVA_HOME、DOTNET_ROOT 等环境变量，Lambda 也会扫描这里指定的目录。可填写工具链根目录（如包含 bin 或可执行文件的目录）或其上级目录。</div>
+          </div>
+        </div>
+        <div class="card-body stack" style="gap:12px">
+          ${ids.length === 0
+            ? infoBanner('未获取到工具链提供者列表。', 'info', 'folder')
+            : ids.map((id) => {
+              const dirs = scanDirsList(id);
+              const label = providerName(id) || id;
+              return html`
+                <div class="root-row" style="align-items:flex-start">
+                  <div class="stack grow" style="gap:6px;min-width:0">
+                    <div class="row" style="gap:8px">
+                      <strong>${label}</strong>
+                      <span class="muted mono" style="font-size:12px">${id}</span>
+                      ${dirs.length === 0 ? html`<span class="muted" style="font-size:12px">未配置</span>` : ''}
+                    </div>
+                    ${dirs.length > 0 ? html`
+                      <div class="root-list">
+                        ${dirs.map((dir, idx) => html`
+                          <div class="root-row">
+                            <span class="root-path">${dir}</span>
+                            <button class="icon-btn" type="button" data-scan-remove="${id}" data-scan-index="${idx}" title="移除目录" aria-label="移除 ${label} 检测目录 ${dir}">${icon('trash', 15)}</button>
+                          </div>`)}
+                      </div>` : ''}
+                    <div class="input-group">
+                      <input class="input" data-scan-input="${id}" type="text" placeholder="输入 ${label} 的检测目录绝对路径" autocomplete="off" spellcheck="false">
+                      <button class="btn btn-ghost btn-sm" type="button" data-action="browse-scan-dir" data-provider="${id}">${icon('folder', 14)}<span>选择</span></button>
+                      <button class="btn btn-soft btn-sm" type="button" data-action="add-scan-dir" data-provider="${id}">${icon('plus', 14)}<span>添加</span></button>
+                    </div>
+                  </div>
+                </div>`;
+            })}
+          <div class="field-desc">目录必须存在且为绝对路径，保存时会自动规范化并去重。设置后重新扫描即可发现对应工具链；也可以在命令行使用 <span class="mono">lambda settings scan-dir set &lt;provider&gt; &lt;dir&gt;</span> 管理。</div>
+        </div>
+      </section>`;
+  }
+
   function renderAll() {
     if (!alive) return;
     if (loading) {
@@ -176,19 +291,21 @@ export async function render(container, ctx) {
     container.innerHTML = toHtml(html`
       ${error ? errorBanner(error, '部分设置加载失败') : ''}
       ${renderRootsCard()}
+      ${renderDataDirCard()}
+      ${renderScanDirsCard()}
       <div class="grid grid-2">
         <section class="card">
           <div class="card-head">
             <div>
-              <div class="card-title">${icon('deps', 17)}<span>数据目录</span></div>
+              <div class="card-title">${icon('refresh', 17)}<span>环境变量与覆盖</span></div>
               <div class="card-sub">可通过环境变量 LAMBDA_HOME 指定便携数据根目录；测试与高级用户可用 LAMBDA_USER_HOME 覆盖用户配置目录。</div>
             </div>
-            <button class="btn btn-ghost btn-sm" type="button" data-action="reload">${icon('refresh', 14)}<span>刷新</span></button>
           </div>
-          <div class="card-body flush">
-            <div class="table-wrap">${renderPathsTable()}</div>
+          <div class="card-body stack" style="gap:8px;font-size:13px;line-height:1.7">
+            <div><span class="mono">LAMBDA_HOME</span>：便携模式，固定使用 <span class="mono">&lt;root&gt;/{config,data,cache}</span>。</div>
+            <div><span class="mono">LAMBDA_USER_HOME</span>：覆盖用户主目录，便于测试或隔离环境。</div>
+            <div>修改数据目录后，Lambda 会立即切换到新目录并更新受管工具链的激活路径；已打开的其他窗口刷新后生效。</div>
           </div>
-          ${settings?.platform ? html`<div class="card-foot"><span class="muted" style="font-size:12px">当前平台：${settings.platform}</span></div>` : ''}
         </section>
         ${renderAboutCard()}
       </div>`);
@@ -214,6 +331,41 @@ export async function render(container, ctx) {
     if (nextInput) nextInput.focus();
   }
 
+  async function saveScanDirs(provider, nextDirs, button) {
+    const label = providerName(provider) || provider;
+    const work = async () => {
+      const normalized = await api.setScanDirs(provider, nextDirs);
+      if (!settings) return;
+      const nextMap = { ...(settings.scanDirs || {}) };
+      const saved = Array.isArray(normalized) ? normalized : nextDirs;
+      if (saved.length > 0) nextMap[provider] = saved;
+      else delete nextMap[provider];
+      settings.scanDirs = nextMap;
+      toast(`${label} 检测目录已更新`, 'success', 2200);
+      renderAll();
+    };
+    if (button) await runAction(button, '保存中…', work, { errorPrefix: '保存检测目录失败' });
+    else {
+      try { await work(); } catch (err) { toastError(err, '保存检测目录失败'); }
+    }
+  }
+
+  async function addScanDir(provider, rawDir, button) {
+    const dir = String(rawDir || '').trim();
+    if (!dir) {
+      toast('请输入或选择一个目录路径', 'warning', 2400);
+      return false;
+    }
+    const current = scanDirsList(provider);
+    await saveScanDirs(provider, [...current, dir], button);
+    return true;
+  }
+
+  function readCheckbox(selector, fallback = false) {
+    const el = container.querySelector(selector);
+    return el instanceof HTMLInputElement ? el.checked : fallback;
+  }
+
   container.addEventListener('click', async (ev) => {
     const target = ev.target instanceof Element ? ev.target : null;
     if (!target) return;
@@ -221,6 +373,18 @@ export async function render(container, ctx) {
     const copyBtn = target.closest('[data-copy-text]');
     if (copyBtn) {
       await copyWithToast(copyBtn.getAttribute('data-copy-text') || '', '已复制路径');
+      return;
+    }
+
+    const scanRemoveBtn = target.closest('[data-scan-remove]');
+    if (scanRemoveBtn) {
+      const provider = scanRemoveBtn.getAttribute('data-scan-remove') || '';
+      const idx = Number(scanRemoveBtn.getAttribute('data-scan-index'));
+      const current = scanDirsList(provider);
+      if (provider && Number.isInteger(idx) && idx >= 0 && idx < current.length) {
+        const next = current.filter((_, i) => i !== idx);
+        await saveScanDirs(provider, next, null);
+      }
       return;
     }
 
@@ -280,16 +444,95 @@ export async function render(container, ctx) {
         }, { errorPrefix: '保存失败' });
         break;
       }
+      case 'browse-datadir':
+        await runAction(actionBtn, '选择中…', async () => {
+          const dir = await api.pickDirectory('选择新的 Lambda 数据目录');
+          if (!dir) return;
+          const input = container.querySelector('[data-new-datadir]');
+          if (input instanceof HTMLInputElement) {
+            input.value = dir;
+            input.focus();
+          }
+        }, { errorPrefix: '选择目录失败' });
+        break;
+      case 'plan-datadir': {
+        const input = container.querySelector('[data-new-datadir]');
+        const destination = input instanceof HTMLInputElement ? input.value.trim() : '';
+        if (!destination) {
+          toast('请输入或选择新的数据目录', 'warning', 2400);
+          if (input instanceof HTMLInputElement) input.focus();
+          break;
+        }
+        const migrate = readCheckbox('[data-datadir-migrate]', true);
+        const removeOld = migrate && readCheckbox('[data-datadir-remove-old]', false);
+        await runAction(actionBtn, '生成方案中…', async () => {
+          const plan = await api.planSetDataDir({ destination, migrate, removeOld });
+          showPlan(plan, {
+            onApplied: () => {
+              setTimeout(() => { if (alive) load(); }, 1500);
+            },
+          });
+        }, { errorPrefix: '生成数据目录修改方案失败' });
+        break;
+      }
+      case 'browse-scan-dir': {
+        const provider = actionBtn.getAttribute('data-provider') || '';
+        if (!provider) break;
+        await runAction(actionBtn, '选择中…', async () => {
+          const dir = await api.pickDirectory(`选择 ${providerName(provider) || provider} 检测目录`);
+          if (!dir) return;
+          await addScanDir(provider, dir, null);
+        }, { errorPrefix: '选择目录失败' });
+        break;
+      }
+      case 'add-scan-dir': {
+        const provider = actionBtn.getAttribute('data-provider') || '';
+        if (!provider) break;
+        const input = container.querySelector(`[data-scan-input="${provider}"]`);
+        const raw = input instanceof HTMLInputElement ? input.value.trim() : '';
+        if (!raw) {
+          toast('请输入或选择一个目录路径', 'warning', 2400);
+          if (input instanceof HTMLInputElement) input.focus();
+          break;
+        }
+        await addScanDir(provider, raw, actionBtn);
+        break;
+      }
       default:
         break;
     }
   });
 
+  container.addEventListener('change', (ev) => {
+    const target = ev.target;
+    if (target instanceof HTMLInputElement && target.matches('[data-datadir-migrate]')) {
+      const removeOld = container.querySelector('[data-datadir-remove-old]');
+      if (removeOld instanceof HTMLInputElement) {
+        removeOld.disabled = !target.checked;
+        if (!target.checked) removeOld.checked = false;
+      }
+    }
+  });
+
   container.addEventListener('keydown', (ev) => {
     const target = ev.target;
-    if (ev.key === 'Enter' && target instanceof HTMLInputElement && target.matches('[data-new-root]')) {
-      ev.preventDefault();
-      addRootFromInput();
+    if (ev.key === 'Enter' && target instanceof HTMLInputElement) {
+      if (target.matches('[data-new-root]')) {
+        ev.preventDefault();
+        addRootFromInput();
+        return;
+      }
+      const scanProvider = target.getAttribute('data-scan-input');
+      if (scanProvider) {
+        ev.preventDefault();
+        addScanDir(scanProvider, target.value, null);
+        return;
+      }
+      if (target.matches('[data-new-datadir]')) {
+        ev.preventDefault();
+        const btn = container.querySelector('[data-action="plan-datadir"]');
+        if (btn instanceof HTMLButtonElement) btn.click();
+      }
     }
   });
 

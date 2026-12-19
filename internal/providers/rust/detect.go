@@ -136,6 +136,7 @@ func (p *provider) Detect(ctx context.Context, rt *core.Runtime) (domain.Detecti
 			cat.installs = append(cat.installs, idx)
 		}
 	}
+	installs = appendCustomRustInstallations(ctx, rt, installs, seen)
 	if err := ctx.Err(); err != nil {
 		return det, err
 	}

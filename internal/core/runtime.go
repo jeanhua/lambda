@@ -33,6 +33,13 @@ type Paths struct {
 	StateFile     string
 	ConfigFile    string
 	EnvFile       string
+
+	// Portable is true when LAMBDA_HOME fixes all directories to a portable
+	// root. DefaultDataDir is the default data directory before any user
+	// override; DataDirCustom reports whether DataDir differs from it.
+	Portable       bool
+	DataDirCustom  bool
+	DefaultDataDir string
 }
 
 // AppPaths converts Paths to the serializable DTO used by the UI/CLI.
@@ -93,6 +100,7 @@ type Runtime struct {
 	mu            sync.RWMutex
 	overrides     map[string]string
 	selections    map[string]domain.Installation
+	scanDirs      map[string][]string
 	downloadLocks map[string]*sync.Mutex
 }
 
@@ -114,6 +122,7 @@ func NewRuntime(paths Paths, exec Executor, httpClient *http.Client, appVersion 
 		Now:           time.Now,
 		overrides:     map[string]string{},
 		selections:    map[string]domain.Installation{},
+		scanDirs:      map[string][]string{},
 		downloadLocks: map[string]*sync.Mutex{},
 	}
 }
@@ -202,6 +211,27 @@ func (r *Runtime) Selected(provider string) (domain.Installation, bool) {
 	defer r.mu.RUnlock()
 	inst, ok := r.selections[provider]
 	return inst, ok
+}
+
+// ScanDirs returns the manually configured detection directories for a
+// provider (a copy safe for the caller to modify).
+func (r *Runtime) ScanDirs(provider string) []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return append([]string(nil), r.scanDirs[provider]...)
+}
+
+// SetScanDirs replaces all manually configured detection directories.
+func (r *Runtime) SetScanDirs(values map[string][]string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.scanDirs = make(map[string][]string, len(values))
+	for k, dirs := range values {
+		if len(dirs) == 0 {
+			continue
+		}
+		r.scanDirs[k] = append([]string(nil), dirs...)
+	}
 }
 
 // BaseEnv returns the current process environment.

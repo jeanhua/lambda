@@ -18,7 +18,7 @@ cmd/lambda (Cobra)          cmd/lambda-gui (Wails v3 + 静态前端)
                                 │
                      internal/core (Provider SPI + Registry + Runtime)
                                 │
-            internal/providers/{golang,rust,node,java,cpp,buildtools,gittools}  →  internal/providers/all
+            internal/providers/{golang,rust,node,java,python,dotnet,cpp,buildtools,gittools}  →  internal/providers/all
 ```
 
 支撑包：
@@ -46,8 +46,10 @@ cmd/lambda (Cobra)          cmd/lambda-gui (Wails v3 + 静态前端)
 `platform.ResolvePaths()` 计算所有目录（配置、数据、缓存、托管工具链、下载、快照、隔离区、任务、状态文件等）：
 
 - 默认使用各平台的用户级目录（见 README）。
-- 设置 `LAMBDA_HOME` 进入便携/隔离模式：`<root>/{config,data,cache}`。
+- 非便携模式下可通过引导配置 `<ConfigDir>/config.json` 的 `dataDir` 覆盖数据目录（CLI `lambda settings data-dir` 与桌面端设置页生成迁移方案；迁移会复制数据、重映射状态中的路径/安装 ID、更新激活环境变量并原子写入 `config.json`，失败回滚）。
+- 设置 `LAMBDA_HOME` 进入便携/隔离模式：`<root>/{config,data,cache}`（数据目录固定，不允许修改）。
 - `LAMBDA_USER_HOME` 覆盖「用户主目录」（测试与沙箱用）。
+- 每个 provider 可通过 `Settings.ScanDirs`（`rt.ScanDirs(id)`）接收用户手动指定的额外检测目录，`Engine.SetScanDirs` 负责校验、去重、持久化；`Doctor` 会对无效目录给出警告。
 
 托管安装统一位于 `<DataDir>/toolchains/<provider>/...`；下载缓存位于 `<CacheDir>/downloads`。
 

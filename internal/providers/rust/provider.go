@@ -13,6 +13,7 @@ const (
 	sourceManaged = "managed"
 	sourceRustup  = "rustup"
 	sourcePath    = "path"
+	sourceCustom  = "custom"
 
 	managerCargo = "cargo"
 )

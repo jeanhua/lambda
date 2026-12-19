@@ -15,8 +15,12 @@
 ### 新增
 
 #### 工具链检测与管理
-- 一键并行检测 Go、Rust、Node.js、Java、C/C++ 及 cmake、ninja、make、mvn、gradle、vcpkg、msbuild、ccache、git 等工具链与配套工具。
-- 支持 Apache Maven、Gradle、CMake、vcpkg 的检测、版本列表、安装、升级、卸载与诊断。
+- 一键并行检测 Go、Rust、Node.js、Java、C/C++、Python、.NET 及 cmake、ninja、make、mvn、gradle、vcpkg、msbuild、ccache、git、pip 等工具链与配套工具。
+- 支持 Apache Maven、Gradle、CMake、vcpkg、Python、.NET 的检测、版本列表、安装、升级、卸载与诊断。
+- 新增 Python provider：支持 Python 3.x 检测（PATH、`PYTHONHOME`、pyenv/asdf/uv/conda 等）、python-build-standalone 安装/升级/卸载、激活（PATH）、pip 缓存清理与诊断。
+- 新增 .NET provider：支持 SDK/运行时检测（PATH、`DOTNET_ROOT` 及架构变量、`~/.dotnet` 等）、官方发行清单版本解析与安装/升级/卸载、激活（PATH + `DOTNET_ROOT`）、NuGet 缓存清理与诊断。
+- 支持为每个 provider 手动指定额外检测目录（`lambda settings scan-dir` 与桌面端设置页），未设置环境变量时也能发现工具链。
+- 支持修改 Lambda 数据目录并迁移现有数据（`lambda settings data-dir` 与桌面端设置页）：复制数据、重映射状态/托管安装 ID、更新激活环境变量，支持保留或删除旧目录，失败自动回滚。
 - 工具链页提供按类别分组的可搜索侧边栏，概览页按类别展示提供者状态与相关工具。
 - 统一展示工具链的安装位置、版本、来源与检测问题。
 - 安装、升级、卸载采用「计划 → 预览 → 应用 → 校验」流程，所有变更先审阅再执行。
@@ -45,6 +49,7 @@
 - 任务中心在后台执行所有变更操作，支持实时进度、日志、取消与持久化记录。
 - 提供基于 Wails v3 的桌面端界面，支持跟随系统及手动切换深浅色主题。
 - 桌面端支持工具链与配置搜索、方向键导航及相关工具跳转。
+- 桌面端设置页新增数据目录迁移与各 provider 手动检测目录管理。
 - 命令行提供 `lambda` 全功能命令并支持 `--json` 输出。
 - 桌面端与命令行共享同一状态文件与引擎，可交替使用。
 

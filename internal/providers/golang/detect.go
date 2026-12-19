@@ -130,6 +130,13 @@ func (p *Provider) Detect(ctx context.Context, rt *core.Runtime) (domain.Detecti
 		}
 	}
 
+	// 4b. Manually configured detection directories.
+	for _, root := range customGoRoots(rt, goos) {
+		if err := p.addSystemRoot(ctx, rt, &det, seen, root, goos); err != nil {
+			return domain.Detection{}, err
+		}
+	}
+
 	// 5. `go env -json` once for the active or selected Go to populate details.
 	probeExe, probeIdx := pickEnvProbeTarget(rt, &det, goos)
 	if probeExe != "" && rt.Exec != nil {
@@ -369,6 +376,65 @@ func commonGoRoots(rt *core.Runtime) []string {
 	}
 	if home := strings.TrimSpace(rt.Paths.Home); home != "" {
 		roots = append(roots, filepath.Join(home, "go"))
+	}
+	return roots
+}
+
+// customGoRoots expands user-configured scan directories into Go roots. A
+// directory may be a Go installation root, its bin directory, or a parent
+// containing one-level Go installation subdirectories.
+func customGoRoots(rt *core.Runtime, goos string) []string {
+	dirs := rt.ScanDirs(providerID)
+	if len(dirs) == 0 {
+		return nil
+	}
+	baseExe := "go"
+	if goos == "windows" {
+		baseExe = "go.exe"
+	}
+	var roots []string
+	seen := map[string]bool{}
+	add := func(home string) {
+		home = strings.Trim(strings.TrimSpace(home), `"`)
+		if home == "" {
+			return
+		}
+		home = absPath(home)
+		key := resolveHomeKey(home)
+		if key == "" || seen[key] {
+			return
+		}
+		if !isRegularFile(goExePath(home, goos)) {
+			return
+		}
+		seen[key] = true
+		roots = append(roots, home)
+	}
+	for _, raw := range dirs {
+		raw = strings.Trim(strings.TrimSpace(raw), `"`)
+		if raw == "" {
+			continue
+		}
+		dir := absPath(raw)
+		add(dir)
+		if strings.EqualFold(filepath.Base(dir), binDirName) {
+			add(filepath.Dir(dir))
+			continue
+		}
+		if isRegularFile(filepath.Join(dir, baseExe)) {
+			add(filepath.Dir(dir))
+			continue
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+				continue
+			}
+			add(filepath.Join(dir, entry.Name()))
+		}
 	}
 	return roots
 }

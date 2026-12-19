@@ -72,6 +72,7 @@ func New(reg *core.Registry, st *store.Store, rt *core.Runtime, snaps *store.Sna
 	snap := st.Snapshot()
 	rt.SetSelections(snap.Selections)
 	rt.SetOverrides(snap.EnvOverrides)
+	rt.SetScanDirs(snap.Settings.ScanDirs)
 	// Rebuild the in-process environment overlay from persisted state so
 	// doctor-managed PATH/env entries and selections stay visible even when
 	// the current process inherited a stale PATH before the app restarted.

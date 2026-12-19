@@ -18,6 +18,8 @@ const ECOSYSTEM_BY_PROVIDER = {
   rust: 'rust',
   node: 'node',
   java: 'java',
+  python: 'python',
+  dotnet: 'dotnet',
   cpp: 'cpp',
   git: 'git',
   gh: 'git',
@@ -29,6 +31,8 @@ const ECOSYSTEM_LABELS = {
   rust: 'Rust',
   node: 'Node.js',
   java: 'Java',
+  python: 'Python',
+  dotnet: '.NET',
   cpp: 'C/C++',
   git: 'Git',
 };

@@ -10,7 +10,7 @@ Lambda 是一个模块化、可扩展的本地开发工具链管理器，同时�
 
 它可以帮你：
 
-- **一键检测**本机的 Go、Rust、Node.js、Java、C/C++ 工具链，Maven、Gradle、CMake、vcpkg 等构建工具，以及 Git、GitHub CLI、Git LFS 等版本控制工具，还有 npm、cargo、mvn、gradle、cmake、ninja、make、msbuild、ccache 等配套工具；
+- **一键检测**本机的 Go、Rust、Node.js、Java、C/C++、Python、.NET 工具链，Maven、Gradle、CMake、vcpkg 等构建工具，以及 Git、GitHub CLI、Git LFS 等版本控制工具，还有 npm、cargo、mvn、gradle、cmake、ninja、make、msbuild、ccache、pip 等配套工具；可为每个 provider 手动指定额外的检测目录，未设置环境变量时也能发现工具链；
 - **一键安装、升级、卸载**语言工具链、构建工具与版本控制工具（全部来自官方源并校验 SHA-256 / SHA-512）；
 - **管理镜像与配置**：npm、pnpm、Cargo、Go、Maven、Gradle 的常用镜像预设、自定义值、连通性测试；
 - **管理依赖与磁盘占用**：查看并清理 Go/npm/Cargo/Maven/Gradle 缓存、全局 npm 包、Cargo 全局工具、工作区项目产物，支持隔离区恢复与缓存迁移；
@@ -24,6 +24,8 @@ Lambda 是一个模块化、可扩展的本地开发工具链管理器，同时�
 | **Rust** (`rust`) | ✅ PATH、`~/.cargo`、`rustup`、`RUSTUP_HOME`、Lambda 托管 | ✅ rustup 稳定通道，管理 rustup/cargo 目录 | ✅ `config.toml` 镜像（crates.io 替换源） | ✅ registry/git/bin 缓存 | ✅ `cargo install` 全局工具卸载/升级 | ✅ |
 | **Node.js** (`node`) | ✅ PATH、nvm/fnm/volta 常见位置、Lambda 托管；npm/pnpm/yarn | ✅ nodejs.org/dist（含 LTS），托管安装 | ✅ `.npmrc`（registry/proxy）与 pnpm 配置（registry） | ✅ npm 缓存（可迁移）、pnpm/yarn 缓存 | ✅ `npm ls -g`、通过 npm 卸载/升级 | ✅ |
 | **Java** (`java`) | ✅ PATH、`JAVA_HOME`、常见安装目录、SDKMAN、jabba、Lambda 托管；mvn/gradle | ✅ Adoptium Temurin API | ✅ Maven `settings.xml` 镜像 | ✅ `~/.m2/repository`、`~/.gradle/caches` | —（由 Maven/Gradle 管理） | ✅ |
+| **Python** (`python`) | ✅ PATH、`PYTHONHOME`、pyenv/asdf/uv/conda 常见位置、常见安装目录、Lambda 托管；pip | ✅ python-build-standalone（GitHub Releases，含 3.x 稳定版/预发布版） | — | ✅ pip 缓存 | — | ✅（含 `PYTHONHOME` 校验与 pip 检查） |
+| **.NET** (`dotnet`) | ✅ PATH、`DOTNET_ROOT` / `DOTNET_ROOT(x86|X64|ARM64)`、`~/.dotnet`、常见安装目录、Lambda 托管；仅运行时安装也会列出 | ✅ 官方 `releases-index.json` 版本清单 + 安装包（SHA-512，含 LTS / 预览标签） | — | ✅ NuGet 全局包与 HTTP 缓存 | — | ✅（含 `DOTNET_ROOT` 校验与运行时/SDK 检查） |
 | **C/C++** (`cpp`) | ✅ gcc/g++/clang/clang++/cl、vswhere 定位 MSVC；cmake/ninja/make/msbuild/ccache/vcpkg | ⚠️ 组件目标 + 手动方案（winget/brew/apt 等） | — | — | — | ✅ |
 | **Apache Maven** (`maven`) | ✅ PATH、`MAVEN_HOME` / `M2_HOME`、SDKMAN、Homebrew、Program Files、Lambda 托管 | ✅ Maven Central 元数据 + Apache 官方发行包（SHA-512，主站失败时回退 archive） | —（镜像由 Java provider 的 `settings.xml` 管理） | — | — | ✅（含 JDK 依赖与激活一致性检查） |
 | **Gradle** (`gradle`) | ✅ PATH、`GRADLE_HOME`、SDKMAN、Homebrew、Program Files、Lambda 托管 | ✅ services.gradle.org 版本清单 + 官方分发包（SHA-256） | ✅ `~/.gradle/init.d/lambda-repositories.gradle`（Maven Central 镜像重写） | — | — | ✅（含 JDK 依赖与激活一致性检查） |
@@ -39,7 +41,8 @@ Lambda 是一个模块化、可扩展的本地开发工具链管理器，同时�
 > - pnpm 配置会按 `PNPM_CONFIG_HOME`（Windows 下支持 `%VAR%` 展开）、`$XDG_CONFIG_HOME/pnpm` 与平台默认目录（macOS `~/Library/Preferences/pnpm`、Windows `%LOCALAPPDATA%\pnpm\config` 等）自动定位配置目录，在 `config.yaml` / `auth.ini` / `rc` 中保留注释、认证条目与其他字段，仅更新 `registry`。目录中尚无 pnpm 配置文件时会探测 `pnpm --version`：pnpm 10 及更早版本优先写入 `rc`，较新版本写入 `auth.ini`/`config.yaml`；已有配置文件时沿用原文件。
 > - CMake 在 macOS 上安装官方 `CMake.app` 发行包时会自动展开 `CMake.app/Contents`，保持与 Linux/Windows 一致的 `<安装目录>/bin/cmake` 布局。
 > - Git 在 Windows 上使用官方 Git for Windows 的 MinGit 便携压缩包（精简版，不含 Git Bash / GUI，激活时仅将 `cmd` 目录加入 PATH）；Git、GitHub CLI 与 Git LFS 在 Linux/macOS 上通常由系统包管理器维护，安装与升级会给出需要手动执行的命令。GitHub CLI 与 Git LFS 的归档会规范化为 `<安装目录>/bin/<可执行文件>`，校验和分别取自官方 `checksums.txt` 与 clearsigned `sha256sums.asc`。
-> - 其他工具链或版本管理器（Python、.NET、Deno 等）可通过 Provider SPI 增量扩展，见 [docs/PROVIDERS.md](docs/PROVIDERS.md)。
+> - Python 安装包来自 python-build-standalone（`install_only` 归档），仅将解释器所在目录加入 PATH，不会设置 `PYTHONHOME`；.NET 安装包来自官方发行清单，激活时同时把安装根目录写入 `DOTNET_ROOT` 并将可执行文件目录加入 PATH。
+> - 其他工具链或版本管理器（Deno 等）可通过 Provider SPI 增量扩展，见 [docs/PROVIDERS.md](docs/PROVIDERS.md)。
 
 ## 安装
 
@@ -76,6 +79,35 @@ Lambda 的所有数据都位于用户级目录，可完全卸载/迁移：
 
 便携/隔离模式：设置环境变量 `LAMBDA_HOME=<目录>` 后，配置、数据与缓存都会写到 `<目录>/config`、`<目录>/data`、`<目录>/cache`。测试与沙箱中还可以用 `LAMBDA_USER_HOME` 覆盖用于查找工具配置的用户主目录。
 
+### 修改数据目录与迁移
+
+非便携模式下可通过配置文件 `<ConfigDir>/config.json`（`{"dataDir": "<新目录>"}`，留空或删除该字段即恢复默认）覆盖数据目录，也可使用命令或桌面端「设置」页修改：
+
+```bash
+lambda settings data-dir show                    # 查看当前数据目录与默认目录
+lambda settings data-dir set D:\lambda-data      # 生成迁移方案（默认复制现有数据）并预览/确认
+lambda settings data-dir set D:\lambda-data --migrate=false   # 仅切换目录，不迁移
+lambda settings data-dir set D:\lambda-data --remove-old      # 迁移并校验后删除旧目录（破坏性）
+lambda settings data-dir default                 # 恢复默认数据目录（默认迁移现有数据）
+```
+
+迁移方案会复制数据到新目录、重映射状态中的路径与托管安装 ID、更新激活过的环境变量（PATH / 环境变量指向新位置），并写入新的 `config.json`；默认保留旧目录，失败时自动回滚且不修改运行时路径。Windows 下默认缓存位于数据目录内，会随数据目录一起迁移；独立缓存目录保持不变。
+
+### 手动检测目录
+
+如果工具链未加入 PATH 且未设置对应环境变量（如 `GOROOT`、`JAVA_HOME`、`PYTHONHOME`、`DOTNET_ROOT`），可在桌面端「设置 → 手动检测目录」或 CLI 中为指定 provider 添加额外扫描目录：
+
+```bash
+lambda settings scan-dir list
+lambda settings scan-dir add go D:\go-sdk
+lambda settings scan-dir add python D:\Python312 D:\Python311
+lambda settings scan-dir remove python D:\Python311
+lambda settings scan-dir set java D:\jdk-21
+lambda settings scan-dir clear java
+```
+
+检测目录必须为已存在的绝对路径，每个 provider 最多 50 个，会自动去重并持久化到 `state.json`；每个 provider 的检测会额外扫描这些目录，Doctor 也会对无效目录给出提示。
+
 - 状态文件：`<DataDir>/state.json`（选择、激活记录、工作区目录等）；
 - 任务与日志：`<DataDir>/tasks/`；
 - 配置快照：`<DataDir>/snapshots/config/`；
@@ -96,7 +128,7 @@ internal/
   engine/             编排核心：检测、安装、激活、配置、依赖、隔离、迁移、诊断、任务
   providers/
     all/              内置 provider 聚合注册
-    golang/ rust/ node/ java/ cpp/ buildtools/ gittools/
+    golang/ rust/ node/ java/ python/ dotnet/ cpp/ buildtools/ gittools/
   fetch/              经校验的 HTTP 下载与安全归档解压
   fsutil/             原子写入、复制、测量、只读安全删除
   platform/           OS 路径、进程执行、系统/环境代理发现、用户环境修改（注册表 / shell 配置块）

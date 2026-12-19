@@ -25,6 +25,8 @@ export const api = {
 
   getSettings: () => Service.GetSettings(),
   setWorkspaceRoots: (roots) => Service.SetWorkspaceRoots(roots),
+  setScanDirs: (provider, dirs) => Service.SetScanDirs(provider, dirs),
+  planSetDataDir: (req) => Service.PlanSetDataDir(req),
 
   configList: () => Service.ConfigList(),
   configState: (targetID) => Service.ConfigState(targetID),

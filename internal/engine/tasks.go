@@ -58,6 +58,14 @@ func (m *TaskManager) SetEmitter(fn func(domain.TaskEvent)) {
 	m.mu.Unlock()
 }
 
+// SetDir switches the directory used to persist task metadata and logs.
+// Entries already loaded stay in memory; future writes go to dir.
+func (m *TaskManager) SetDir(dir string) {
+	m.mu.Lock()
+	m.dir = dir
+	m.mu.Unlock()
+}
+
 func (m *TaskManager) loadLocked() {
 	if m.loaded {
 		return

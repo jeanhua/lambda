@@ -260,6 +260,11 @@ func (p *Provider) Detect(ctx context.Context, rt *core.Runtime) (domain.Detecti
 		}
 	}
 
+	// Manually configured compiler directories.
+	if len(rt.ScanDirs(providerID)) > 0 {
+		installs, issues = p.detectCustomCompilers(ctx, rt, osName, installs, issues)
+	}
+
 	// Build tools from PATH.
 	for _, spec := range buildToolSpecs {
 		if seenTools[spec.command] {

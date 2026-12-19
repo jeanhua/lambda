@@ -50,7 +50,7 @@ type Diagnoser interface {
 
 ### 通用
 
-- `Info()` 返回稳定的 `ID`（小写、简短，如 `go`、`rust`、`node`、`java`、`cpp`、`maven`、`gradle`、`cmake`、`vcpkg`、`git`、`gh`、`git-lfs`）、显示名、描述。`ID` 也是状态键、路径组成部分与 ID 前缀。
+- `Info()` 返回稳定的 `ID`（小写、简短，如 `go`、`rust`、`node`、`java`、`python`、`dotnet`、`cpp`、`maven`、`gradle`、`cmake`、`vcpkg`、`git`、`gh`、`git-lfs`）、显示名、描述。`ID` 也是状态键、路径组成部分与 ID 前缀。
 - `Info()` 可声明 `Category`（`toolchain` 语言工具链 / `tool` 构建与包管理工具 / `vcs` 版本控制与 Git 工具）与 `Ecosystem`（如 `java`、`cpp`、`git`）：前端侧边栏与概览页据此分组，并据此展示「同生态相关工具」。内置分组（`toolchain`、`tool`、`vcs`）在 `frontend/dist/js/providerfilter.js` 中声明固定顺序与中文标签；未声明的旧 provider 默认归入 `toolchain`，其他未知类别会保留原始名称显示。
 - 所有方法都必须尊重 `ctx`（取消/超时）；不要在没有超时的情况下运行外部命令或发起 HTTP 请求。
 - 通过 `rt.Exec` 执行外部命令、`rt.HTTP` 发起网络请求、`rt.Getenv` 读取环境变量（它会把选中安装的激活环境与覆盖值考虑在内）、`rt.Paths` 获取目录、`rt.DownloadLock(path)` 串行化同一路径的下载、`rt.NowTime()` 读取时钟。
@@ -64,7 +64,8 @@ type Diagnoser interface {
   - PATH（通过 `rt.Exec.LookPath` 及版本查询）；
   - 常见环境变量（`GOROOT`、`JAVA_HOME`、`RUSTUP_HOME`、`CARGO_HOME` 等）；
   - 常见用户级安装位置与版本管理器目录（如 `~/.sdkman`、`~/.nvm`、`~/.cargo`）；
-  - Lambda 托管目录（`rt.Paths.ManagedDir/<id>`）：通过 `core.IsWithin(rt.Paths.ManagedDir, path)` 判断 `Managed=true`，`Source="managed"`。
+  - Lambda 托管目录（`rt.Paths.ManagedDir/<id>`）：通过 `core.IsWithin(rt.Paths.ManagedDir, path)` 判断 `Managed=true`，`Source="managed"`；
+  - 用户手动指定的检测目录：通过 `rt.ScanDirs(info.ID)` 读取（已校验、去重，由设置页 / `lambda settings scan-dir` 配置），并像其他来源一样只读探测、去重。
 - 为每个安装生成稳定 ID：`core.InstallationID(providerID, core.CanonicalPath(path))`（Windows 上路径小写规范化）；同时填好 `Provider`、`Name`、`Version`、`RawVersion`、`Path`、`Executable`、`Source`、`Managed`，以及用于激活的 `Activation{PathDirs, Env}`。
 - 同一个物理安装只报告一次（按规范路径去重）；可以设置 `ActiveID` 指向 PATH 上实际生效的安装。
 - 不要因为单个工具缺失而返回错误；把问题放进 `Detection.Issues`（`[]string`，用户可见的中文提示）。只有整体检测无法进行时才返回 `error`。
@@ -171,7 +172,7 @@ func Register(reg *core.Registry) error {
 }
 ```
 
-> 具体字段名请以 `internal/domain/models.go` 与现有 provider（`golang`、`node`、`rust`、`java`、`cpp`、`buildtools`、`gittools`）为准。
+> 具体字段名请以 `internal/domain/models.go` 与现有 provider（`golang`、`node`、`rust`、`java`、`python`、`dotnet`、`cpp`、`buildtools`、`gittools`）为准。
 
 ## 测试
 

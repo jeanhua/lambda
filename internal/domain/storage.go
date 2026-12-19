@@ -93,14 +93,27 @@ type PackageActionRequest struct {
 
 // Settings holds user-editable application settings persisted in state.
 type Settings struct {
-	WorkspaceRoots []string `json:"workspaceRoots"`
+	WorkspaceRoots []string            `json:"workspaceRoots"`
+	ScanDirs       map[string][]string `json:"scanDirs,omitempty"`
 }
 
 // SettingsView combines settings with read-only environment information.
 type SettingsView struct {
-	WorkspaceRoots []string `json:"workspaceRoots"`
-	Paths          AppPaths `json:"paths"`
-	Platform       string   `json:"platform"`
+	WorkspaceRoots []string            `json:"workspaceRoots"`
+	ScanDirs       map[string][]string `json:"scanDirs,omitempty"`
+	Paths          AppPaths            `json:"paths"`
+	Platform       string              `json:"platform"`
+	Portable       bool                `json:"portable,omitempty"`
+	DataDirCustom  bool                `json:"dataDirCustom,omitempty"`
+	DefaultDataDir string              `json:"defaultDataDir,omitempty"`
+}
+
+// DataDirChangeRequest asks Lambda to switch its data directory and
+// optionally migrate existing data to the new location.
+type DataDirChangeRequest struct {
+	Destination string `json:"destination"`
+	Migrate     bool   `json:"migrate,omitempty"`
+	RemoveOld   bool   `json:"removeOld,omitempty"`
 }
 
 // Finding fix kinds shared by providers and the doctor optimizer.

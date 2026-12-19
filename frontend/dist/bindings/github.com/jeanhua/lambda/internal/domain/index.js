@@ -16,6 +16,7 @@ export {
     ConfigState,
     ConfigTargetInfo,
     ConfigTestRequest,
+    DataDirChangeRequest,
     ConnectivityResult,
     Detection,
     DoctorReport,

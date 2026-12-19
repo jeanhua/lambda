@@ -37,6 +37,13 @@ func NewSnapshotStore(dir string) *SnapshotStore {
 
 func (s *SnapshotStore) indexPath() string { return filepath.Join(s.dir, "index.json") }
 
+// SetDir switches the snapshot directory used for future loads and writes.
+func (s *SnapshotStore) SetDir(dir string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.dir = dir
+}
+
 func (s *SnapshotStore) loadLocked() error {
 	if s.loaded {
 		return nil
