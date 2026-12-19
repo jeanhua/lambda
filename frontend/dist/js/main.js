@@ -51,6 +51,7 @@ const state = {
 let theme = 'dark';
 let currentCleanup = null;
 let routeSeq = 0;
+let closeNavDrawer = () => {};
 
 // ---- Theme -----------------------------------------------------------------
 
@@ -118,8 +119,54 @@ function renderNav() {
 
 function setActiveNav(page) {
   for (const btn of document.querySelectorAll('[data-nav]')) {
-    btn.classList.toggle('active', btn.getAttribute('data-nav') === page);
+    const active = btn.getAttribute('data-nav') === page;
+    btn.classList.toggle('active', active);
+    if (active) btn.setAttribute('aria-current', 'page');
+    else btn.removeAttribute('aria-current');
   }
+}
+
+// ---- Compact navigation drawer (narrow windows) ---------------------------
+
+function initNavDrawer() {
+  const toggle = $('#nav-toggle');
+  const scrim = $('#sidebar-scrim');
+  const sidebar = $('#sidebar');
+  const compact = window.matchMedia('(max-width: 880px)');
+  if (!toggle || !sidebar) return () => {};
+
+  const isOpen = () => document.body.classList.contains('nav-open');
+  const setOpen = (open, { restoreFocus = false } = {}) => {
+    const next = !!open && compact.matches;
+    document.body.classList.toggle('nav-open', next);
+    toggle.setAttribute('aria-expanded', next ? 'true' : 'false');
+    toggle.setAttribute('aria-label', next ? '关闭导航' : '打开导航');
+    if (next) {
+      const target = sidebar.querySelector('.nav-item.active') || sidebar.querySelector('.nav-item');
+      window.setTimeout(() => {
+        if (!document.body.classList.contains('nav-open')) return;
+        try { target?.focus({ preventScroll: true }); } catch { /* ignore */ }
+      }, 140);
+    } else if (restoreFocus) {
+      try { toggle.focus({ preventScroll: true }); } catch { /* ignore */ }
+    }
+  };
+  const close = () => {
+    if (!isOpen()) return;
+    const focusInside = sidebar.contains(document.activeElement);
+    setOpen(false, { restoreFocus: focusInside });
+  };
+
+  toggle.addEventListener('click', () => setOpen(!isOpen(), { restoreFocus: true }));
+  scrim?.addEventListener('click', close);
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && isOpen()) close();
+  });
+  const onBreakpoint = () => { if (isOpen()) setOpen(false, { restoreFocus: true }); };
+  if (typeof compact.addEventListener === 'function') compact.addEventListener('change', onBreakpoint);
+  else if (typeof compact.addListener === 'function') compact.addListener(onBreakpoint);
+
+  return () => setOpen(false);
 }
 
 function updateNavCounts() {
@@ -141,6 +188,7 @@ async function renderRoute() {
   }
 
   setActiveNav(nav.id);
+  closeNavDrawer();
   $('#page-title').textContent = nav.title;
   $('#page-subtitle').textContent = nav.subtitle;
 
@@ -205,6 +253,7 @@ function updateTopbarTasks() {
     return;
   }
   btn.hidden = false;
+  btn.title = `${active.length} 个任务执行中，点击查看`;
   btn.innerHTML = toHtml(html`<span class="spinner spinner-sm" aria-hidden="true"></span><span>${active.length} 个任务执行中</span>`);
 }
 
@@ -283,6 +332,7 @@ async function boot() {
   theme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
   applyTheme(theme);
   renderNav();
+  closeNavDrawer = initNavDrawer();
   renderTopbarActions();
   initTaskDock();
   $('#theme-toggle')?.addEventListener('click', toggleTheme);

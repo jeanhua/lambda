@@ -357,7 +357,7 @@ export async function render(container, ctx) {
                       <td>${badge(pkg.manager || '—', 'muted')}</td>
                       <td>${pkg.runtime ? html`<span class="mono" style="font-size:12px">${pkg.runtime}</span>` : html`<span class="muted">—</span>`}</td>
                       <td><span class="cell-path">${pkg.path || '—'}</span></td>
-                      <td>${pkg.sizeBytes ? formatBytes(pkg.sizeBytes) : html`<span class="muted">—</span>`}</td>
+                      <td class="nowrap">${pkg.sizeBytes ? formatBytes(pkg.sizeBytes) : html`<span class="muted">—</span>`}</td>
                       <td class="col-actions">
                         <div class="row" style="justify-content:flex-end;gap:4px">
                           <button class="btn btn-ghost btn-xs" type="button" data-action="pkg-upgrade" data-id="${pkg.id}">${icon('upload', 12)}<span>升级</span></button>
