@@ -130,7 +130,7 @@ export async function render(container, ctx) {
       <section class="card">
         <div class="card-body stack" style="gap:16px">
           <div class="about-logo">
-            <div class="brand-mark" aria-hidden="true">λ</div>
+            <img class="brand-mark" src="./logo.png" alt="" aria-hidden="true" draggable="false">
             <div>
               <h3>${info?.name || 'Lambda'}</h3>
               <p>模块化工具链管理器 · 检测、安装、配置与清理</p>
