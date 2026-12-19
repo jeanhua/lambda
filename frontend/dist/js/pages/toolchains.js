@@ -33,7 +33,7 @@ import {
 } from '../providerfilter.js';
 import { onTaskFinished } from '../taskstore.js';
 import { filterVersions } from '../versionfilter.js';
-import { providerGlyph } from './overview.js';
+import { providerGlyph } from '../brandicons.js';
 
 export async function render(container, ctx) {
   let providers = Array.isArray(ctx.state.providers) ? ctx.state.providers : [];

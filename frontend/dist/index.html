@@ -55,6 +55,18 @@
           <p id="page-subtitle" class="muted"></p>
         </div>
         <div class="topbar-actions" id="topbar-actions"></div>
+        <div class="window-controls" id="window-controls" role="group" aria-label="窗口控制">
+          <button class="window-btn" id="win-min" type="button" title="最小化" aria-label="最小化">
+            <svg class="win-icon win-icon-min" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.15" aria-hidden="true"><path d="M2.5 7h9"/></svg>
+          </button>
+          <button class="window-btn" id="win-max" type="button" title="最大化" aria-label="最大化">
+            <svg class="win-icon win-icon-max" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.15" aria-hidden="true"><rect x="2.5" y="2.5" width="9" height="9" rx="0.5"/></svg>
+            <svg class="win-icon win-icon-restore" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.15" aria-hidden="true"><rect x="2.5" y="4.5" width="7" height="7" rx="0.5"/><path d="M4.5 4.5v-2h7v7h-2"/></svg>
+          </button>
+          <button class="window-btn window-btn--close" id="win-close" type="button" title="关闭" aria-label="关闭">
+            <svg class="win-icon win-icon-close" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.15" aria-hidden="true"><path d="m2.8 2.8 8.4 8.4M11.2 2.8l-8.4 8.4"/></svg>
+          </button>
+        </div>
       </header>
       <main id="view" class="view" tabindex="-1"></main>
     </div>

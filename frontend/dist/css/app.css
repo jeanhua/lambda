@@ -44,6 +44,10 @@
   --shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
   --overlay: rgba(3, 4, 7, 0.64);
+  --win-hover: rgba(255, 255, 255, 0.08);
+  --win-active: rgba(255, 255, 255, 0.14);
+  --win-close: #e81123;
+  --win-close-active: #f1707a;
   --code-bg: #101116;
   --scroll-thumb: #30333d;
   --radius: 14px;
@@ -92,6 +96,10 @@
   --shadow: 0 16px 38px rgba(16, 24, 40, 0.12);
   --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05);
   --overlay: rgba(15, 23, 42, 0.4);
+  --win-hover: rgba(15, 23, 42, 0.06);
+  --win-active: rgba(15, 23, 42, 0.11);
+  --win-close: #e81123;
+  --win-close-active: #f1707a;
   --code-bg: #f3f5f8;
   --scroll-thumb: #c7ccd6;
 }
@@ -251,6 +259,17 @@ svg.icon {
   margin-top: 1px;
 }
 
+/* With the native title bar removed, the brand block doubles as a drag
+   handle on the full-width sidebar layout. */
+@media (min-width: 881px) {
+  .brand {
+    -webkit-app-region: drag;
+    app-region: drag;
+    --wails-draggable: drag;
+    user-select: none;
+  }
+}
+
 .nav {
   display: flex;
   flex-direction: column;
@@ -366,7 +385,7 @@ svg.icon {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 13px 28px;
+  padding: 0 0 0 28px;
   min-height: 64px;
   border-bottom: 1px solid var(--border);
   background: var(--topbar-bg);
@@ -374,11 +393,28 @@ svg.icon {
   -webkit-backdrop-filter: blur(14px) saturate(1.3);
   flex: 0 0 auto;
   z-index: 30;
+  /* Frameless window: the header is the custom title bar. Chromium/WebView2
+     uses app-region for native caption hit-testing; other backends use the
+     Wails runtime drag shim. Interactive children opt out below. */
+  -webkit-app-region: drag;
+  app-region: drag;
+  --wails-draggable: drag;
+}
+
+.topbar button,
+.topbar a,
+.topbar input,
+.topbar select,
+.topbar textarea {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+  --wails-draggable: no-drag;
 }
 
 .topbar-title {
   min-width: 0;
   flex: 1 1 auto;
+  user-select: none;
 }
 
 .topbar-title h1 {
@@ -402,7 +438,68 @@ svg.icon {
   align-items: center;
   gap: 8px;
   flex: 0 0 auto;
+  margin-right: 12px;
 }
+
+/* Custom window caption buttons, flush with the top-right corner and running
+   the full header height so they read as part of the topbar. */
+.window-controls {
+  display: flex;
+  align-items: stretch;
+  align-self: stretch;
+  flex: 0 0 auto;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+  --wails-draggable: no-drag;
+}
+
+.window-btn {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-2);
+  cursor: default;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.window-btn .win-icon {
+  width: 13px;
+  height: 13px;
+  display: block;
+  pointer-events: none;
+}
+
+.window-btn:hover {
+  background: var(--win-hover);
+  color: var(--text);
+}
+
+.window-btn:active {
+  background: var(--win-active);
+}
+
+.window-btn--close:hover {
+  background: var(--win-close);
+  color: #fff;
+}
+
+.window-btn--close:active {
+  background: var(--win-close-active);
+  color: #fff;
+}
+
+.window-btn:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
+.window-btn .win-icon-restore { display: none; }
+[data-window-maximized="true"] .window-btn .win-icon-max { display: none; }
+[data-window-maximized="true"] .window-btn .win-icon-restore { display: block; }
 
 .nav-toggle,
 .icon-btn.nav-toggle {
@@ -1277,15 +1374,30 @@ input[type="radio"] {
   flex: 0 0 auto;
 }
 
-.provider-glyph.g-go { background: var(--info-soft); color: var(--info); }
-.provider-glyph.g-rust { background: var(--orange-soft); color: var(--orange); }
-.provider-glyph.g-node { background: var(--ok-soft); color: var(--ok); }
-.provider-glyph.g-java { background: var(--brand-soft); color: var(--brand-text); }
-.provider-glyph.g-cpp { background: var(--violet-soft); color: var(--violet); }
-.provider-glyph.g-maven { background: var(--rose-soft); color: var(--rose); }
-.provider-glyph.g-gradle { background: var(--teal-soft); color: var(--teal); }
-.provider-glyph.g-cmake { background: var(--info-soft); color: var(--info); }
-.provider-glyph.g-vcpkg { background: var(--warn-soft); color: var(--warn); }
+/* Official brand marks sit on fixed pastel chips so every logo keeps its
+   contrast in both light and dark themes. */
+.provider-glyph--brand {
+  background: var(--glyph-bg, var(--surface-2));
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.06);
+  overflow: hidden;
+}
+
+.provider-glyph--brand .brand-icon {
+  width: 66%;
+  height: 66%;
+  display: block;
+}
+
+.provider-glyph.g-go { --glyph-bg: #e6f4fd; }
+.provider-glyph.g-rust { --glyph-bg: #ffefe2; }
+.provider-glyph.g-node { --glyph-bg: #e6f7ec; }
+.provider-glyph.g-java { --glyph-bg: #eaf3fb; }
+.provider-glyph.g-cpp { --glyph-bg: #eef0ff; }
+.provider-glyph.g-maven { --glyph-bg: #fdecef; }
+.provider-glyph.g-gradle { --glyph-bg: #e2f7f3; }
+.provider-glyph.g-cmake { --glyph-bg: #e8f2fd; }
+.provider-glyph.g-vcpkg { --glyph-bg: #fff3df; }
 
 .provider-card-name { font-weight: 600; font-size: 14px; letter-spacing: -0.005em; }
 .provider-card-sub { font-size: 12px; color: var(--muted); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2475,7 +2587,7 @@ input[type="radio"] {
 /* ---- Responsive --------------------------------------------------------- */
 
 @media (max-width: 1120px) {
-  .topbar { padding: 13px 22px; }
+  .topbar { padding: 0 0 0 22px; }
   .view { padding: 22px 22px 48px; }
   .split { grid-template-columns: 256px minmax(0, 1fr); }
   .split-even { grid-template-columns: 1fr; }
@@ -2530,7 +2642,8 @@ input[type="radio"] {
   .brand { padding: 4px 10px 18px; }
   .nav { padding-bottom: 4px; }
 
-  .topbar { padding: 11px 16px; min-height: 58px; gap: 10px; }
+  .topbar { padding: 0 0 0 16px; min-height: 58px; gap: 10px; }
+  .topbar-actions { margin-right: 8px; }
   .topbar-title h1 { font-size: 18px; }
   .view { padding: 16px 16px 40px; }
   body:has(.task-dock:not([hidden])) .view { padding-bottom: 170px; }
@@ -2605,6 +2718,7 @@ input[type="radio"] {
   .summary-chip { font-size: 12px; padding: 7px 10px; }
   .topbar-title p { display: none; }
   .topbar { min-height: 54px; }
+  .window-btn { width: 42px; }
 }
 
 @media (max-width: 420px) {

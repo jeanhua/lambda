@@ -15,28 +15,12 @@ import {
 } from '../format.js';
 import { onTaskFinished, snapshotTasks, subscribeTasks } from '../taskstore.js';
 import { groupProviders } from '../providerfilter.js';
-
-const GLYPHS = {
-  go: { text: 'Go', cls: 'g-go' },
-  rust: { text: 'Rs', cls: 'g-rust' },
-  node: { text: 'JS', cls: 'g-node' },
-  java: { text: 'Jv', cls: 'g-java' },
-  cpp: { text: 'C++', cls: 'g-cpp' },
-  maven: { text: 'Mv', cls: 'g-maven' },
-  gradle: { text: 'Gr', cls: 'g-gradle' },
-  cmake: { text: 'CM', cls: 'g-cmake' },
-  vcpkg: { text: 'Vp', cls: 'g-vcpkg' },
-};
+import { providerGlyph } from '../brandicons.js';
 
 const GROUP_HINTS = {
   toolchain: '语言运行时与 SDK',
   tool: '构建工具与包管理器',
 };
-
-export function providerGlyph(id) {
-  const g = GLYPHS[id] || { text: String(id || '?').slice(0, 2).toUpperCase(), cls: '' };
-  return html`<span class="provider-glyph ${g.cls}">${g.text}</span>`;
-}
 
 function providerCardHtml(p, det) {
   const installs = det?.installations || [];

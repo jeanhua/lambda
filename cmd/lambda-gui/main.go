@@ -62,8 +62,15 @@ func run() error {
 		Height:           860,
 		MinWidth:         1024,
 		MinHeight:        680,
-		BackgroundColour: application.NewRGB(15, 23, 42),
+		BackgroundColour: application.NewRGB(14, 15, 18),
 		URL:              "/",
+		// The system title bar is replaced by the themed topbar in index.html
+		// (drag regions + caption buttons). On Windows, native non-client
+		// hit testing keeps dragging, double-click maximize and Snap layouts.
+		Frameless: true,
+		Windows: application.WindowsWindow{
+			NonClientRegionSupport: true,
+		},
 	})
 
 	return wailsApp.Run()

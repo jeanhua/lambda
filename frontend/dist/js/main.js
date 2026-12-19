@@ -6,6 +6,7 @@ import { html, toHtml } from './html.js';
 import { icon } from './icons.js';
 import { api, errorText } from './api.js';
 import { $, toast, toastError, errorBanner } from './ui.js';
+import { initWindowControls } from './titlebar.js';
 import { clampPercent, truncate } from './format.js';
 import {
   activeTasks,
@@ -406,6 +407,7 @@ function initTaskDock() {
 
 async function boot() {
   applySavedTheme();
+  initWindowControls();
   renderNav();
   closeNavDrawer = initNavDrawer();
   renderTopbarActions();
