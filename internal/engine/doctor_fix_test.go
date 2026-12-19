@@ -171,6 +171,138 @@ func TestPlanDoctorFixOneClickEnvAndWorkspace(t *testing.T) {
 	}
 }
 
+func TestEngineRestartRestoresDoctorEnvironmentOverlay(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	binDir := filepath.Join(root, "gopath", "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	provider := &fakeProvider{id: "fake", name: "Fake"}
+	provider.diagnoseFn = func(ctx context.Context, rt *core.Runtime, det domain.Detection) ([]domain.Finding, error) {
+		if strings.Contains(strings.ToLower(rt.Getenv("PATH")), strings.ToLower(binDir)) {
+			return nil, nil
+		}
+		return []domain.Finding{{
+			ID:         "fake.path",
+			Severity:   "warning",
+			Provider:   "fake",
+			Title:      "bin 未加入 PATH",
+			Suggestion: "加入 PATH",
+			Fix: &domain.FindingFix{
+				Label:     "加入 PATH",
+				Summary:   "将 bin 目录加入用户 PATH",
+				Automatic: true,
+				Kind:      domain.FixKindEnv,
+				Risk:      "low",
+				PathAdd:   []string{binDir},
+				EnvSet:    map[string]string{"FAKE_DOCTOR_KEY": "enabled"},
+			},
+		}}, nil
+	}
+	eng, _, _, paths := newTestEngine(t, provider)
+	plan, err := eng.PlanDoctorFix(ctx, []string{"fake.path"})
+	if err != nil {
+		t.Fatalf("PlanDoctorFix: %v", err)
+	}
+	if _, err := eng.ApplyAndWait(ctx, plan.ID); err != nil {
+		t.Fatalf("ApplyAndWait: %v", err)
+	}
+
+	// Simulate restarting Lambda with a stale inherited PATH and OS env that
+	// do not yet contain the values persisted in state.json.
+	baseDir := filepath.Join(root, "base-bin")
+	t.Setenv("PATH", baseDir)
+	t.Setenv("FAKE_DOCTOR_KEY", "")
+	st2, err := store.Open(paths.StateFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := core.NewRegistry()
+	reg.MustRegister(provider)
+	rt := core.NewRuntime(paths, core.NoopExecutor{}, nil, "0.1.0-test")
+	eng2 := New(reg, st2, rt, store.NewSnapshotStore(filepath.Join(paths.SnapshotsDir, "config")), &fakeEnv{})
+
+	pathValue := rt.Getenv("PATH")
+	if !strings.Contains(strings.ToLower(pathValue), strings.ToLower(binDir)) {
+		t.Fatalf("startup overlay missing managed PATH entry: %q", pathValue)
+	}
+	if got := rt.Getenv("FAKE_DOCTOR_KEY"); got != "enabled" {
+		t.Fatalf("startup overlay FAKE_DOCTOR_KEY = %q, want enabled", got)
+	}
+	report, err := eng2.Doctor(ctx)
+	if err != nil {
+		t.Fatalf("Doctor: %v", err)
+	}
+	for _, f := range report.Findings {
+		if f.ID == "fake.path" {
+			t.Fatalf("finding should be resolved after restart: %+v", f)
+		}
+	}
+	if _, err := eng2.PlanDoctorFix(ctx, []string{"fake.path"}); err == nil || !strings.Contains(err.Error(), "已过期或不存在") {
+		t.Fatalf("stale finding plan error = %v, want expired warning", err)
+	}
+}
+
+func TestNewRestoresSelectionAndExtraActivationOverlay(t *testing.T) {
+	t.Setenv("OLD_BAD_KEY", "stale-value")
+	root := t.TempDir()
+	baseDir := filepath.Join(root, "base-bin")
+	managedDir := filepath.Join(root, "selected", "bin")
+	staleDir := filepath.Join(root, "old-selected", "bin")
+	target := filepath.Join(root, "selected")
+	t.Setenv("PATH", strings.Join([]string{staleDir, baseDir}, string(os.PathListSeparator)))
+
+	paths := testPaths(t)
+	st, err := store.Open(paths.StateFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Mutate(func(s *store.State) error {
+		s.Selections = map[string]domain.Installation{
+			"fake": {
+				ID:       "fake-1",
+				Provider: "fake",
+				Name:     "Fake",
+				Path:     target,
+				Activation: &domain.Activation{
+					PathDirs: []string{managedDir},
+					Env:      map[string]string{"FAKE_HOME": target},
+				},
+			},
+		}
+		s.Activation = store.ActivationState{
+			PathPrefix: []string{staleDir},
+			Env:        map[string]string{"OLD_BAD_KEY": "old", "FAKE_HOME": target},
+			ExtraPath:  []string{},
+			ExtraEnv:   map[string]string{},
+		}
+		s.EnvOverrides = map[string]string{"FAKE_HOME": "user-override"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	reg := core.NewRegistry()
+	rt := core.NewRuntime(paths, core.NoopExecutor{}, nil, "0.1.0-test")
+	New(reg, st, rt, store.NewSnapshotStore(filepath.Join(paths.SnapshotsDir, "config")), &fakeEnv{})
+
+	parts := filepath.SplitList(rt.Getenv("PATH"))
+	if len(parts) != 2 || parts[0] != managedDir || parts[1] != baseDir {
+		t.Fatalf("startup PATH = %v, want [%s %s]", parts, managedDir, baseDir)
+	}
+	if got := rt.Getenv("OLD_BAD_KEY"); got != "" {
+		t.Fatalf("startup overlay OLD_BAD_KEY = %q, want masked", got)
+	}
+	if got := rt.Getenv("FAKE_HOME"); got != "user-override" {
+		t.Fatalf("startup overlay FAKE_HOME = %q, want user override", got)
+	}
+	sel, ok := rt.Selected("fake")
+	if !ok || sel.ID != "fake-1" {
+		t.Fatalf("startup selection = %+v, ok=%v", sel, ok)
+	}
+}
+
 func TestPlanDoctorFixUnsetDeactivateAndRuntimeMask(t *testing.T) {
 	ctx := context.Background()
 	t.Setenv("OLD_BAD_KEY", "stale")
