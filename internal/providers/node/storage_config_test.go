@@ -24,8 +24,8 @@ func TestConfigTargets(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ConfigTargets: %v", err)
 	}
-	if len(targets) != 1 {
-		t.Fatalf("got %d targets, want 1", len(targets))
+	if len(targets) != 2 {
+		t.Fatalf("got %d targets, want npm + pnpm", len(targets))
 	}
 	target := targets[0]
 	wantDefault := filepath.Join(rt.Paths.Home, ".npmrc")
@@ -37,6 +37,25 @@ func TestConfigTargets(t *testing.T) {
 	}
 	if target.Info.Name == "" || len(target.Info.Fields) == 0 {
 		t.Errorf("target info incomplete: %+v", target.Info)
+	}
+	pnpmTarget := targets[1]
+	var pnpmDir string
+	switch normalizeGOOS(rt.GOOS) {
+	case "windows":
+		pnpmDir = filepath.Join(rt.Paths.Home, "AppData", "Local", "pnpm", "config")
+	case "darwin":
+		pnpmDir = filepath.Join(rt.Paths.Home, "Library", "Preferences", "pnpm")
+	default:
+		pnpmDir = filepath.Join(rt.Paths.Home, ".config", "pnpm")
+	}
+	if wantPNPM := filepath.Join(pnpmDir, "auth.ini"); pnpmTarget.Info.Path != wantPNPM {
+		t.Errorf("default pnpm config path = %q, want %q", pnpmTarget.Info.Path, wantPNPM)
+	}
+	if pnpmTarget.Info.ID != config.TargetPNPMRegistry || pnpmTarget.Info.Provider != domain.ProviderNode {
+		t.Errorf("pnpm target info = %+v", pnpmTarget.Info)
+	}
+	if len(exec.calls) != 0 {
+		t.Errorf("ConfigTargets must not run commands: %+v", exec.calls)
 	}
 	state, err := target.State(context.Background())
 	if err != nil {
@@ -51,7 +70,7 @@ func TestConfigTargets(t *testing.T) {
 
 	custom := filepath.Join(base, "custom", "npmrc")
 	writeFile(t, custom, "registry=https://registry.npmmirror.com/\n")
-	overrideEnv(rt, map[string]string{"NPM_CONFIG_USERCONFIG": custom})
+	overrideEnv(rt, map[string]string{"NPM_CONFIG_USERCONFIG": custom, "XDG_CONFIG_HOME": ""})
 	targets, err = p.ConfigTargets(context.Background(), rt)
 	if err != nil {
 		t.Fatalf("ConfigTargets (custom): %v", err)
@@ -65,6 +84,110 @@ func TestConfigTargets(t *testing.T) {
 	}
 	if !state.Exists || state.Values["registry"] != "https://registry.npmmirror.com/" {
 		t.Errorf("custom state = %+v", state)
+	}
+}
+
+func TestConfigTargetsPNPMConfigHome(t *testing.T) {
+	exec := &fakeExecutor{}
+	rt, base := newTestRuntime(t, exec)
+	p := &Provider{distBase: defaultDistBase}
+	custom := filepath.Join(base, "custom-pnpm-home")
+	xdg := filepath.Join(base, "xdg")
+	overrideEnv(rt, map[string]string{"PNPM_CONFIG_HOME": custom, "XDG_CONFIG_HOME": xdg})
+	targets, err := p.ConfigTargets(context.Background(), rt)
+	if err != nil {
+		t.Fatalf("ConfigTargets: %v", err)
+	}
+	if len(targets) != 2 {
+		t.Fatalf("got %d targets, want npm + pnpm", len(targets))
+	}
+	if want := filepath.Join(custom, "auth.ini"); targets[1].Info.Path != want {
+		t.Errorf("PNPM_CONFIG_HOME pnpm path = %q, want %q", targets[1].Info.Path, want)
+	}
+	if len(exec.calls) != 0 {
+		t.Errorf("existing/none probe must not run commands without pnpm on PATH: %+v", exec.calls)
+	}
+
+	// On Windows, %VAR% references are expanded like pnpm does.
+	rt.GOOS = "windows"
+	overrideEnv(rt, map[string]string{
+		"PNPM_CONFIG_HOME": `%LAMBDA_TEST_BASE%\pnpm-home`,
+		"LAMBDA_TEST_BASE": `C:\Users\tester`,
+	})
+	targets, err = p.ConfigTargets(context.Background(), rt)
+	if err != nil {
+		t.Fatalf("ConfigTargets (windows expansion): %v", err)
+	}
+	if want := `C:\Users\tester\pnpm-home`; filepath.Dir(targets[1].Info.Path) != want {
+		t.Errorf("expanded pnpm config dir = %q, want %q", filepath.Dir(targets[1].Info.Path), want)
+	}
+	// An unresolved variable falls back to the platform default instead of
+	// writing to a literal %VAR% directory.
+	overrideEnv(rt, map[string]string{
+		"PNPM_CONFIG_HOME": `%LAMBDA_MISSING_VAR%\pnpm-home`,
+		"LOCALAPPDATA":     filepath.Join(base, "localappdata"),
+	})
+	targets, err = p.ConfigTargets(context.Background(), rt)
+	if err != nil {
+		t.Fatalf("ConfigTargets (windows unresolved): %v", err)
+	}
+	if want := filepath.Join(base, "localappdata", "pnpm", "config", "auth.ini"); targets[1].Info.Path != want {
+		t.Errorf("unresolved pnpm config path = %q, want %q", targets[1].Info.Path, want)
+	}
+}
+
+func TestConfigTargetsPNPMLegacyVersion(t *testing.T) {
+	cases := []struct {
+		name, version, wantBase string
+	}{
+		{"legacy pnpm 10 uses rc", "10.18.0\n", "rc"},
+		{"modern pnpm 12 uses auth.ini", "12.30.1\n", "auth.ini"},
+		{"unknown output falls back to auth.ini", "not-a-version\n", "auth.ini"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var probeArgs []string
+			exec := &fakeExecutor{
+				lookPaths: map[string]string{"pnpm": filepath.Join("fake", "pnpm")},
+				runFunc: func(ctx context.Context, req core.ExecRequest) (core.ExecResult, error) {
+					probeArgs = append([]string(nil), req.Args...)
+					return core.ExecResult{Stdout: tc.version}, nil
+				},
+			}
+			rt, _ := newTestRuntime(t, exec)
+			p := &Provider{distBase: defaultDistBase}
+			targets, err := p.ConfigTargets(context.Background(), rt)
+			if err != nil {
+				t.Fatalf("ConfigTargets: %v", err)
+			}
+			if len(targets) != 2 {
+				t.Fatalf("got %d targets, want npm + pnpm", len(targets))
+			}
+			if filepath.Base(targets[1].Info.Path) != tc.wantBase {
+				t.Errorf("pnpm config file = %q, want base %q", targets[1].Info.Path, tc.wantBase)
+			}
+			if len(probeArgs) != 1 || probeArgs[0] != "--version" {
+				t.Errorf("probe args = %v, want [--version]", probeArgs)
+			}
+			if len(exec.calls) != 1 {
+				t.Errorf("exec calls = %+v, want 1 version probe", exec.calls)
+			}
+		})
+	}
+}
+
+func TestParseMajorVersion(t *testing.T) {
+	cases := map[string]int{
+		"12.30.1\n":          12,
+		"v10.18.0":           10,
+		"\n  9.15.0  \n":     9,
+		"":                   0,
+		"pnpm not available": 0,
+	}
+	for input, want := range cases {
+		if got := parseMajorVersion(input); got != want {
+			t.Errorf("parseMajorVersion(%q) = %d, want %d", input, got, want)
+		}
 	}
 }
 

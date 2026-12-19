@@ -24,9 +24,9 @@ import * as tasksPage from './pages/tasks.js';
 import * as settingsPage from './pages/settings.js';
 
 const NAV = [
-  { id: 'overview', label: '概览', icon: 'overview', title: '概览', subtitle: '本机工具链与运行状态一览' },
-  { id: 'toolchains', label: '工具链', icon: 'toolchains', title: '工具链', subtitle: '检测、安装、升级、卸载与激活' },
-  { id: 'config', label: '镜像与配置', icon: 'config', title: '镜像与配置', subtitle: '管理 npm、Cargo、Maven、Go 等工具的镜像与参数' },
+  { id: 'overview', label: '概览', icon: 'overview', title: '概览', subtitle: '本机工具链、构建工具与运行状态一览' },
+  { id: 'toolchains', label: '工具链', icon: 'toolchains', title: '工具链与工具', subtitle: '检测、安装、升级与激活语言工具链和构建工具' },
+  { id: 'config', label: '镜像与配置', icon: 'config', title: '镜像与配置', subtitle: '管理 npm、pnpm、Gradle、Cargo、Go 等工具的镜像与参数' },
   { id: 'deps', label: '依赖与空间', icon: 'deps', title: '依赖与空间', subtitle: '查看缓存占用、清理与迁移、管理全局包与隔离区' },
   { id: 'doctor', label: '健康诊断', icon: 'doctor', title: '健康诊断', subtitle: '检查 PATH、环境变量与工具链配置' },
   { id: 'tasks', label: '任务与日志', icon: 'tasks', title: '任务与日志', subtitle: '查看执行中的任务、历史记录与日志' },
@@ -43,6 +43,10 @@ const PAGES = {
   settings: settingsPage,
 };
 
+// Pages that own a [data-page-search] input. Ctrl+K stays on these routes
+// while the page shell is mounting and focuses the input once it appears.
+const SEARCH_PAGES = new Set(['toolchains', 'config']);
+
 const state = {
   info: null,
   providers: [],
@@ -58,6 +62,7 @@ let themeMode = 'system'; // 'system' | 'light' | 'dark'
 let theme = 'dark'; // resolved 'light' | 'dark' actually applied
 let currentCleanup = null;
 let routeSeq = 0;
+let pendingSearchPage = '';
 let closeNavDrawer = () => {};
 
 // ---- Theme -----------------------------------------------------------------
@@ -145,6 +150,16 @@ function navigate(page, param = '') {
   }
 }
 
+function focusPageSearch() {
+  const input = document.querySelector('#view [data-page-search]');
+  if (!(input instanceof HTMLElement)) return false;
+  try { input.focus({ preventScroll: true }); } catch { input.focus(); }
+  if (typeof input.select === 'function') {
+    try { input.select(); } catch { /* ignore */ }
+  }
+  return true;
+}
+
 function renderNav() {
   const nav = $('#nav');
   if (!nav) return;
@@ -226,6 +241,7 @@ function updateNavCounts() {
 async function renderRoute() {
   const { page, param } = parseHash();
   const nav = NAV.find((n) => n.id === page) || NAV[0];
+  if (pendingSearchPage && pendingSearchPage !== page) pendingSearchPage = '';
 
   if (typeof currentCleanup === 'function') {
     try { currentCleanup(); } catch (err) { console.warn('页面清理失败', err); }
@@ -245,6 +261,13 @@ async function renderRoute() {
   view.appendChild(container);
 
   const seq = ++routeSeq;
+  // Pages call searchReady() as soon as their searchable shell is in the DOM,
+  // before awaiting data loads, so Ctrl+K focus does not wait for slow scans.
+  const searchReady = () => {
+    if (seq !== routeSeq || pendingSearchPage !== page) return;
+    pendingSearchPage = '';
+    focusPageSearch();
+  };
   const ctx = {
     state,
     param,
@@ -253,10 +276,12 @@ async function renderRoute() {
     getTheme: () => theme,
     getThemeMode: () => themeMode,
     isCurrent: () => seq === routeSeq,
+    searchReady,
   };
 
   const mod = PAGES[nav.id];
   if (!mod || typeof mod.render !== 'function') {
+    if (pendingSearchPage === page) pendingSearchPage = '';
     container.innerHTML = toHtml(errorBanner(`页面 ${nav.id} 不存在`, '页面加载失败'));
     return;
   }
@@ -269,7 +294,12 @@ async function renderRoute() {
     currentCleanup = typeof cleanup === 'function' ? cleanup : null;
   } catch (err) {
     console.error(err);
+    if (pendingSearchPage === page) pendingSearchPage = '';
     container.innerHTML = toHtml(errorBanner(errorText(err), '页面加载失败'));
+  }
+  if (seq === routeSeq && pendingSearchPage === page) {
+    pendingSearchPage = '';
+    focusPageSearch();
   }
 }
 
@@ -415,10 +445,18 @@ async function boot() {
 
   window.addEventListener('hashchange', renderRoute);
   window.addEventListener('keydown', (ev) => {
-    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') {
-      ev.preventDefault();
-      navigate('toolchains');
+    if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.shiftKey || ev.key.toLowerCase() !== 'k') return;
+    // Leave shortcut handling to dialogs and editors that are already open.
+    if (document.querySelector('.modal-backdrop')) return;
+    ev.preventDefault();
+    if (focusPageSearch()) {
+      pendingSearchPage = '';
+      return;
     }
+    const { page } = parseHash();
+    const targetPage = SEARCH_PAGES.has(page) ? page : 'toolchains';
+    pendingSearchPage = targetPage;
+    if (targetPage !== page) navigate(targetPage);
   });
 
   renderRoute();

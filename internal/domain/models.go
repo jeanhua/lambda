@@ -5,11 +5,22 @@ package domain
 import "time"
 
 const (
-	ProviderGo   = "go"
-	ProviderRust = "rust"
-	ProviderNode = "node"
-	ProviderJava = "java"
-	ProviderCPP  = "cpp"
+	ProviderGo     = "go"
+	ProviderRust   = "rust"
+	ProviderNode   = "node"
+	ProviderJava   = "java"
+	ProviderCPP    = "cpp"
+	ProviderMaven  = "maven"
+	ProviderGradle = "gradle"
+	ProviderCMake  = "cmake"
+	ProviderVcpkg  = "vcpkg"
+)
+
+// Provider categories distinguish language toolchains from ecosystem tools
+// such as build systems and package managers.
+const (
+	CategoryToolchain = "toolchain"
+	CategoryTool      = "tool"
 )
 
 const (
@@ -31,6 +42,8 @@ type ProviderInfo struct {
 	Name         string   `json:"name"`
 	Description  string   `json:"description,omitempty"`
 	Homepage     string   `json:"homepage,omitempty"`
+	Category     string   `json:"category,omitempty"`
+	Ecosystem    string   `json:"ecosystem,omitempty"`
 	Capabilities []string `json:"capabilities"`
 }
 
@@ -63,12 +76,14 @@ type Installation struct {
 // Tool is a related executable belonging to an ecosystem (package manager,
 // compiler, build tool, ...).
 type Tool struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Kind     string `json:"kind"`
-	Version  string `json:"version,omitempty"`
-	Path     string `json:"path,omitempty"`
-	Provider string `json:"provider,omitempty"`
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	Kind            string `json:"kind"`
+	Version         string `json:"version,omitempty"`
+	Path            string `json:"path,omitempty"`
+	Provider        string `json:"provider,omitempty"`
+	InstallProvider string `json:"installProvider,omitempty"`
+	Managed         bool   `json:"managed,omitempty"`
 }
 
 // Detection is the read-only result of probing one provider.

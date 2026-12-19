@@ -22,12 +22,14 @@ import {
   formatTime,
   providerName,
 } from '../format.js';
+import { filterConfigTargets, groupConfigTargets } from '../providerfilter.js';
 import { onTaskFinished } from '../taskstore.js';
 
 export async function render(container, ctx) {
   let targets = [];
   let loadingList = true;
   let listError = '';
+  let targetQuery = '';
 
   let selectedId = '';
   let configState = null;
@@ -270,6 +272,112 @@ export async function render(container, ctx) {
 
   // ---- Rendering -----------------------------------------------------------
 
+  function captureSidebarFocus() {
+    const active = document.activeElement;
+    if (active instanceof HTMLInputElement && active.getAttribute('data-config-search') !== null) {
+      const start = active.selectionStart ?? active.value.length;
+      const end = active.selectionEnd ?? start;
+      return { type: 'search', start, end };
+    }
+    if (active instanceof Element) {
+      const item = active.closest('.target-item');
+      if (item) return { type: 'target', id: item.getAttribute('data-target') || '' };
+    }
+    return null;
+  }
+
+  function restoreSidebarFocus(saved) {
+    if (!saved) return;
+    if (saved.type === 'search') {
+      const input = container.querySelector('[data-config-search]');
+      if (!(input instanceof HTMLInputElement)) return;
+      input.focus({ preventScroll: true });
+      try { input.setSelectionRange(saved.start, saved.end); } catch { /* ignore */ }
+      return;
+    }
+    if (saved.type === 'target') {
+      for (const item of container.querySelectorAll('.target-item')) {
+        if (item.getAttribute('data-target') === saved.id && item instanceof HTMLElement) {
+          item.focus({ preventScroll: true });
+          return;
+        }
+      }
+    }
+  }
+
+  function scrollTargetIntoView(list) {
+    if (!list) return;
+    const active = list.querySelector('.target-item.active');
+    if (!(active instanceof HTMLElement)) return;
+    const listRect = list.getBoundingClientRect();
+    const itemRect = active.getBoundingClientRect();
+    if (itemRect.top < listRect.top + 4) {
+      list.scrollTop += itemRect.top - listRect.top - 8;
+    } else if (itemRect.bottom > listRect.bottom - 4) {
+      list.scrollTop += itemRect.bottom - listRect.bottom + 8;
+    }
+  }
+
+  function targetListHtml() {
+    const groups = groupConfigTargets(targets, targetQuery);
+    if (groups.length === 0) {
+      return html`
+        <div class="target-list-empty">
+          <div class="empty-icon">${icon('search', 22)}</div>
+          <div class="empty-title">没有匹配的配置目标</div>
+          <div class="empty-desc">没有找到与“${targetQuery.trim()}”匹配的配置，试试工具名或配置项（如 registry、mirror）。</div>
+          <button class="btn btn-ghost btn-sm" type="button" data-action="clear-config-search">${icon('close', 14)}<span>清空搜索</span></button>
+        </div>`;
+    }
+    return html`${groups.map((group) => html`
+      <div class="target-group">
+        <div class="target-group-label"><span>${group.label}</span><span class="count-pill">${group.targets.length}</span></div>
+        ${group.targets.map((t) => {
+          const pname = providerName(t.provider) || (t.provider ? String(t.provider) : '');
+          const meta = pname ? `${pname} · ${t.id}` : String(t.id || '');
+          return html`
+            <button class="target-item ${t.id === selectedId ? 'active' : ''}" type="button" data-target="${t.id}" aria-current="${t.id === selectedId ? 'true' : 'false'}">
+              <span class="target-item-name">${t.name || t.id}${t.id === selectedId ? html` <span class="dot dot-ok"></span>` : ''}</span>
+              <span class="target-item-sub">${meta}</span>
+              ${t.path ? html`<span class="target-item-sub">${t.path}</span>` : ''}
+            </button>`;
+        })}
+      </div>`)}`;
+  }
+
+  function updateTargetListUi({ reveal = false } = {}) {
+    const list = container.querySelector('[data-target-list]');
+    const input = container.querySelector('[data-config-search]');
+    if (input instanceof HTMLInputElement && input.value !== targetQuery) input.value = targetQuery;
+    if (list) {
+      const prevScroll = list.scrollTop;
+      list.innerHTML = toHtml(targetListHtml());
+      if (targetQuery.trim().length > 0) list.scrollTop = 0;
+      else if (reveal) scrollTargetIntoView(list);
+      else list.scrollTop = prevScroll;
+    }
+    const filtering = targetQuery.trim().length > 0;
+    const matched = filtering ? filterConfigTargets(targets, targetQuery).length : targets.length;
+    const count = container.querySelector('[data-target-count]');
+    if (count) count.textContent = filtering ? `${matched}/${targets.length}` : String(targets.length);
+    const clear = container.querySelector('[data-clear-config-search]');
+    if (clear) clear.hidden = targetQuery.length === 0;
+    const kbd = container.querySelector('.config-sidebar .search-kbd');
+    if (kbd) kbd.hidden = targetQuery.length !== 0;
+    const field = container.querySelector('.config-sidebar .search-field');
+    if (field) field.classList.toggle('has-value', targetQuery.length !== 0);
+  }
+
+  function clearConfigSearch() {
+    targetQuery = '';
+    const input = container.querySelector('[data-config-search]');
+    if (input instanceof HTMLInputElement) {
+      input.value = '';
+      input.focus({ preventScroll: true });
+    }
+    updateTargetListUi({ reveal: true });
+  }
+
   function fieldControl(field) {
     const key = field.key;
     const value = String(formValues[key] ?? '');
@@ -322,19 +430,6 @@ export async function render(container, ctx) {
         ${testResult.latencyMs > 0 ? html`<span class="tag tag-muted">${testResult.latencyMs} ms</span>` : ''}
         ${testResult.message ? html`<span class="text-2 muted">${testResult.message}</span>` : ''}
         <span class="muted" style="font-size:11.5px;margin-left:auto">${formatTime(testResult.testedAt, true)}</span>
-      </div>`;
-  }
-
-  function renderTargetList() {
-    if (targets.length === 0) return html`<div class="card-body">${emptyState('没有配置目标', '检测到 npm、cargo、mvn、go 等工具后会自动出现。', 'config')}</div>`;
-    return html`
-      <div class="target-list">
-        ${targets.map((t) => html`
-          <button class="target-item ${t.id === selectedId ? 'active' : ''}" type="button" data-target="${t.id}">
-            <span class="target-item-name">${t.name || t.id}${t.id === selectedId ? html` <span class="dot dot-ok"></span>` : ''}</span>
-            <span class="target-item-sub">${providerName(t.provider)} · ${t.id}</span>
-            ${t.path ? html`<span class="target-item-sub">${t.path}</span>` : ''}
-          </button>`)}
       </div>`;
   }
 
@@ -496,6 +591,13 @@ export async function render(container, ctx) {
       return;
     }
 
+    const savedFocus = captureSidebarFocus();
+    const oldList = container.querySelector('[data-target-list]');
+    const savedListScroll = oldList ? oldList.scrollTop : 0;
+    const hasValue = targetQuery.length > 0;
+    const filtering = targetQuery.trim().length > 0;
+    const matchedCount = filtering ? filterConfigTargets(targets, targetQuery).length : targets.length;
+
     container.innerHTML = toHtml(html`
       <div class="row-between">
         <div class="muted" style="font-size:12.5px">配置修改前自动创建快照，可随时恢复；导出默认不包含敏感字段，可安全用于迁移。</div>
@@ -506,16 +608,32 @@ export async function render(container, ctx) {
       </div>
 
       ${targets.length === 0 ? html`
-        <section class="card"><div class="card-body">${emptyState('没有可管理的配置目标', '在“工具链”页或系统中检测到 npm、cargo、mvn、go 等工具后，这里会自动列出它们支持的镜像与参数配置。', 'config')}</div></section>` : html`
+        <section class="card"><div class="card-body">${emptyState('没有可管理的配置目标', '在“工具链”页或系统中检测到 npm、pnpm、Gradle、Cargo、Go 等工具后，这里会自动列出它们支持的镜像与参数配置。', 'config')}</div></section>` : html`
         <div class="split">
-          <aside class="card">
+          <aside class="card config-sidebar" aria-label="配置目标">
             <div class="card-head">
-              <div class="card-title">${icon('config', 17)}<span>配置目标</span><span class="count-pill">${targets.length}</span></div>
+              <div class="card-title">${icon('config', 17)}<span>配置目标</span><span class="count-pill" data-target-count>${filtering ? `${matchedCount}/${targets.length}` : targets.length}</span></div>
             </div>
-            ${renderTargetList()}
+            <div class="config-sidebar-search">
+              <div class="search-field ${hasValue ? 'has-value' : ''}">
+                <span class="search-icon">${icon('search', 15)}</span>
+                <input class="input input-sm search-input" type="search" value="${targetQuery}" placeholder="搜索配置目标…" data-config-search data-page-search autocomplete="off" spellcheck="false" aria-label="搜索配置目标">
+                <kbd class="search-kbd" ${hasValue ? 'hidden' : ''}>Ctrl K</kbd>
+                <button class="icon-btn btn-sm search-clear" type="button" data-action="clear-config-search" data-clear-config-search title="清空搜索" aria-label="清空搜索" ${hasValue ? '' : 'hidden'}>${icon('close', 14)}</button>
+              </div>
+            </div>
+            <div class="target-list" data-target-list>${targetListHtml()}</div>
           </aside>
           <div class="stack">${renderTargetState()}</div>
         </div>`}`);
+
+    const newList = container.querySelector('[data-target-list]');
+    if (newList) {
+      if (oldList) newList.scrollTop = savedListScroll;
+      else scrollTargetIntoView(newList);
+    }
+    restoreSidebarFocus(savedFocus);
+    if (container.querySelector('[data-config-search]')) ctx.searchReady?.();
   }
 
   function refreshDirtyUi() {
@@ -590,6 +708,9 @@ export async function render(container, ctx) {
       case 'reload-list':
         await loadList();
         break;
+      case 'clear-config-search':
+        clearConfigSearch();
+        break;
       case 'reload-current':
         await loadCurrent();
         break;
@@ -651,10 +772,43 @@ export async function render(container, ctx) {
   container.addEventListener('input', (ev) => {
     const target = ev.target;
     if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement)) return;
+    if (target instanceof HTMLInputElement && target.matches('[data-config-search]')) {
+      targetQuery = target.value;
+      updateTargetListUi({ reveal: targetQuery.trim().length === 0 });
+      return;
+    }
     const key = target.getAttribute('data-field');
     if (!key) return;
     formValues[key] = target.value;
     refreshDirtyUi();
+  });
+
+  container.addEventListener('keydown', (ev) => {
+    if (ev.isComposing || ev.key === 'Process' || ev.keyCode === 229) return;
+    const target = ev.target instanceof Element ? ev.target : null;
+    if (target && target.matches('[data-config-search]')) {
+      if (ev.key === 'Escape' && targetQuery) {
+        ev.preventDefault();
+        clearConfigSearch();
+        return;
+      }
+      if (ev.key === 'ArrowDown') {
+        const first = container.querySelector('.target-item');
+        if (first instanceof HTMLElement) {
+          ev.preventDefault();
+          first.focus();
+        }
+        return;
+      }
+    }
+    const item = target?.closest('.target-item');
+    if (item && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp')) {
+      ev.preventDefault();
+      const items = Array.from(container.querySelectorAll('.target-item'));
+      const index = items.indexOf(item);
+      const next = items[index + (ev.key === 'ArrowDown' ? 1 : -1)];
+      if (next instanceof HTMLElement) next.focus();
+    }
   });
 
   container.addEventListener('change', (ev) => {
@@ -677,7 +831,10 @@ export async function render(container, ctx) {
       quietReload();
       // Refresh target list metadata (paths may change when files are created).
       api.configList().then((list) => {
-        if (alive && Array.isArray(list)) targets = list;
+        if (alive && Array.isArray(list)) {
+          targets = list;
+          updateTargetListUi();
+        }
       }).catch(() => {});
     }, 300);
   });

@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"errors"
 	"net/http"
@@ -20,6 +21,39 @@ import (
 func sha256Hex(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
+}
+
+func TestDownloadFileSHA512(t *testing.T) {
+	ctx := context.Background()
+	payload := []byte(strings.Repeat("maven-archive-", 2048))
+	sum := sha512.Sum512(payload)
+	expected := hex.EncodeToString(sum[:])
+	hits := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		_, _ = w.Write(payload)
+	}))
+	defer ts.Close()
+	dest := filepath.Join(t.TempDir(), "maven.zip")
+	if err := DownloadFile(ctx, ts.Client(), ts.URL, dest, DownloadOptions{ExpectedSHA512: strings.ToUpper(expected)}); err != nil {
+		t.Fatalf("DownloadFile SHA-512: %v", err)
+	}
+	if hits != 1 {
+		t.Fatalf("hits = %d, want 1", hits)
+	}
+	if err := DownloadFile(ctx, ts.Client(), ts.URL, dest, DownloadOptions{ExpectedSHA512: expected}); err != nil {
+		t.Fatalf("cached download: %v", err)
+	}
+	if hits != 1 {
+		t.Fatalf("valid cached file should skip download, hits = %d", hits)
+	}
+	if _, err := SHA512File(dest); err != nil {
+		t.Fatalf("SHA512File: %v", err)
+	}
+	other := strings.Repeat("0", 128)
+	if err := DownloadFile(ctx, ts.Client(), ts.URL, filepath.Join(t.TempDir(), "bad.zip"), DownloadOptions{ExpectedSHA512: other}); err == nil || !strings.Contains(err.Error(), "SHA-512") {
+		t.Fatalf("expected SHA-512 mismatch error, got %v", err)
+	}
 }
 
 func TestGetBytesAndJSON(t *testing.T) {

@@ -38,19 +38,24 @@ const (
 )
 
 type buildToolSpec struct {
-	command string
-	name    string
-	kind    string
-	args    []string
+	command         string
+	name            string
+	kind            string
+	args            []string
+	installProvider string
+	versionRe       *regexp.Regexp
 }
 
+var vcpkgVersionRe = regexp.MustCompile(`(?i)vcpkg package management program version\s+([0-9][^\s]*)`)
+
 var buildToolSpecs = []buildToolSpec{
-	{command: "cmake", name: "CMake", kind: "build-tool", args: []string{"--version"}},
+	{command: "cmake", name: "CMake", kind: "build-tool", args: []string{"--version"}, installProvider: domain.ProviderCMake},
 	{command: "ninja", name: "Ninja", kind: "build-tool", args: []string{"--version"}},
 	{command: "make", name: "GNU Make", kind: "build-tool", args: []string{"--version"}},
 	{command: "mingw32-make", name: "MinGW Make", kind: "build-tool", args: []string{"--version"}},
 	{command: "msbuild", name: "MSBuild", kind: "build-tool", args: []string{"-version"}},
 	{command: "ccache", name: "ccache", kind: "build-tool", args: []string{"--version"}},
+	{command: "vcpkg", name: "vcpkg", kind: "package-manager", args: []string{"version"}, installProvider: domain.ProviderVcpkg, versionRe: vcpkgVersionRe},
 }
 
 // Detect implements core.Provider. Detection is read-only: it only resolves
@@ -79,7 +84,7 @@ func (p *Provider) Detect(ctx context.Context, rt *core.Runtime) (domain.Detecti
 	issues := []string{}
 	seenTools := map[string]bool{}
 
-	addTool := func(key, name, kind, version, path string) {
+	addTool := func(key, name, kind, version, path, installProvider string) {
 		if key == "" {
 			key = strings.ToLower(name)
 		}
@@ -88,12 +93,14 @@ func (p *Provider) Detect(ctx context.Context, rt *core.Runtime) (domain.Detecti
 		}
 		seenTools[key] = true
 		tools = append(tools, domain.Tool{
-			ID:       core.InstallationID(providerID, "tool#"+key+"#"+core.CanonicalPath(path)),
-			Name:     name,
-			Kind:     kind,
-			Version:  version,
-			Path:     path,
-			Provider: providerID,
+			ID:              core.InstallationID(providerID, "tool#"+key+"#"+core.CanonicalPath(path)),
+			Name:            name,
+			Kind:            kind,
+			Version:         version,
+			Path:            path,
+			Provider:        providerID,
+			InstallProvider: installProvider,
+			Managed:         managedPath(rt, path, ""),
 		})
 		toolDetails["tool:"+key] = path
 	}
@@ -113,7 +120,7 @@ func (p *Provider) Detect(ctx context.Context, rt *core.Runtime) (domain.Detecti
 			if vcvars := msvc.inst.Details["vcvars"]; vcvars != "" {
 				details["vcvars"] = vcvars
 			}
-			addTool("cl", "cl", "compiler", msvc.toolset, msvc.clPath)
+			addTool("cl", "cl", "compiler", msvc.toolset, msvc.clPath, "")
 			if msvc.msbuildPath != "" {
 				version := ""
 				res := runExec(ctx, rt, msvc.msbuildPath, []string{"-version"}, compilerProbeTimeout)
@@ -125,7 +132,7 @@ func (p *Provider) Detect(ctx context.Context, rt *core.Runtime) (domain.Detecti
 				if version == "" {
 					version = msvc.toolset
 				}
-				addTool("msbuild", "MSBuild", "build-tool", version, msvc.msbuildPath)
+				addTool("msbuild", "MSBuild", "build-tool", version, msvc.msbuildPath, "")
 			}
 		}
 	}
@@ -249,7 +256,7 @@ func (p *Provider) Detect(ctx context.Context, rt *core.Runtime) (domain.Detecti
 			if version == "" {
 				issues = append(issues, "无法解析 MSVC cl.exe 版本信息")
 			}
-			addTool("cl", "cl", "compiler", versionOrUnknown(version), clPath)
+			addTool("cl", "cl", "compiler", versionOrUnknown(version), clPath, "")
 		}
 	}
 
@@ -267,7 +274,15 @@ func (p *Provider) Detect(ctx context.Context, rt *core.Runtime) (domain.Detecti
 		if line == "" {
 			line = firstLine(res.Stderr)
 		}
-		addTool(spec.command, spec.name, spec.kind, versionFromLine(line), exe)
+		version := ""
+		if spec.versionRe != nil {
+			if m := spec.versionRe.FindStringSubmatch(combinedOutput(res)); len(m) == 2 {
+				version = m[1]
+			}
+		} else {
+			version = versionFromLine(line)
+		}
+		addTool(spec.command, spec.name, spec.kind, version, exe, spec.installProvider)
 	}
 
 	if err := ctx.Err(); err != nil {

@@ -13,7 +13,9 @@
 ### 新增
 
 #### 工具链检测与管理
-- 一键并行检测本机工具链：Go、Rust、Node.js（npm）、Java、C/C++，以及 cmake、ninja、make、mvn、gradle、msbuild、ccache 等配套工具。
+- 一键并行检测本机工具链：Go、Rust、Node.js（npm）、Java、C/C++，以及 cmake、ninja、make、mvn、gradle、vcpkg、msbuild、ccache 等配套工具。
+- 新增 `buildtools` provider 集合：Apache Maven、Gradle、CMake、vcpkg 均支持检测（PATH、环境变量、常见安装位置与 Lambda 托管）、版本列表、安装、升级、卸载与诊断；Maven 校验 SHA-512，Gradle / CMake 校验 SHA-256，vcpkg 通过固定标签与提交校验的浅克隆加官方 bootstrap 安装；CMake macOS 官方 `CMake.app` 发行包会自动展开为 `<目录>/bin/cmake` 布局，GitHub 标签版本列表支持分页。
+- 新增可搜索的侧边栏提供者导航：按「语言工具链 / 构建与包管理工具」分组，展示检测状态、同生态相关工具与相关工具安装入口；概览页同步按类别分组展示。
 - 统一展示每个工具链的安装位置、版本、来源（PATH / Lambda 托管 / 其他）与检测问题。
 - 安装、升级、卸载流程采用「计划 → 预览 → 应用 → 校验」模型：检测与计划阶段严格只读，所有变更先生成可审阅的计划。
 - 版本列表来自官方源（go.dev/dl、nodejs.org/dist、Adoptium API、rustup 稳定通道清单等），下载后校验 SHA-256 并原子解压到 Lambda 托管目录。
@@ -23,7 +25,8 @@
 - 支持手动方案（manual plan）：对需要系统包管理器或提权的安装/卸载操作，只展示命令而不自动执行，Lambda 从不自动提权。
 
 #### 镜像与配置管理
-- 动态配置目录：npm（`.npmrc`）、Cargo（`config.toml`）、Go（`go env`）、Maven（`settings.xml`），按工具链可用性自动发现。
+- 动态配置目录：npm（`.npmrc`）、pnpm（`config.yaml` / `auth.ini` / `rc` 中的 `registry`）、Cargo（`config.toml`）、Go（`go env`）、Maven（`settings.xml`）、Gradle（`init.d/lambda-repositories.gradle`），按工具链可用性自动发现；配置页侧边栏支持搜索与 `Ctrl+K` 聚焦。
+- pnpm 镜像支持官方源、npmmirror、腾讯云、华为云等预设，按 `PNPM_CONFIG_HOME`、`XDG_CONFIG_HOME/pnpm` 与平台默认目录自动定位配置目录（Windows 支持 `%VAR%` 展开），写入 YAML 或 INI 时保留 BOM、注释、认证条目与其他字段；尚无配置文件时按 `pnpm --version` 选择 pnpm 10 的 `rc` 或新版本的 `auth.ini`/`config.yaml`。Gradle 镜像通过受管初始化脚本在 `beforeSettings` / `beforeProject` 阶段重写 Maven Central 地址，支持切换与删除。
 - 内置常用镜像预设（npmmirror、rsproxy、goproxy.cn、阿里云 Maven 等），支持自定义值与预设组合。
 - 编辑时保留注释、未知字段与行尾风格；写入前自动生成配置快照，可在界面中查看并一键回滚。
 - 镜像连通性测试（HTTP 探测，展示状态码与延迟）。
@@ -40,6 +43,7 @@
 - 环境诊断（Doctor）：汇总检测错误、工具链问题、激活状态不一致、工作区路径有效性等，并按严重程度统计。
 - 任务中心：所有变更操作在后台任务中执行，支持实时进度、日志、取消，任务记录与日志持久化保存。
 - 桌面端：基于 Wails v3 的原生窗口，纯 HTML/CSS/ES 模块前端，无前端框架、无 Node 依赖；中文优先，深浅色主题默认跟随系统并支持跟随系统/深色/浅色三种模式实时切换；Windows 构建内嵌应用图标、DPI 感知清单与版本资源。
+- 桌面端交互优化：工具链页由横向标签改为可搜索侧边栏，支持 `Ctrl+K` 聚焦搜索、方向键导航、缓存检测结果与同生态相关工具跳转；相关工具表格展示受管状态并可直接跳转到对应构建工具；概览页新增 Maven、Gradle、CMake、vcpkg 标识与分组。
 - 命令行：`lambda` 提供完整功能（scan、install、upgrade、uninstall、config、deps、doctor、task 等），支持 `--json` 便于脚本集成。
 - 桌面端与命令行共享同一状态文件与引擎，可交替使用。
 

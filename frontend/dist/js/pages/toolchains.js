@@ -1,5 +1,7 @@
 // Toolchains page: per-provider detection, installation management (upgrade,
-// uninstall, activate), related tools and version-based installation.
+// uninstall, activate), related tools and version-based installation. The
+// provider selector is a searchable grouping sidebar so more providers can be
+// added without crowding the page header.
 
 import { html, toHtml } from '../html.js';
 import { icon } from '../icons.js';
@@ -20,7 +22,15 @@ import {
   formatTime,
   providerName,
   sourceLabel,
+  toolKindLabel,
 } from '../format.js';
+import {
+  ecosystemLabel,
+  filterProviders,
+  groupProviders,
+  providerEcosystem,
+  relatedProviders,
+} from '../providerfilter.js';
 import { onTaskFinished } from '../taskstore.js';
 import { filterVersions } from '../versionfilter.js';
 import { providerGlyph } from './overview.js';
@@ -33,12 +43,21 @@ export async function render(container, ctx) {
   let loadingDet = false;
   let detError = '';
   let providersError = '';
+  let providerQuery = '';
+  let revealActive = true;
+
+  // Cached detections power sidebar status dots and make provider switching
+  // instant; each scan is still refreshed in the background on switch.
+  const detectionCache = new Map();
+  const detectionErrors = new Map();
+  const scanSeq = new Map();
 
   // Installation version picker state.
   let versionsTarget = '';
   let versions = null;
   let versionsLoading = false;
   let versionsError = '';
+  let versionsSeq = 0;
   let selectedVersion = '';
   let versionQuery = '';
   let showAllVersions = false;
@@ -50,6 +69,83 @@ export async function render(container, ctx) {
 
   const info = () => providers.find((p) => p.id === current) || { id: current, name: providerName(current), description: '', capabilities: [] };
   const hasCap = (cap) => (info().capabilities || []).includes(cap);
+
+  // ---- Search & sidebar state ---------------------------------------------
+
+  function captureSidebarFocus() {
+    const active = document.activeElement;
+    if (active instanceof HTMLInputElement && active.getAttribute('data-provider-search') !== null) {
+      const start = active.selectionStart ?? active.value.length;
+      const end = active.selectionEnd ?? start;
+      return { type: 'search', start, end };
+    }
+    if (active instanceof Element) {
+      const item = active.closest('.provider-nav-item');
+      if (item) return { type: 'nav', id: item.getAttribute('data-provider') || '' };
+    }
+    return null;
+  }
+
+  function restoreSidebarFocus(saved) {
+    if (!saved) return;
+    if (saved.type === 'search') {
+      const input = container.querySelector('[data-provider-search]');
+      if (!(input instanceof HTMLInputElement)) return;
+      input.focus({ preventScroll: true });
+      try { input.setSelectionRange(saved.start, saved.end); } catch { /* ignore */ }
+      return;
+    }
+    if (saved.type === 'nav') {
+      for (const item of container.querySelectorAll('.provider-nav-item')) {
+        if (item.getAttribute('data-provider') === saved.id && item instanceof HTMLElement) {
+          item.focus({ preventScroll: true });
+          return;
+        }
+      }
+    }
+  }
+
+  function syncSearchTail() {
+    const input = container.querySelector('[data-provider-search]');
+    const clear = container.querySelector('[data-clear-provider-search]');
+    const kbd = container.querySelector('.provider-sidebar .search-kbd');
+    const field = container.querySelector('.provider-sidebar .search-field');
+    const hasValue = providerQuery.length > 0;
+    if (input instanceof HTMLInputElement && input.value !== providerQuery) input.value = providerQuery;
+    if (clear) clear.hidden = !hasValue;
+    if (kbd) kbd.hidden = hasValue;
+    if (field) field.classList.toggle('has-value', hasValue);
+  }
+
+  function updateProviderNav() {
+    const nav = container.querySelector('[data-provider-nav]');
+    if (nav) {
+      nav.innerHTML = toHtml(providerNavHtml());
+      if (providerQuery.trim().length > 0) nav.scrollTop = 0;
+      else scrollActiveIntoView(nav);
+    }
+    syncSearchTail();
+  }
+
+  function clearProviderSearch() {
+    providerQuery = '';
+    const input = container.querySelector('[data-provider-search]');
+    if (input instanceof HTMLInputElement) {
+      input.value = '';
+      input.focus({ preventScroll: true });
+    }
+    updateProviderNav();
+  }
+
+  function scrollActiveIntoView(nav) {
+    if (!nav) return;
+    const active = nav.querySelector('.provider-nav-item.active');
+    if (!(active instanceof HTMLElement)) return;
+    const top = active.offsetTop;
+    const bottom = top + active.offsetHeight;
+    if (top < nav.scrollTop + 4) nav.scrollTop = Math.max(0, top - 8);
+    else if (bottom > nav.scrollTop + nav.clientHeight - 4) nav.scrollTop = bottom - nav.clientHeight + 8;
+  }
 
   // ---- Data loading --------------------------------------------------------
 
@@ -68,70 +164,103 @@ export async function render(container, ctx) {
     } finally {
       loadingProviders = false;
     }
-    if (!current) {
+    if (!current || !providers.some((p) => p.id === current)) {
       const wanted = ctx.param && providers.some((p) => p.id === ctx.param) ? ctx.param : '';
       current = wanted || providers[0]?.id || '';
     }
-    if (current) await loadDetection(current, true);
+    if (current) await loadDetection(current, { spinner: true });
     else renderAll();
   }
 
-  async function loadDetection(provider, showSpinner) {
+  async function loadDetection(provider, { spinner = false, silent = false } = {}) {
     if (!provider) return;
-    if (showSpinner) {
+    const cached = detectionCache.get(provider) || null;
+    if (spinner) {
       loadingDet = true;
       detError = '';
-      if (detection && detection.provider !== provider) detection = null;
+      if (provider === current) detection = cached;
+      renderAll();
+    } else if (provider === current) {
+      loadingDet = !cached;
+      detection = cached;
+      detError = cached ? '' : (detectionErrors.get(provider) || '');
       renderAll();
     }
+
+    const seq = (scanSeq.get(provider) || 0) + 1;
+    scanSeq.set(provider, seq);
     try {
       const det = await api.scanProvider(provider);
-      if (!alive || provider !== current) return;
-      detection = det;
-      detError = '';
+      if (!alive || scanSeq.get(provider) !== seq) return;
+      detectionCache.set(provider, det);
+      detectionErrors.delete(provider);
+      if (provider === current) {
+        detection = det;
+        detError = '';
+        loadingDet = false;
+      }
     } catch (err) {
-      if (!alive || provider !== current) return;
-      detError = errorText(err);
-      detection = null;
+      if (!alive || scanSeq.get(provider) !== seq) return;
+      const msg = errorText(err);
+      detectionErrors.set(provider, msg);
+      if (provider === current) {
+        loadingDet = false;
+        if (!cached) {
+          detection = null;
+          detError = msg;
+        } else if (!silent) {
+          toast(`刷新检测失败：${msg}`, 'error', 5000);
+        }
+      }
     } finally {
-      if (provider === current) loadingDet = false;
-      renderAll();
+      if (alive && scanSeq.get(provider) === seq) renderAll();
     }
   }
 
   async function quietRefresh() {
     if (!alive || !current) return;
-    const provider = current;
-    try {
-      const det = await api.scanProvider(provider);
-      if (!alive || provider !== current) return;
-      detection = det;
-      renderAll();
-    } catch {
-      // Ignore quiet refresh failures.
-    }
+    await loadDetection(current, { spinner: false, silent: true });
   }
 
   async function switchProvider(id) {
     if (!id || id === current) return;
+    if (!providers.some((p) => p.id === id)) return;
     current = id;
-    detection = null;
-    loadingDet = true;
-    detError = '';
+    revealActive = true;
+    const cached = detectionCache.get(id) || null;
+    detection = cached;
+    detError = cached ? '' : (detectionErrors.get(id) || '');
+    loadingDet = !cached;
     versions = null;
     versionsTarget = '';
+    versionsLoading = false;
     versionsError = '';
+    versionsSeq += 1;
     selectedVersion = '';
     versionQuery = '';
     showAllVersions = false;
     try { history.replaceState(null, '', `#/toolchains/${encodeURIComponent(id)}`); } catch { /* ignore */ }
-    renderAll();
-    await loadDetection(id, false);
+    const view = container.closest('.view');
+    if (view) view.scrollTop = 0;
+    await loadDetection(id, { spinner: false, silent: true });
+  }
+
+  async function gotoProvider(id) {
+    if (!id || id === current) return;
+    if (!providers.some((p) => p.id === id)) {
+      toast(`未找到提供者 ${providerName(id)}`, 'warning');
+      return;
+    }
+    if (providerQuery && !filterProviders(providers, providerQuery).some((p) => p.id === id)) {
+      providerQuery = '';
+    }
+    await switchProvider(id);
   }
 
   async function loadVersions() {
     if (versionsLoading || !current) return;
     const provider = current;
+    const seq = ++versionsSeq;
     versionsLoading = true;
     versionsError = '';
     versionQuery = '';
@@ -139,7 +268,8 @@ export async function render(container, ctx) {
     renderAll();
     try {
       const list = await api.versions(provider);
-      if (!alive || provider !== current) return;
+      if (!alive || provider !== current || seq !== versionsSeq) return;
+      versionsError = '';
       versions = Array.isArray(list) ? list : [];
       versionsTarget = provider;
       if (versions.length === 0) {
@@ -150,15 +280,17 @@ export async function render(container, ctx) {
         selectedVersion = preferred.version;
       }
     } catch (err) {
-      if (!alive || provider !== current) return;
+      if (!alive || provider !== current || seq !== versionsSeq) return;
       versions = null;
       versionsTarget = '';
       selectedVersion = '';
       versionQuery = '';
       versionsError = errorText(err);
     } finally {
-      versionsLoading = false;
-      renderAll();
+      if (alive && provider === current && seq === versionsSeq) {
+        versionsLoading = false;
+        renderAll();
+      }
     }
   }
 
@@ -216,7 +348,7 @@ export async function render(container, ctx) {
                     ${!inst.active && !inst.selected ? badge('未激活', 'muted') : ''}
                   </div>
                 </td>
-                <td>${sourceLabel(inst.source)}</td>
+                <td class="nowrap">${sourceLabel(inst.source)}</td>
                 <td>
                   <div class="cell-path">${inst.executable || inst.path || '—'}</div>
                   ${inst.path && inst.executable && inst.path !== inst.executable ? html`<div class="cell-sub cell-path">${inst.path}</div>` : ''}
@@ -230,6 +362,14 @@ export async function render(container, ctx) {
       </div>`;
   }
 
+  function toolAction(tool) {
+    const targetId = String(tool.installProvider || '');
+    if (!targetId || targetId === current) return '';
+    if (!providers.some((p) => p.id === targetId)) return '';
+    const targetName = providerName(targetId);
+    return html`<button class="btn btn-ghost btn-xs" type="button" data-action="goto-provider" data-provider-id="${targetId}" title="切换到 ${targetName} 管理或安装">${icon('arrowRight', 12)}<span>管理 ${targetName}</span></button>`;
+  }
+
   function renderTools() {
     const tools = detection?.tools || [];
     if (tools.length === 0) return '';
@@ -238,22 +378,64 @@ export async function render(container, ctx) {
         <div class="card-head">
           <div>
             <div class="card-title">${icon('package', 17)}<span>相关工具</span><span class="count-pill">${tools.length}</span></div>
-            <div class="card-sub">属于该生态的包管理器、编译器或构建工具</div>
+            <div class="card-sub">属于该生态的包管理器、编译器或构建工具${tools.some((t) => t.installProvider) ? '；部分工具可直接在 Lambda 中安装和管理' : ''}</div>
           </div>
         </div>
         <div class="table-wrap">
           <table class="data-table">
-            <thead><tr><th>名称</th><th>类型</th><th>版本</th><th>路径</th></tr></thead>
+            <thead><tr><th>名称</th><th>类型</th><th>版本</th><th>路径</th><th class="col-actions">操作</th></tr></thead>
             <tbody>
-              ${tools.map((tool) => html`
-                <tr>
-                  <td class="cell-main">${tool.name || tool.id}</td>
-                  <td><span class="tag tag-muted">${tool.kind || '工具'}</span></td>
-                  <td class="mono">${tool.version || '—'}</td>
-                  <td><span class="cell-path">${tool.path || '—'}</span></td>
-                </tr>`)}
+              ${tools.map((tool) => {
+                const action = toolAction(tool);
+                return html`
+                  <tr>
+                    <td>
+                      <div class="row" style="gap:6px">
+                        <span class="cell-main">${tool.name || tool.id}</span>
+                        ${tool.managed ? badge('受管', 'info') : ''}
+                      </div>
+                    </td>
+                    <td><span class="tag tag-muted">${toolKindLabel(tool.kind)}</span></td>
+                    <td class="mono">${tool.version || '—'}</td>
+                    <td><span class="cell-path">${tool.path || '—'}</span></td>
+                    <td class="col-actions">${action || html`<span class="muted">—</span>`}</td>
+                  </tr>`;
+              })}
             </tbody>
           </table>
+        </div>
+      </section>`;
+  }
+
+  function renderRelatedProviders() {
+    const related = relatedProviders(providers, current);
+    if (related.length === 0) return '';
+    const meta = providers.find((p) => p.id === current) || info();
+    const eco = ecosystemLabel(providerEcosystem(meta));
+    return html`
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">${icon('plus', 17)}<span>同生态相关工具</span><span class="count-pill">${related.length}</span></div>
+            <div class="card-sub">与 ${meta.name || providerName(current)} 配合使用的${eco ? ` ${eco} ` : ''}生态工具，可直接切换管理或安装。</div>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="related-providers">
+            ${related.map((p) => {
+              const cached = detectionCache.get(p.id);
+              const status = cached ? (cached.found ? badge('已检测到', 'ok', 'check') : badge('未检测到', 'muted')) : '';
+              return html`
+                <button class="related-provider" type="button" data-action="goto-provider" data-provider-id="${p.id}">
+                  ${providerGlyph(p.id)}
+                  <span class="grow">
+                    <span class="related-provider-name"><span>${p.name || providerName(p.id)}</span>${status}</span>
+                    <span class="related-provider-desc">${p.description || '点击切换并管理该工具'}</span>
+                  </span>
+                  <span class="related-provider-go">${icon('arrowRight', 15)}</span>
+                </button>`;
+            })}
+          </div>
         </div>
       </section>`;
   }
@@ -272,10 +454,17 @@ export async function render(container, ctx) {
       </div>`;
   }
 
+  function refreshButtonHtml() {
+    if (loadingDet) {
+      return html`<button class="btn btn-ghost btn-sm" type="button" data-action="rescan" disabled><span class="spinner spinner-sm" aria-hidden="true"></span><span>刷新中…</span></button>`;
+    }
+    return html`<button class="btn btn-ghost btn-sm" type="button" data-action="rescan">${icon('refresh', 14)}<span>刷新检测</span></button>`;
+  }
+
   function renderDetectionCard() {
     const meta = info();
     const caps = meta.capabilities || [];
-    if (loadingDet || (!detection && !detError)) {
+    if (!detection && (loadingDet || !detError)) {
       return html`
         <section class="card">
           <div class="card-head">
@@ -285,7 +474,7 @@ export async function render(container, ctx) {
           ${loadingBlock(`正在检测 ${meta.name || providerName(current)}…`)}
         </section>`;
     }
-    if (detError) {
+    if (!detection && detError) {
       return html`
         <section class="card">
           <div class="card-head">
@@ -319,7 +508,7 @@ export async function render(container, ctx) {
           </div>
           <div class="row">
             ${hasActivation ? html`<button class="btn btn-ghost btn-sm" type="button" data-action="deactivate">${icon('shield', 14)}<span>移除激活</span></button>` : ''}
-            <button class="btn btn-ghost btn-sm" type="button" data-action="rescan">${icon('refresh', 14)}<span>刷新检测</span></button>
+            ${refreshButtonHtml()}
           </div>
         </div>
         ${det.error ? html`<div class="card-body" style="padding-bottom:0">${errorBanner(det.error, '检测提示')}</div>` : ''}
@@ -498,6 +687,70 @@ export async function render(container, ctx) {
       </section>`;
   }
 
+  // ---- Sidebar rendering ---------------------------------------------------
+
+  function providerNavItem(p) {
+    const active = p.id === current;
+    const cached = detectionCache.get(p.id);
+    const failed = !cached && detectionErrors.has(p.id);
+    let status = '';
+    if (cached) {
+      status = cached.found
+        ? html`<span class="nav-status nav-status-ok" title="已检测到安装">${icon('check', 12)}<span class="sr-only">已检测到安装</span></span>`
+        : html`<span class="nav-status nav-status-idle" title="未检测到安装"><span class="dot dot-ring" aria-hidden="true"></span><span class="sr-only">未检测到安装</span></span>`;
+    } else if (failed) {
+      status = html`<span class="nav-status nav-status-danger" title="检测失败">${icon('alert', 12)}<span class="sr-only">检测失败</span></span>`;
+    } else if (active && (loadingDet || loadingProviders)) {
+      status = html`<span class="spinner spinner-xs" aria-hidden="true"></span>`;
+    }
+    const desc = String(p.description || '').trim();
+    const fallback = p.ecosystem ? `${ecosystemLabel(p.ecosystem)} 生态` : '';
+    return html`
+      <button class="provider-nav-item ${active ? 'active' : ''}" type="button" data-provider="${p.id}" aria-current="${active ? 'true' : 'false'}" title="${desc || fallback || providerName(p.id)}">
+        ${providerGlyph(p.id)}
+        <span class="provider-nav-text">
+          <span class="provider-nav-name">${p.name || providerName(p.id)}</span>
+          <span class="provider-nav-desc">${desc || fallback || '工具链提供者'}</span>
+        </span>
+        <span class="provider-nav-status">${status}</span>
+      </button>`;
+  }
+
+  function providerNavHtml() {
+    const groups = groupProviders(providers, providerQuery);
+    if (groups.length === 0) {
+      return html`
+        <div class="provider-nav-empty">
+          <div class="empty-icon">${icon('search', 22)}</div>
+          <div class="empty-title">没有匹配的工具</div>
+          <div class="empty-desc">没有找到与“${providerQuery.trim()}”匹配的提供者，试试名称、生态（如 java、cpp）或“构建”。</div>
+          <button class="btn btn-ghost btn-sm" type="button" data-action="clear-provider-search">${icon('close', 14)}<span>清空搜索</span></button>
+        </div>`;
+    }
+    return html`${groups.map((group) => html`
+      <div class="provider-group">
+        <div class="provider-group-label"><span>${group.label}</span><span class="provider-group-count">${group.providers.length}</span></div>
+        ${group.providers.map((p) => providerNavItem(p))}
+      </div>`)}`;
+  }
+
+  function renderSidebar() {
+    const hasValue = providerQuery.length > 0;
+    return html`
+      <aside class="card provider-sidebar" aria-label="工具链与构建工具">
+        <div class="provider-sidebar-head">
+          <div class="card-title">${icon('toolchains', 17)}<span>工具链与工具</span><span class="count-pill">${providers.length}</span></div>
+          <div class="search-field ${hasValue ? 'has-value' : ''}">
+            <span class="search-icon">${icon('search', 15)}</span>
+            <input class="input input-sm search-input" type="search" value="${providerQuery}" placeholder="搜索工具链或工具…" data-provider-search data-page-search autocomplete="off" spellcheck="false" aria-label="搜索工具链与构建工具">
+            <kbd class="search-kbd" ${hasValue ? 'hidden' : ''}>Ctrl K</kbd>
+            <button class="icon-btn btn-sm search-clear" type="button" data-action="clear-provider-search" data-clear-provider-search title="清空搜索" aria-label="清空搜索" ${hasValue ? '' : 'hidden'}>${icon('close', 14)}</button>
+          </div>
+        </div>
+        <div class="provider-nav" data-provider-nav>${providerNavHtml()}</div>
+      </aside>`;
+  }
+
   function renderAll() {
     if (!alive) return;
     if (loadingProviders && providers.length === 0) {
@@ -511,20 +764,34 @@ export async function render(container, ctx) {
       return;
     }
 
+    const savedFocus = captureSidebarFocus();
+    const oldNav = container.querySelector('[data-provider-nav]');
+    const savedNavScroll = oldNav ? oldNav.scrollTop : 0;
+
     container.innerHTML = toHtml(html`
-      <div class="provider-tabs">
-        ${providers.map((p) => {
-          const det = detection && detection.provider === p.id ? detection : null;
-          return html`
-            <button class="provider-tab ${p.id === current ? 'active' : ''}" type="button" data-provider="${p.id}">
-              <span>${p.name || providerName(p.id)}</span>
-              ${det ? html`<span class="dot ${det.found ? 'dot-ok' : 'dot-muted'}"></span>` : ''}
-            </button>`;
-        })}
-      </div>
-      ${renderDetectionCard()}
-      ${renderTools()}
-      ${renderInstallCard()}`);
+      <div class="toolchains-split">
+        ${renderSidebar()}
+        <div class="stack toolchains-main">
+          ${renderDetectionCard()}
+          ${renderRelatedProviders()}
+          ${renderTools()}
+          ${renderInstallCard()}
+        </div>
+      </div>`);
+
+    const newNav = container.querySelector('[data-provider-nav]');
+    if (newNav) {
+      if (revealActive) {
+        revealActive = false;
+        scrollActiveIntoView(newNav);
+      } else {
+        newNav.scrollTop = savedNavScroll;
+      }
+    } else {
+      revealActive = false;
+    }
+    restoreSidebarFocus(savedFocus);
+    if (container.querySelector('[data-provider-search]')) ctx.searchReady?.();
   }
 
   function showDetails(inst) {
@@ -587,10 +854,21 @@ export async function render(container, ctx) {
 
     switch (action) {
       case 'reload-providers':
+        detection = null;
+        detError = '';
+        detectionCache.clear();
+        detectionErrors.clear();
+        scanSeq.clear();
         await loadProviders();
         break;
+      case 'clear-provider-search':
+        clearProviderSearch();
+        break;
+      case 'goto-provider':
+        await gotoProvider(actionBtn.getAttribute('data-provider-id') || '');
+        break;
       case 'rescan':
-        await loadDetection(current, true);
+        await loadDetection(current, { spinner: true });
         break;
       case 'deactivate':
         await planAndShow(actionBtn, '正在生成方案…', () => api.planDeactivate(current));
@@ -647,6 +925,11 @@ export async function render(container, ctx) {
   container.addEventListener('input', (ev) => {
     const target = ev.target;
     if (!(target instanceof HTMLInputElement)) return;
+    if (target.matches('[data-provider-search]')) {
+      providerQuery = target.value;
+      updateProviderNav();
+      return;
+    }
     if (!target.matches('[data-version-search]')) return;
     versionQuery = target.value;
     showAllVersions = false;
@@ -670,8 +953,36 @@ export async function render(container, ctx) {
   });
 
   container.addEventListener('keydown', (ev) => {
-    if (ev.key !== 'Enter' && ev.key !== ' ') return;
+    if (ev.isComposing || ev.key === 'Process' || ev.keyCode === 229) return;
     const target = ev.target instanceof Element ? ev.target : null;
+
+    if (target && target.matches('[data-provider-search]')) {
+      if (ev.key === 'Escape' && providerQuery) {
+        ev.preventDefault();
+        clearProviderSearch();
+        return;
+      }
+      if (ev.key === 'ArrowDown') {
+        const first = container.querySelector('.provider-nav-item');
+        if (first instanceof HTMLElement) {
+          ev.preventDefault();
+          first.focus();
+        }
+        return;
+      }
+    }
+
+    const navItem = target?.closest('.provider-nav-item');
+    if (navItem && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp')) {
+      ev.preventDefault();
+      const items = Array.from(container.querySelectorAll('.provider-nav-item'));
+      const index = items.indexOf(navItem);
+      const next = items[index + (ev.key === 'ArrowDown' ? 1 : -1)];
+      if (next instanceof HTMLElement) next.focus();
+      return;
+    }
+
+    if (ev.key !== 'Enter' && ev.key !== ' ') return;
     const row = target?.closest('.version-row');
     if (row) {
       ev.preventDefault();
@@ -690,9 +1001,10 @@ export async function render(container, ctx) {
   });
 
   if (ctx.param && providers.some((p) => p.id === ctx.param)) current = ctx.param;
-  if (providers.length > 0 && current) {
+  if (providers.length > 0) {
     loadingProviders = false;
-    await loadDetection(current, true);
+    if (!current) current = providers[0].id;
+    await loadDetection(current, { spinner: true });
   } else {
     await loadProviders();
   }
@@ -703,4 +1015,3 @@ export async function render(container, ctx) {
     offFinish();
   };
 }
-

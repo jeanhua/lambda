@@ -363,10 +363,11 @@ type jdkToolSpec struct {
 }
 
 type buildToolSpec struct {
-	id   string
-	name string
-	args []string
-	re   *regexp.Regexp
+	id              string
+	name            string
+	args            []string
+	re              *regexp.Regexp
+	installProvider string
 }
 
 func detectTools(ctx context.Context, rt *core.Runtime, goos, baseJDK string) ([]domain.Tool, error) {
@@ -389,8 +390,8 @@ func detectTools(ctx context.Context, rt *core.Runtime, goos, baseJDK string) ([
 		}
 	}
 	buildTools := []buildToolSpec{
-		{id: "mvn", name: "Apache Maven", args: []string{"-version"}, re: mavenVersionRe},
-		{id: "gradle", name: "Gradle", args: []string{"--version"}, re: gradleVersionRe},
+		{id: "mvn", name: "Apache Maven", args: []string{"-version"}, re: mavenVersionRe, installProvider: domain.ProviderMaven},
+		{id: "gradle", name: "Gradle", args: []string{"--version"}, re: gradleVersionRe, installProvider: domain.ProviderGradle},
 	}
 	for _, spec := range buildTools {
 		tool, ok := detectBuildTool(ctx, rt, goos, baseJDK, spec)
@@ -478,11 +479,13 @@ func detectBuildTool(ctx context.Context, rt *core.Runtime, goos, baseJDK string
 	})
 	version := parseToolVersion(combineOutput(res.Stdout, res.Stderr), spec.re)
 	return domain.Tool{
-		ID:       spec.id,
-		Name:     spec.name,
-		Kind:     "build",
-		Version:  version,
-		Path:     command,
-		Provider: providerID,
+		ID:              spec.id,
+		Name:            spec.name,
+		Kind:            "build",
+		Version:         version,
+		Path:            command,
+		Provider:        providerID,
+		InstallProvider: spec.installProvider,
+		Managed:         isManagedPath(rt, command),
 	}, true
 }

@@ -4,10 +4,12 @@ package fetch
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"net/http"
 	"os"
@@ -77,6 +79,10 @@ func GetJSON(ctx context.Context, client *http.Client, url string, maxBytes int6
 // DownloadOptions configures verified download behavior.
 type DownloadOptions struct {
 	ExpectedSHA256 string
+	// ExpectedSHA512 is used by upstreams (such as Apache Maven) that publish
+	// SHA-512 checksums instead of SHA-256. Both checksums are enforced when
+	// both are supplied.
+	ExpectedSHA512 string
 	ExpectedSize   int64
 	// Progress receives bytes downloaded and total size (-1 if unknown).
 	Progress func(done, total int64)
@@ -84,35 +90,60 @@ type DownloadOptions struct {
 
 // SHA256File computes the lowercase SHA-256 of a file.
 func SHA256File(path string) (string, error) {
+	return hashFile(path, "sha256")
+}
+
+// SHA512File computes the lowercase SHA-512 of a file.
+func SHA512File(path string) (string, error) {
+	return hashFile(path, "sha512")
+}
+
+func hashFile(path, algorithm string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return "", err
 	}
 	defer f.Close()
-	h := sha256.New()
+	var h hash.Hash
+	if algorithm == "sha512" {
+		h = sha512.New()
+	} else {
+		h = sha256.New()
+	}
 	if _, err := io.Copy(h, f); err != nil {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func hashMatches(path, expected string) bool {
-	if strings.TrimSpace(expected) == "" {
+func hashMatches(path, expectedSHA256, expectedSHA512 string) bool {
+	expected256 := strings.ToLower(strings.TrimSpace(expectedSHA256))
+	expected512 := strings.ToLower(strings.TrimSpace(expectedSHA512))
+	if expected256 == "" && expected512 == "" {
 		return false
 	}
-	got, err := SHA256File(path)
-	if err != nil {
-		return false
+	if expected256 != "" {
+		got, err := SHA256File(path)
+		if err != nil || got != expected256 {
+			return false
+		}
 	}
-	return strings.EqualFold(got, strings.TrimSpace(expected))
+	if expected512 != "" {
+		got, err := SHA512File(path)
+		if err != nil || got != expected512 {
+			return false
+		}
+	}
+	return true
 }
 
-// DownloadFile downloads url to dest, verifies the checksum and atomically
+// DownloadFile downloads url to dest, verifies the checksum(s) and atomically
 // moves it into place. If dest already exists with the expected checksum the
 // download is skipped.
 func DownloadFile(ctx context.Context, client *http.Client, url, dest string, opts DownloadOptions) error {
-	expected := strings.ToLower(strings.TrimSpace(opts.ExpectedSHA256))
-	if expected != "" && hashMatches(dest, expected) {
+	expected256 := strings.ToLower(strings.TrimSpace(opts.ExpectedSHA256))
+	expected512 := strings.ToLower(strings.TrimSpace(opts.ExpectedSHA512))
+	if hashMatches(dest, expected256, expected512) {
 		if opts.Progress != nil {
 			if info, err := os.Stat(dest); err == nil {
 				opts.Progress(info.Size(), info.Size())
@@ -151,7 +182,11 @@ func DownloadFile(ctx context.Context, client *http.Client, url, dest string, op
 			_ = os.Remove(tmpName)
 		}
 	}()
-	h := sha256.New()
+	h256 := sha256.New()
+	var h512 hash.Hash
+	if expected512 != "" {
+		h512 = sha512.New()
+	}
 	buf := make([]byte, 256*1024)
 	var done int64
 	for {
@@ -165,7 +200,10 @@ func DownloadFile(ctx context.Context, client *http.Client, url, dest string, op
 				_ = tmp.Close()
 				return wErr
 			}
-			_, _ = h.Write(buf[:n])
+			_, _ = h256.Write(buf[:n])
+			if h512 != nil {
+				_, _ = h512.Write(buf[:n])
+			}
 			done += int64(n)
 			if opts.Progress != nil {
 				opts.Progress(done, total)
@@ -189,9 +227,15 @@ func DownloadFile(ctx context.Context, client *http.Client, url, dest string, op
 	if opts.ExpectedSize > 0 && done != opts.ExpectedSize && total == opts.ExpectedSize {
 		return fmt.Errorf("下载大小不匹配: 期望 %d 字节，实际 %d 字节", opts.ExpectedSize, done)
 	}
-	got := hex.EncodeToString(h.Sum(nil))
-	if expected != "" && got != expected {
-		return fmt.Errorf("SHA-256 校验失败: 期望 %s，实际 %s", expected, got)
+	got256 := hex.EncodeToString(h256.Sum(nil))
+	if expected256 != "" && got256 != expected256 {
+		return fmt.Errorf("SHA-256 校验失败: 期望 %s，实际 %s", expected256, got256)
+	}
+	if expected512 != "" {
+		got512 := hex.EncodeToString(h512.Sum(nil))
+		if got512 != expected512 {
+			return fmt.Errorf("SHA-512 校验失败: 期望 %s，实际 %s", expected512, got512)
+		}
 	}
 	_ = os.Chmod(tmpName, 0o644)
 	if err := os.Rename(tmpName, dest); err != nil {

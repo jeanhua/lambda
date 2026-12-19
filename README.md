@@ -7,9 +7,9 @@ Lambda 是一个模块化、可扩展的本地开发工具链管理器，同时�
 
 它可以帮你：
 
-- 🔍 **一键检测**本机的 Go、Rust、Node.js、Java、C/C++ 工具链，以及 npm、cargo、mvn、gradle、cmake、ninja、make、msbuild、ccache 等配套工具；
-- 📦 **一键安装、升级、卸载**工具链（全部来自官方源并校验 SHA-256）；
-- 🪞 **管理镜像与配置**：npm、Cargo、Go、Maven 的常用镜像预设、自定义值、连通性测试；
+- 🔍 **一键检测**本机的 Go、Rust、Node.js、Java、C/C++ 工具链，以及 Maven、Gradle、CMake、vcpkg 等构建工具，还有 npm、cargo、mvn、gradle、cmake、ninja、make、msbuild、ccache 等配套工具；
+- 📦 **一键安装、升级、卸载**语言工具链与构建工具（全部来自官方源并校验 SHA-256 / SHA-512）；
+- 🪞 **管理镜像与配置**：npm、pnpm、Cargo、Go、Maven、Gradle 的常用镜像预设、自定义值、连通性测试；
 - 🗂 **管理依赖与磁盘占用**：查看并清理 Go/npm/Cargo/Maven/Gradle 缓存、全局 npm 包、Cargo 全局工具、工作区项目产物，支持隔离区恢复与缓存迁移；
 - 🩺 **健康诊断**：检查 PATH、环境变量、激活状态、配置与检测异常；
 - 🧾 **任务中心**：所有修改操作都先生成可审阅的方案，再在后台任务中执行，提供实时进度、日志、取消与历史记录。
@@ -29,11 +29,11 @@ Lambda 不会在「检测」或「生成方案」阶段修改任何东西。
 - **可逆的用户环境修改**：激活工具链通过 Windows 注册表（`HKCU`）或 Unix 受管 `env.sh` 与带标记的 shell 配置块完成，修改前自动备份，停用/切换时清理旧条目。
 - **受保护路径**：拒绝清理根目录、用户主目录、Lambda 数据/配置/托管目录以及其上级目录。
 - **隔离区**：默认清理是移入隔离区而非永久删除；永久删除必须显式确认并标记为破坏性操作。
-- **配置快照**：修改 `.npmrc`、`config.toml`、`settings.xml`、`go env` 前自动快照，可随时回滚；恢复前还会再次快照当前内容。
+- **配置快照**：修改 `.npmrc`、pnpm 配置、`config.toml`、`settings.xml`、Gradle 初始化脚本、`go env` 前自动快照，可随时回滚；恢复前还会再次快照当前内容。
 - **保留未知内容**：配置编辑保留注释、未知字段、认证条目与行尾风格。
 - **敏感信息保护**：日志、方案与配置导出默认遮盖敏感字段（如令牌）；只有显式 `--include-secrets` 才会导出。
 - **仅扫描你添加的工作区**：项目产物扫描只发生在用户显式配置的工作区根目录，且不跟随符号链接。
-- **下载与解压安全**：官方源下载、SHA-256 校验、原子落盘；压缩包解压拒绝路径穿越、绝对路径与越界符号链接。
+- **下载与解压安全**：官方源下载、SHA-256 / SHA-512 校验、原子落盘；压缩包解压拒绝路径穿越、绝对路径与越界符号链接。
 - **受控的包管理**：全局包通过 `npm uninstall -g` / `cargo uninstall` 等原生包管理器命令操作，绝不直接删除全局包目录。
 
 ## 支持的工具链
@@ -42,11 +42,20 @@ Lambda 不会在「检测」或「生成方案」阶段修改任何东西。
 | --- | --- | --- | --- | --- | --- | --- |
 | **Go** (`go`) | ✅ PATH、`GOROOT`、常见位置、Lambda 托管 | ✅ go.dev/dl，托管安装 + 激活 | ✅ `go env`（GOPROXY/GOSUMDB/GOPRIVATE） | ✅ 模块缓存、构建缓存（可迁移）、GOBIN 工具 | —（GOBIN 工具在存储页展示） | ✅ |
 | **Rust** (`rust`) | ✅ PATH、`~/.cargo`、`rustup`、`RUSTUP_HOME`、Lambda 托管 | ✅ rustup 稳定通道，管理 rustup/cargo 目录 | ✅ `config.toml` 镜像（crates.io 替换源） | ✅ registry/git/bin 缓存 | ✅ `cargo install` 全局工具卸载/升级 | ✅ |
-| **Node.js** (`node`) | ✅ PATH、nvm/fnm/volta 常见位置、Lambda 托管；npm/pnpm/yarn | ✅ nodejs.org/dist（含 LTS），托管安装 | ✅ `.npmrc`（registry/proxy） | ✅ npm 缓存（可迁移）、pnpm/yarn 缓存 | ✅ `npm ls -g`、通过 npm 卸载/升级 | ✅ |
+| **Node.js** (`node`) | ✅ PATH、nvm/fnm/volta 常见位置、Lambda 托管；npm/pnpm/yarn | ✅ nodejs.org/dist（含 LTS），托管安装 | ✅ `.npmrc`（registry/proxy）与 pnpm 配置（registry） | ✅ npm 缓存（可迁移）、pnpm/yarn 缓存 | ✅ `npm ls -g`、通过 npm 卸载/升级 | ✅ |
 | **Java** (`java`) | ✅ PATH、`JAVA_HOME`、常见安装目录、SDKMAN、jabba、Lambda 托管；mvn/gradle | ✅ Adoptium Temurin API | ✅ Maven `settings.xml` 镜像 | ✅ `~/.m2/repository`、`~/.gradle/caches` | —（由 Maven/Gradle 管理） | ✅ |
-| **C/C++** (`cpp`) | ✅ gcc/g++/clang/clang++/cl、vswhere 定位 MSVC；cmake/ninja/make/msbuild/ccache | ⚠️ 组件目标 + 手动方案（winget/brew/apt 等） | — | — | — | ✅ |
+| **C/C++** (`cpp`) | ✅ gcc/g++/clang/clang++/cl、vswhere 定位 MSVC；cmake/ninja/make/msbuild/ccache/vcpkg | ⚠️ 组件目标 + 手动方案（winget/brew/apt 等） | — | — | — | ✅ |
+| **Apache Maven** (`maven`) | ✅ PATH、`MAVEN_HOME` / `M2_HOME`、SDKMAN、Homebrew、Program Files、Lambda 托管 | ✅ Maven Central 元数据 + Apache 官方发行包（SHA-512，主站失败时回退 archive） | —（镜像由 Java provider 的 `settings.xml` 管理） | — | — | ✅（含 JDK 依赖与激活一致性检查） |
+| **Gradle** (`gradle`) | ✅ PATH、`GRADLE_HOME`、SDKMAN、Homebrew、Program Files、Lambda 托管 | ✅ services.gradle.org 版本清单 + 官方分发包（SHA-256） | ✅ `~/.gradle/init.d/lambda-repositories.gradle`（Maven Central 镜像重写） | — | — | ✅（含 JDK 依赖与激活一致性检查） |
+| **CMake** (`cmake`) | ✅ PATH、Homebrew、Program Files、`/Applications/CMake.app`、`/usr`、`/usr/local`、Lambda 托管 | ✅ GitHub Release 标签 + 官方发行包（SHA-256） | — | — | — | ✅ |
+| **vcpkg** (`vcpkg`) | ✅ PATH、`VCPKG_ROOT`、常见目录、Lambda 托管 | ✅ GitHub 标签与提交校验，浅克隆固定标签后运行官方 bootstrap（需要 git） | — | — | — | ✅ |
 
-> 说明：C/C++ 工具链通常由系统包管理器或 Visual Studio Build Tools 管理，Lambda 不会自动提权或静默修改系统，因此提供组件目标（推荐 / MSVC / LLVM / CMake / Ninja / GCC）与需要你手动执行的安装、升级、卸载命令（手动方案），并支持激活（PATH）与诊断。其他工具链或版本管理器（Python、.NET、Deno 等）可通过 Provider SPI 增量扩展，见 [docs/PROVIDERS.md](docs/PROVIDERS.md)。
+> 说明：
+> - C/C++ 工具链通常由系统包管理器或 Visual Studio Build Tools 管理，Lambda 不会自动提权或静默修改系统，因此提供组件目标（推荐 / MSVC / LLVM / CMake / Ninja / GCC）与需要你手动执行的安装、升级、卸载命令（手动方案），并支持激活（PATH）与诊断。CMake 与 vcpkg 则作为独立构建工具由 Lambda 直接检测、安装、升级和卸载。
+> - Maven 与 Gradle 需要可用的 JDK 才能运行；检测到安装但缺少 JDK 时，Doctor 会给出提示。Gradle 配置通过在 `init.d` 写入受管初始化脚本，将 Maven Central 镜像地址重写到 `beforeSettings` / `beforeProject`，删除或切换镜像时会清理该脚本。
+> - pnpm 配置会按 `PNPM_CONFIG_HOME`（Windows 下支持 `%VAR%` 展开）、`$XDG_CONFIG_HOME/pnpm` 与平台默认目录（macOS `~/Library/Preferences/pnpm`、Windows `%LOCALAPPDATA%\pnpm\config` 等）自动定位配置目录，在 `config.yaml` / `auth.ini` / `rc` 中保留注释、认证条目与其他字段，仅更新 `registry`。目录中尚无 pnpm 配置文件时会探测 `pnpm --version`：pnpm 10 及更早版本优先写入 `rc`，较新版本写入 `auth.ini`/`config.yaml`；已有配置文件时沿用原文件。
+> - CMake 在 macOS 上安装官方 `CMake.app` 发行包时会自动展开 `CMake.app/Contents`，保持与 Linux/Windows 一致的 `<安装目录>/bin/cmake` 布局。
+> - 其他工具链或版本管理器（Python、.NET、Deno 等）可通过 Provider SPI 增量扩展，见 [docs/PROVIDERS.md](docs/PROVIDERS.md)。
 
 ## 安装
 
@@ -77,9 +86,9 @@ Windows 上桌面端需要 WebView2 Runtime（Windows 11 通常已预装），�
 
 启动 `lambda-gui` 后，左侧导航包含：
 
-- **概览**：工具链数量、告警、快捷操作；
-- **工具链**：检测结果、版本列表、安装/升级/卸载/激活/停用、可用更新；
-- **镜像与配置**：动态表单、预设、连通性测试、快照回滚、导出/导入迁移包；
+- **概览**：按「语言工具链 / 构建与包管理工具」分组展示工具状态、告警与快捷操作；
+- **工具链**：左侧可搜索的提供者侧边栏（支持 `Ctrl+K` 聚焦搜索、方向键切换），右侧展示检测结果、同生态相关工具、相关安装/升级/卸载/激活/停用、可用更新以及版本安装；
+- **镜像与配置**：左侧按工具分组的配置目标列表（支持搜索与 `Ctrl+K`）、动态表单、预设、连通性测试、快照回滚、导出/导入迁移包；
 - **依赖与空间**：存储占用、全局包、工作区目录、隔离区、清理与迁移；
 - **健康诊断**：Doctor 发现与建议；
 - **任务与日志**：实时进度、日志与历史；
@@ -183,7 +192,7 @@ internal/
   engine/             编排核心：检测、安装、激活、配置、依赖、隔离、迁移、诊断、任务
   providers/
     all/              内置 provider 聚合注册
-    golang/ rust/ node/ java/ cpp/
+    golang/ rust/ node/ java/ cpp/ buildtools/
   fetch/              经校验的 HTTP 下载与安全归档解压
   fsutil/             原子写入、复制、测量、只读安全删除
   platform/           OS 路径、进程执行、系统/环境代理发现、用户环境修改（注册表 / shell 配置块）
@@ -211,7 +220,7 @@ make bindings     # 重新生成 Wails JS 绑定（需要 wails3 CLI）
 make verify       # fmt 检查 + vet + test
 ```
 
-- 新增工具链：实现 `internal/core/provider.go` 中的接口并在 `internal/providers/all` 注册，详见 [docs/PROVIDERS.md](docs/PROVIDERS.md)。
+- 新增工具链或构建工具：实现 `internal/core/provider.go` 中的接口并在 `internal/providers/all` 注册，详见 [docs/PROVIDERS.md](docs/PROVIDERS.md)。在 `Info()` 中设置 `Category`（`toolchain` / `tool`）与 `Ecosystem` 后，前端会自动归入对应的侧边栏分组并展示同生态相关工具。
 - 架构说明：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 - 发布流程：[docs/RELEASING.md](docs/RELEASING.md)。
 - 贡献指南：[CONTRIBUTING.md](CONTRIBUTING.md)。

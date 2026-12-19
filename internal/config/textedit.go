@@ -54,8 +54,19 @@ func stripLineEnding(line string) string {
 	return strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
 }
 
+// splitLeadingBOM separates a leading UTF-8 BOM from content so parsers can
+// treat it as encoding metadata while writers preserve it.
+func splitLeadingBOM(s string) (bom, body string) {
+	const bomUTF8 = "\ufeff"
+	if strings.HasPrefix(s, bomUTF8) {
+		return bomUTF8, s[len(bomUTF8):]
+	}
+	return "", s
+}
+
 // parseKeyValueLine parses "key=value" or "key = value" style lines.
 func parseKeyValueLine(line, sep string) (key, value string, ok bool) {
+	_, line = splitLeadingBOM(line)
 	trimmed := strings.TrimSpace(line)
 	if trimmed == "" || strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, ";") || strings.HasPrefix(trimmed, "[") {
 		return "", "", false
@@ -81,6 +92,7 @@ func parseKeyValueLine(line, sep string) (key, value string, ok bool) {
 // preserving comments, unrelated keys, ordering and line endings. Missing keys
 // with non-nil values are appended in sorted key order.
 func UpdateKeyValueLines(content string, updates []KeyUpdate) string {
+	bom, content := splitLeadingBOM(content)
 	newline := "\n"
 	if strings.Contains(content, "\r\n") {
 		newline = "\r\n"
@@ -128,7 +140,7 @@ func UpdateKeyValueLines(content string, updates []KeyUpdate) string {
 	if added && !strings.HasSuffix(result, "\n") {
 		result += newline
 	}
-	return result
+	return bom + result
 }
 
 // fileEditPlan builds a plan that atomically writes newContent to path.
@@ -154,6 +166,39 @@ func fileEditPlan(provider, path, title, summary string, newContent []byte, warn
 		}
 		rep.Progress(100, "配置已写入")
 		return domain.PlanResult{Message: "配置已更新", ChangedPaths: []string{path}}, nil
+	})
+	plan.SnapshotPaths = []string{path}
+	return plan
+}
+
+// fileDeletePlan builds a plan that removes a Lambda-managed configuration
+// file (for example when restoring a tool's official defaults). The file is
+// snapshotted before removal so the change can be undone.
+func fileDeletePlan(provider, path, title, summary string, extraSteps []domain.PlanStep) *planner.Plan {
+	steps := append([]domain.PlanStep(nil), extraSteps...)
+	steps = append(steps, planner.Step("删除托管配置文件", "config", path, "low", "永久删除该文件；修改前会自动创建快照，可通过快照恢复。"))
+	plan := planner.New(domain.Plan{
+		Provider:          provider,
+		Operation:         "config.apply",
+		Title:             title,
+		Summary:           summary,
+		Steps:             steps,
+		TargetDescription: path,
+	}, func(ctx context.Context, rep planner.Reporter) (domain.PlanResult, error) {
+		rep.Progress(0, "正在移除配置...")
+		if err := ctx.Err(); err != nil {
+			return domain.PlanResult{}, err
+		}
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return domain.PlanResult{}, err
+		}
+		if _, err := os.Stat(path); err == nil {
+			return domain.PlanResult{}, fmt.Errorf("配置文件移除校验失败：%s 仍然存在", path)
+		} else if !os.IsNotExist(err) {
+			return domain.PlanResult{}, err
+		}
+		rep.Progress(100, "配置已移除")
+		return domain.PlanResult{Message: "已移除配置脚本", ChangedPaths: []string{path}}, nil
 	})
 	plan.SnapshotPaths = []string{path}
 	return plan

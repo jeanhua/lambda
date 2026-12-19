@@ -18,15 +18,15 @@ cmd/lambda (Cobra)          cmd/lambda-gui (Wails v3 + 静态前端)
                                 │
                      internal/core (Provider SPI + Registry + Runtime)
                                 │
-            internal/providers/{golang,rust,node,java,cpp}  →  internal/providers/all
+            internal/providers/{golang,rust,node,java,cpp,buildtools}  →  internal/providers/all
 ```
 
 支撑包：
 
 - `internal/domain`：所有可序列化 DTO 与常量（Plan、Task、Config、Storage、Doctor 等）。
 - `internal/planner`：`Plan`（可序列化元数据 + 内存中的 `Apply` 闭包）与 `Reporter`。
-- `internal/config`：配置目标抽象 `Target`、预设合并 `MergePreset`、文件编辑器（INI 风格行编辑、Cargo TOML 镜像、Maven XML、`go env` 命令封装）、HTTP 连通性测试。
-- `internal/fetch`：带大小上限的 HTTP GET、SHA-256 校验下载、安全归档解压（zip / tar / tar.gz）。
+- `internal/config`：配置目标抽象 `Target`、预设合并 `MergePreset`、文件编辑器（INI 风格行编辑、YAML 顶层标量、Cargo TOML 镜像、Maven XML、Gradle 初始化脚本、`go env` 命令封装）、HTTP 连通性测试。
+- `internal/fetch`：带大小上限的 HTTP GET、SHA-256 / SHA-512 校验下载、安全归档解压（zip / tar / tar.gz）。
 - `internal/fsutil`：原子写入、递归复制（保留权限与符号链接）、目录测量、只读安全删除。
 - `internal/platform`：路径解析（`LAMBDA_HOME` / `LAMBDA_USER_HOME`）、子进程执行（Windows `.cmd` 处理）、HTTP 代理发现（代理环境变量优先，其次 Windows 注册表 Internet Settings / macOS `scutil --proxy` 系统代理，回环地址直连）、用户环境修改（Windows 注册表 / Unix shell 配置块）。
 - `internal/store`：`state.json` 持久化（原子写入、并发安全、深拷贝快照）与配置快照存储（`index.json` + `.bak` 文件）。
@@ -137,7 +137,7 @@ cmd/lambda (Cobra)          cmd/lambda-gui (Wails v3 + 静态前端)
 - `cmd/lambda-gui/service.go`：`Service` 结构作为唯一绑定服务，暴露引擎能力给前端；方法以 `ctx context.Context` 开头（由 Wails 自动注入），返回 `(T, error)`。通过 `wails3 generate bindings -b -clean -d frontend/dist/bindings ./cmd/lambda-gui` 生成纯 JS 绑定（ES 模块，导入 `/wails/runtime.js`）。
 - `cmd/lambda-gui/wails_windows_{amd64,arm64}.syso`：由 `wails3 generate syso` 生成的 Windows 图标、清单（`asInvoker`、DPI 感知）与版本资源，构建 Windows 目标时自动嵌入；其他平台忽略。
 - `frontend/embed.go`：`//go:embed all:dist` 将纯静态前端嵌入二进制，由 `application.BundledAssetFileServer` 提供；无需开发服务器或 Node。
-- 前端代码位于 `frontend/dist/`：`index.html`、`css/`、`js/`（ES 模块，无框架）、`bindings/`（生成物）。`frontend/tests/` 仅用于 Node 内置测试运行器（`node --test "frontend/tests/*.test.js"`）的可选单元测试。
+- 前端代码位于 `frontend/dist/`：`index.html`、`css/`、`js/`（ES 模块，无框架）、`bindings/`（生成物）。`frontend/tests/` 仅用于 Node 内置测试运行器（`node --test "frontend/tests/*.test.js"`）的可选单元测试。纯函数（格式化、版本过滤、提供者/配置搜索与分组）拆分为 `format.js`、`versionfilter.js`、`providerfilter.js` 以便单测；工具链页与配置页使用可搜索侧边栏，全局 `Ctrl+K` 优先聚焦当前页搜索框。
 
 ## 扩展点
 

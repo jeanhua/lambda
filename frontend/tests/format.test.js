@@ -18,6 +18,7 @@ import {
   sourceLabel,
   statusLabel,
   statusTone,
+  toolKindLabel,
   truncate,
 } from '../dist/js/format.js';
 import { icon } from '../dist/js/icons.js';
@@ -114,13 +115,28 @@ test('label helpers cover known values and fall back gracefully', () => {
   assert.equal(providerName('node'), 'Node.js');
   assert.equal(providerName('java'), 'Java');
   assert.equal(providerName('cpp'), 'C/C++');
+  assert.equal(providerName('maven'), 'Apache Maven');
+  assert.equal(providerName('gradle'), 'Gradle');
+  assert.equal(providerName('cmake'), 'CMake');
+  assert.equal(providerName('vcpkg'), 'vcpkg');
   assert.equal(providerName('zig'), 'zig');
   assert.equal(operationLabel('deps.relocate'), '迁移缓存');
   assert.equal(operationLabel('custom.op'), 'custom.op');
   assert.equal(operationLabel(''), '操作');
   assert.equal(capabilityLabel('config'), '配置管理');
   assert.equal(capabilityLabel('zzz'), 'zzz');
+  assert.equal(toolKindLabel('build-tool'), '构建工具');
+  assert.equal(toolKindLabel('build'), '构建工具');
+  assert.equal(toolKindLabel('package-manager'), '包管理器');
+  assert.equal(toolKindLabel('compiler'), '编译器');
+  assert.equal(toolKindLabel('weird'), 'weird');
+  assert.equal(toolKindLabel(''), '工具');
   assert.equal(sourceLabel('managed'), 'Lambda 托管');
+  assert.equal(sourceLabel('MAVEN_HOME'), 'MAVEN_HOME');
+  assert.equal(sourceLabel('M2_HOME'), 'M2_HOME');
+  assert.equal(sourceLabel('GRADLE_HOME'), 'GRADLE_HOME');
+  assert.equal(sourceLabel('VCPKG_ROOT'), 'VCPKG_ROOT');
+  assert.equal(sourceLabel('msvc'), 'MSVC');
   assert.equal(sourceLabel('unknown-src'), 'unknown-src');
   assert.equal(sourceLabel(''), '—');
   assert.equal(riskLabel('high'), '高风险');

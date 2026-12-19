@@ -14,6 +14,7 @@ import {
   statusTone,
 } from '../format.js';
 import { onTaskFinished, snapshotTasks, subscribeTasks } from '../taskstore.js';
+import { groupProviders } from '../providerfilter.js';
 
 const GLYPHS = {
   go: { text: 'Go', cls: 'g-go' },
@@ -21,11 +22,46 @@ const GLYPHS = {
   node: { text: 'JS', cls: 'g-node' },
   java: { text: 'Jv', cls: 'g-java' },
   cpp: { text: 'C++', cls: 'g-cpp' },
+  maven: { text: 'Mv', cls: 'g-maven' },
+  gradle: { text: 'Gr', cls: 'g-gradle' },
+  cmake: { text: 'CM', cls: 'g-cmake' },
+  vcpkg: { text: 'Vp', cls: 'g-vcpkg' },
+};
+
+const GROUP_HINTS = {
+  toolchain: '语言运行时与 SDK',
+  tool: '构建工具与包管理器',
 };
 
 export function providerGlyph(id) {
   const g = GLYPHS[id] || { text: String(id || '?').slice(0, 2).toUpperCase(), cls: '' };
   return html`<span class="provider-glyph ${g.cls}">${g.text}</span>`;
+}
+
+function providerCardHtml(p, det) {
+  const installs = det?.installations || [];
+  const active = installs.find((i) => i.active) || installs.find((i) => i.selected);
+  const issues = det?.issues || [];
+  return html`
+    <div class="provider-card" data-provider-card="${p.id}" role="button" tabindex="0">
+      <div class="provider-card-head">
+        ${providerGlyph(p.id)}
+        <div class="grow">
+          <div class="provider-card-name">${p.name || providerName(p.id)}</div>
+          <div class="provider-card-sub">${det?.found ? `当前版本 ${active?.version || installs[0]?.version || '未知'}` : '未检测到安装'}</div>
+        </div>
+        ${det?.found ? badge('已就绪', 'ok', 'check') : badge('未找到', 'muted')}
+      </div>
+      <div class="provider-card-meta">
+        <div class="provider-metric"><strong>${installs.length}</strong><span>安装</span></div>
+        <div class="provider-metric"><strong>${installs.filter((i) => i.managed).length}</strong><span>受管</span></div>
+        <div class="provider-metric"><strong>${(det?.tools || []).length}</strong><span>工具</span></div>
+      </div>
+      <div class="provider-card-foot">
+        <span>${issues.length > 0 ? html`<span style="color:var(--warn)">${issues.length} 条提示</span>` : (det?.error ? html`<span style="color:var(--danger)">检测异常</span>` : '检测正常')}</span>
+        <span class="row" style="gap:4px">详情 ${icon('arrowRight', 13)}</span>
+      </div>
+    </div>`;
 }
 
 function statCard(iconName, tone, value, label, hint = '') {
@@ -116,6 +152,8 @@ export async function render(container, ctx) {
     const managedInstallations = detections.reduce((sum, d) => sum + (d.installations || []).filter((i) => i.managed).length, 0);
     const totalTools = detections.reduce((sum, d) => sum + (d.tools?.length || 0), 0);
     const roots = settings?.workspaceRoots || [];
+    const providerList = providers.length ? providers : detections.map((d) => ({ id: d.provider, name: providerName(d.provider) }));
+    const providerGroups = groupProviders(providerList, '');
 
     container.innerHTML = toHtml(html`
       <div class="row-between">
@@ -138,45 +176,28 @@ export async function render(container, ctx) {
       ${loadError ? errorBanner(loadError, '部分数据加载失败') : ''}
 
       <div class="grid grid-stats">
-        ${statCard('toolchains', '', html`${foundCount}<small> / ${providers.length || detections.length}</small>`, '已检测到的工具链', `相关工具 ${totalTools} 个`)}
-        ${statCard('package', 'info', String(totalInstallations), '发现的工具链安装', '含系统安装与 Lambda 托管')}
+        ${statCard('toolchains', '', html`${foundCount}<small> / ${providers.length || detections.length}</small>`, '已检测到的工具', '含语言工具链与构建工具')}
+        ${statCard('package', 'info', String(totalInstallations), '发现的工具链安装', `相关工具 ${totalTools} 个，含系统安装与 Lambda 托管`)}
         ${statCard('shield', 'ok', String(managedInstallations), 'Lambda 托管安装', '位于应用数据目录，可安全卸载')}
         ${statCard('folder', 'warn', String(roots.length), '工作区根目录', roots.length ? '项目产物扫描范围' : '尚未配置，可在设置中添加')}
       </div>
 
-      <section class="stack" style="gap:10px">
+      <section class="stack" style="gap:14px">
         <div class="row-between">
-          <h2 style="font-size:15px;font-weight:650">工具链状态</h2>
-          <button class="btn btn-ghost btn-sm" type="button" data-route="toolchains">管理工具链 ${icon('arrowRight', 14)}</button>
+          <h2 style="font-size:15px;font-weight:650">工具链与构建工具</h2>
+          <button class="btn btn-ghost btn-sm" type="button" data-route="toolchains">管理全部 ${icon('arrowRight', 14)}</button>
         </div>
-        <div class="provider-cards">
-          ${(providers.length ? providers : detections.map((d) => ({ id: d.provider, name: providerName(d.provider) }))).map((p) => {
-            const det = detections.find((d) => d.provider === p.id);
-            const installs = det?.installations || [];
-            const active = installs.find((i) => i.active) || installs.find((i) => i.selected);
-            const issues = det?.issues || [];
-            return html`
-              <div class="provider-card" data-provider-card="${p.id}" role="button" tabindex="0">
-                <div class="provider-card-head">
-                  ${providerGlyph(p.id)}
-                  <div class="grow">
-                    <div class="provider-card-name">${p.name || providerName(p.id)}</div>
-                    <div class="provider-card-sub">${det?.found ? `当前版本 ${active?.version || installs[0]?.version || '未知'}` : '未检测到安装'}</div>
-                  </div>
-                  ${det?.found ? badge('已就绪', 'ok', 'check') : badge('未找到', 'muted')}
-                </div>
-                <div class="provider-card-meta">
-                  <div class="provider-metric"><strong>${installs.length}</strong><span>安装</span></div>
-                  <div class="provider-metric"><strong>${installs.filter((i) => i.managed).length}</strong><span>受管</span></div>
-                  <div class="provider-metric"><strong>${(det?.tools || []).length}</strong><span>工具</span></div>
-                </div>
-                <div class="provider-card-foot">
-                  <span>${issues.length > 0 ? html`<span style="color:var(--warn)">${issues.length} 条提示</span>` : (det?.error ? html`<span style="color:var(--danger)">检测异常</span>` : '检测正常')}</span>
-                  <span class="row" style="gap:4px">详情 ${icon('arrowRight', 13)}</span>
-                </div>
-              </div>`;
-          })}
-        </div>
+        ${providerGroups.map((group) => html`
+          <div class="overview-group">
+            <div class="overview-group-head">
+              <h3 class="overview-group-title">${group.label}</h3>
+              <span class="count-pill">${group.providers.length}</span>
+              ${GROUP_HINTS[group.id] ? html`<span class="muted overview-group-hint">${GROUP_HINTS[group.id]}</span>` : ''}
+            </div>
+            <div class="provider-cards">
+              ${group.providers.map((p) => providerCardHtml(p, detections.find((d) => d.provider === p.id)))}
+            </div>
+          </div>`)}
       </section>
 
       <section class="stack" style="gap:10px">
@@ -184,11 +205,11 @@ export async function render(container, ctx) {
         <div class="quick-actions">
           <button class="quick-action" type="button" data-route="toolchains">
             <span class="qa-icon">${icon('download', 18)}</span>
-            <span><strong>安装工具链</strong><span>选择版本并生成安装方案</span></span>
+            <span><strong>安装工具链与工具</strong><span>支持 Maven、Gradle、CMake、vcpkg 等</span></span>
           </button>
           <button class="quick-action" type="button" data-route="config">
             <span class="qa-icon">${icon('config', 18)}</span>
-            <span><strong>镜像与配置</strong><span>切换镜像源、快照与迁移</span></span>
+            <span><strong>镜像与配置</strong><span>切换 npm / pnpm / Gradle 镜像源、快照与迁移</span></span>
           </button>
           <button class="quick-action" type="button" data-route="deps">
             <span class="qa-icon">${icon('deps', 18)}</span>

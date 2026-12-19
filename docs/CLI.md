@@ -67,6 +67,9 @@ lambda config set npm.user --preset npmmirror --set proxy=http://127.0.0.1:7890
 lambda config set cargo.user --set "registry=sparse+https://rsproxy.cn/index/"
 lambda config set go.env --preset goproxy.cn
 lambda config set maven.settings --preset aliyun
+lambda config set pnpm.registry --preset npmmirror
+lambda config set gradle.init --preset aliyun
+lambda config test pnpm.registry
 lambda config test npm.user
 lambda config test npm.user --set registry=https://registry.npmmirror.com/
 lambda config snapshots [npm.user]

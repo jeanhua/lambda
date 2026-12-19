@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/jeanhua/lambda/internal/core"
+	"github.com/jeanhua/lambda/internal/providers/buildtools"
 	"github.com/jeanhua/lambda/internal/providers/cpp"
 	"github.com/jeanhua/lambda/internal/providers/golang"
 	"github.com/jeanhua/lambda/internal/providers/java"
@@ -22,6 +23,10 @@ func Providers() []core.Provider {
 		node.New(),
 		java.New(),
 		cpp.New(),
+		buildtools.NewMaven(),
+		buildtools.NewGradle(),
+		buildtools.NewCMake(),
+		buildtools.NewVcpkg(),
 	}
 }
 

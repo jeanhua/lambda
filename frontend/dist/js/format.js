@@ -127,6 +127,10 @@ const PROVIDER_NAMES = {
   node: 'Node.js',
   java: 'Java',
   cpp: 'C/C++',
+  maven: 'Apache Maven',
+  gradle: 'Gradle',
+  cmake: 'CMake',
+  vcpkg: 'vcpkg',
 };
 
 export function providerName(id) {
@@ -175,6 +179,22 @@ export function capabilityLabel(cap) {
   return CAP_LABELS[cap] || String(cap || '');
 }
 
+const TOOL_KIND_LABELS = {
+  'build-tool': '构建工具',
+  build: '构建工具',
+  'package-manager': '包管理器',
+  compiler: '编译器',
+  packager: '打包工具',
+  repl: '交互式工具',
+  formatter: '格式化工具',
+  'toolchain-manager': '工具链管理器',
+};
+
+/** Human-readable label for a detected related tool's kind. */
+export function toolKindLabel(kind) {
+  return TOOL_KIND_LABELS[kind] || String(kind || '工具');
+}
+
 const SOURCE_LABELS = {
   path: 'PATH',
   managed: 'Lambda 托管',
@@ -187,6 +207,11 @@ const SOURCE_LABELS = {
   sdkman: 'SDKMAN!',
   jabba: 'jabba',
   'java-home': 'JAVA_HOME',
+  MAVEN_HOME: 'MAVEN_HOME',
+  M2_HOME: 'M2_HOME',
+  GRADLE_HOME: 'GRADLE_HOME',
+  VCPKG_ROOT: 'VCPKG_ROOT',
+  msvc: 'MSVC',
   'gopath-bin': 'GOPATH/bin',
   common: '常见目录',
   winget: 'winget',
