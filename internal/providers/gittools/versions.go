@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
@@ -283,10 +284,8 @@ type githubTag struct {
 }
 
 const (
-	githubTagsPerPage     = 100
-	maxGitHubTagPages     = 10
-	githubReleasesPerPage = 100
-	maxGitHubReleasePages = 5
+	githubTagsPerPage = 100
+	maxGitHubTagPages = 10
 )
 
 func (p *Provider) fetchGitHubTags(ctx context.Context, rt *core.Runtime, repo string) ([]githubTag, error) {
@@ -372,52 +371,31 @@ type gitForWindowsRelease struct {
 }
 
 func (p *Provider) fetchGitForWindowsReleases(ctx context.Context, rt *core.Runtime) ([]gitForWindowsRelease, error) {
-	reqCtx, cancel := withContextTimeout(ctx, versionFetchWindow)
-	defer cancel()
-	baseURL := p.apiBase() + "/repos/git-for-windows/git/releases"
+	tags, err := p.fetchGitHubTags(ctx, rt, "git-for-windows/git")
+	if err != nil {
+		return nil, err
+	}
 	seen := map[string]bool{}
-	out := make([]gitForWindowsRelease, 0, githubReleasesPerPage)
-	for page := 1; page <= maxGitHubReleasePages; page++ {
-		apiURL := fmt.Sprintf("%s?per_page=%d&page=%d", baseURL, githubReleasesPerPage, page)
-		data, err := fetch.GetBytes(reqCtx, rt.HTTP, apiURL, maxVersionBytes)
-		if err != nil {
-			return nil, fmt.Errorf("获取 Git for Windows 发布列表失败: %w", err)
+	out := make([]gitForWindowsRelease, 0, len(tags))
+	for _, tag := range tags {
+		name := strings.TrimSpace(tag.Name)
+		m := gitForWindowsTagRe.FindStringSubmatch(name)
+		if len(m) != 3 {
+			continue
 		}
-		var releases []githubRelease
-		if err := json.Unmarshal(data, &releases); err != nil {
-			return nil, fmt.Errorf("解析 Git for Windows 发布列表失败: %w", err)
+		build, err := strconv.Atoi(m[2])
+		if err != nil || build < 1 {
+			continue
 		}
-		for _, rel := range releases {
-			if rel.Draft || rel.Prerelease {
-				continue
-			}
-			m := gitForWindowsTagRe.FindStringSubmatch(strings.TrimSpace(rel.TagName))
-			if len(m) != 3 {
-				continue
-			}
-			build, err := strconv.Atoi(m[2])
-			if err != nil || build < 1 {
-				continue
-			}
-			version := gitForWindowsVersion(m[1], build)
-			if seen[version] {
-				continue
-			}
-			seen[version] = true
-			published := ""
-			if t, err := time.Parse(time.RFC3339, strings.TrimSpace(rel.PublishedAt)); err == nil {
-				published = t.Format("2006-01-02")
-			}
-			out = append(out, gitForWindowsRelease{
-				Tag:         strings.TrimSpace(rel.TagName),
-				Version:     version,
-				Body:        rel.Body,
-				PublishedAt: published,
-			})
+		version := gitForWindowsVersion(m[1], build)
+		if seen[version] {
+			continue
 		}
-		if len(releases) < githubReleasesPerPage {
-			break
-		}
+		seen[version] = true
+		out = append(out, gitForWindowsRelease{
+			Tag:     name,
+			Version: version,
+		})
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("未获取到 Git for Windows 的可用版本")
@@ -429,6 +407,49 @@ func (p *Provider) fetchGitForWindowsReleases(ctx context.Context, rt *core.Runt
 		return out[i].Tag > out[j].Tag
 	})
 	return out, nil
+}
+
+// fetchGitForWindowsRelease loads the release notes for a specific Git for
+// Windows tag. The notes carry the SHA-256 checksums for MinGit archives and
+// are only requested once a target version has been resolved.
+func (p *Provider) fetchGitForWindowsRelease(ctx context.Context, rt *core.Runtime, tag string) (gitForWindowsRelease, error) {
+	tag = strings.TrimSpace(tag)
+	if tag == "" {
+		return gitForWindowsRelease{}, fmt.Errorf("缺少 Git for Windows 发布标签")
+	}
+	reqCtx, cancel := withContextTimeout(ctx, versionFetchWindow)
+	defer cancel()
+	apiURL := fmt.Sprintf("%s/repos/git-for-windows/git/releases/tags/%s", p.apiBase(), url.PathEscape(tag))
+	data, err := fetch.GetBytes(reqCtx, rt.HTTP, apiURL, maxVersionBytes)
+	if err != nil {
+		return gitForWindowsRelease{}, fmt.Errorf("获取 Git for Windows %s 发布信息失败: %w", tag, err)
+	}
+	var rel githubRelease
+	if err := json.Unmarshal(data, &rel); err != nil {
+		return gitForWindowsRelease{}, fmt.Errorf("解析 Git for Windows %s 发布信息失败: %w", tag, err)
+	}
+	resolvedTag := strings.TrimSpace(rel.TagName)
+	if resolvedTag == "" {
+		resolvedTag = tag
+	}
+	m := gitForWindowsTagRe.FindStringSubmatch(resolvedTag)
+	if len(m) != 3 {
+		return gitForWindowsRelease{}, fmt.Errorf("Git for Windows 发布标签 %q 无效", resolvedTag)
+	}
+	build, err := strconv.Atoi(m[2])
+	if err != nil || build < 1 {
+		return gitForWindowsRelease{}, fmt.Errorf("Git for Windows 发布标签 %q 无效", resolvedTag)
+	}
+	published := ""
+	if t, err := time.Parse(time.RFC3339, strings.TrimSpace(rel.PublishedAt)); err == nil {
+		published = t.Format("2006-01-02")
+	}
+	return gitForWindowsRelease{
+		Tag:         resolvedTag,
+		Version:     gitForWindowsVersion(m[1], build),
+		Body:        rel.Body,
+		PublishedAt: published,
+	}, nil
 }
 
 func gitForWindowsVersionOptions(releases []gitForWindowsRelease) []domain.VersionOption {

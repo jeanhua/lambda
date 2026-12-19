@@ -215,7 +215,7 @@ export async function render(container, ctx) {
           </div>
           <div data-recent-tasks>${recentTasksHtml()}</div>
         </section>
-        <section class="card">
+        <section class="card" data-updates-section>
           <div class="card-head">
             <div class="card-title">${icon('refresh', 17)}<span>更新检查</span></div>
             ${report?.checkedAt ? html`<span class="muted" style="font-size:12px">${formatRelative(report.checkedAt)}检查</span>` : ''}
@@ -273,11 +273,20 @@ export async function render(container, ctx) {
     }, 250);
   }
 
+  function scrollToUpdates() {
+    if (!alive) return;
+    const section = container.querySelector('[data-updates-section]');
+    if (section && typeof section.scrollIntoView === 'function') {
+      section.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }
+
   async function doCheckUpdates() {
     if (checking) return;
     checking = true;
     updateError = '';
     renderAll();
+    scrollToUpdates();
     try {
       report = await api.checkUpdates();
     } catch (err) {
@@ -285,6 +294,7 @@ export async function render(container, ctx) {
     } finally {
       checking = false;
       renderAll();
+      scrollToUpdates();
     }
   }
 

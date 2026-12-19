@@ -112,8 +112,12 @@ func (p *Provider) planArchiveOperation(ctx context.Context, rt *core.Runtime, r
 		if err != nil {
 			return nil, err
 		}
-		gitRel = &rel
-		version = rel.Version
+		detail, err := p.fetchGitForWindowsRelease(ctx, rt, rel.Tag)
+		if err != nil {
+			return nil, err
+		}
+		gitRel = &detail
+		version = detail.Version
 	} else {
 		options, err := p.ListVersions(ctx, rt)
 		if err != nil {

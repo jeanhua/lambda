@@ -33,12 +33,15 @@ func TestGitWindowsInstallPlanApplyAndCacheReuse(t *testing.T) {
 	})
 	digest := sha256Hex(archive)
 	body := "## Assets\n\n| Asset | SHA-256 |\n| --- | --- |\n| [" + filename + "](https://example.invalid) | " + digest + " |\n"
-	var archiveReqs, releaseReqs atomic.Int32
+	var archiveReqs, tagReqs, releaseReqs atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/repos/git-for-windows/git/releases":
+		case "/repos/git-for-windows/git/tags":
+			tagReqs.Add(1)
+			_, _ = fmt.Fprintf(w, `[{"name":%q}]`, relTag)
+		case "/repos/git-for-windows/git/releases/tags/" + relTag:
 			releaseReqs.Add(1)
-			_, _ = fmt.Fprintf(w, `[{"tag_name":%q,"body":%q,"draft":false,"prerelease":false,"published_at":"2026-10-15T12:00:00Z"}]`, relTag, body)
+			_, _ = fmt.Fprintf(w, `{"tag_name":%q,"body":%q,"draft":false,"prerelease":false,"published_at":"2026-10-15T12:00:00Z"}`, relTag, body)
 		case "/dl/" + relTag + "/" + filename:
 			archiveReqs.Add(1)
 			_, _ = w.Write(archive)
@@ -91,8 +94,8 @@ func TestGitWindowsInstallPlanApplyAndCacheReuse(t *testing.T) {
 	if archiveReqs.Load() != 0 {
 		t.Errorf("planning must not download archive, got %d requests", archiveReqs.Load())
 	}
-	if releaseReqs.Load() != 1 {
-		t.Errorf("release metadata requests = %d, want 1", releaseReqs.Load())
+	if releaseReqs.Load() != 1 || tagReqs.Load() != 1 {
+		t.Errorf("metadata requests = tags:%d releases:%d, want 1/1", tagReqs.Load(), releaseReqs.Load())
 	}
 	if _, err := os.Stat(targetDir); !os.IsNotExist(err) {
 		t.Fatalf("planning must be read-only: %v", err)
@@ -155,8 +158,8 @@ func TestGitWindowsInstallPlanApplyAndCacheReuse(t *testing.T) {
 	if archiveReqs.Load() != 1 {
 		t.Errorf("cached archive should be reused, archive requests = %d", archiveReqs.Load())
 	}
-	if releaseReqs.Load() != 3 {
-		t.Errorf("release metadata requests = %d, want 3", releaseReqs.Load())
+	if releaseReqs.Load() != 3 || tagReqs.Load() != 3 {
+		t.Errorf("metadata requests after reinstall = tags:%d releases:%d, want 3/3", tagReqs.Load(), releaseReqs.Load())
 	}
 	if data, err := os.ReadFile(exePath); err != nil || string(data) != "fake-git.exe" {
 		t.Errorf("reinstalled git.exe = %q, %v", string(data), err)

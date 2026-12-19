@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func sha256Hex(data []byte) string {
@@ -100,6 +101,92 @@ func TestGetBytesAndJSON(t *testing.T) {
 	defer bad.Close()
 	if err := GetJSON(ctx, bad.Client(), bad.URL, 1024, &out); err == nil || !strings.Contains(err.Error(), "解析 JSON") {
 		t.Fatalf("expected JSON parse error, got %v", err)
+	}
+}
+
+func TestGetBytesRetriesTransientFailures(t *testing.T) {
+	oldBase, oldMax := retryBaseDelay, retryMaxDelay
+	retryBaseDelay = time.Millisecond
+	retryMaxDelay = 2 * time.Millisecond
+	defer func() {
+		retryBaseDelay, retryMaxDelay = oldBase, oldMax
+	}()
+
+	hits := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		if hits <= 2 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer ts.Close()
+	data, err := GetBytes(context.Background(), ts.Client(), ts.URL, 1024)
+	if err != nil || string(data) != "ok" {
+		t.Fatalf("GetBytes retry = %q, %v", data, err)
+	}
+	if hits != 3 {
+		t.Fatalf("hits = %d, want 3", hits)
+	}
+
+	hits = 0
+	alwaysFail := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer alwaysFail.Close()
+	if _, err := GetBytes(context.Background(), alwaysFail.Client(), alwaysFail.URL, 1024); err == nil || !strings.Contains(err.Error(), "502") {
+		t.Fatalf("expected HTTP 502 error, got %v", err)
+	}
+	if hits != maxRetries+1 {
+		t.Fatalf("hits after retries = %d, want %d", hits, maxRetries+1)
+	}
+
+	hits = 0
+	notFound := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer notFound.Close()
+	if _, err := GetBytes(context.Background(), notFound.Client(), notFound.URL, 1024); err == nil {
+		t.Fatal("expected HTTP 404 error")
+	}
+	if hits != 1 {
+		t.Fatalf("404 should not be retried, hits = %d", hits)
+	}
+}
+
+func TestDownloadFileRetriesTransientHTTPError(t *testing.T) {
+	oldBase, oldMax := retryBaseDelay, retryMaxDelay
+	retryBaseDelay = time.Millisecond
+	retryMaxDelay = 2 * time.Millisecond
+	defer func() {
+		retryBaseDelay, retryMaxDelay = oldBase, oldMax
+	}()
+
+	payload := []byte(strings.Repeat("retry-", 512))
+	sum := sha256Hex(payload)
+	hits := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		if hits == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write(payload)
+	}))
+	defer ts.Close()
+	dest := filepath.Join(t.TempDir(), "artifact.bin")
+	if err := DownloadFile(context.Background(), ts.Client(), ts.URL, dest, DownloadOptions{ExpectedSHA256: sum}); err != nil {
+		t.Fatalf("DownloadFile retry: %v", err)
+	}
+	if hits != 2 {
+		t.Fatalf("hits = %d, want 2", hits)
+	}
+	got, err := os.ReadFile(dest)
+	if err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("downloaded content mismatch: %q, %v", got, err)
 	}
 }
 

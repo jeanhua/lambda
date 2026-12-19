@@ -327,35 +327,32 @@ func TestListGitHubTagVersions(t *testing.T) {
 }
 
 func TestListGitForWindowsReleases(t *testing.T) {
-	type release struct {
-		TagName     string `json:"tag_name"`
-		Body        string `json:"body"`
-		Draft       bool   `json:"draft"`
-		Prerelease  bool   `json:"prerelease"`
-		PublishedAt string `json:"published_at"`
-	}
 	hash := strings.Repeat("a", 64)
-	releases := []release{
-		{TagName: "v2.56.1.windows.2", Body: "MinGit-2.56.1.2-64-bit.zip | " + hash, PublishedAt: "2026-10-15T12:00:00Z"},
-		{TagName: "v2.56.1.windows.1", Body: "MinGit-2.56.1-64-bit.zip | " + hash, PublishedAt: "2026-10-01T12:00:00Z"},
-		{TagName: "v2.55.0.windows.1", Body: "MinGit-2.55.0-64-bit.zip | " + hash, PublishedAt: "2026-09-01T12:00:00Z"},
-		{TagName: "v2.57.0.windows.1", Body: "pre", Prerelease: true, PublishedAt: "2026-11-01T12:00:00Z"},
-		{TagName: "v2.58.0.windows.1", Body: "draft", Draft: true, PublishedAt: "2026-12-01T12:00:00Z"},
-		{TagName: "v2.54.0-rc0.windows.1", Body: "rc", PublishedAt: "2026-08-01T12:00:00Z"},
-		{TagName: "main", Body: "not a release"},
-	}
-	payload, err := json.Marshal(releases)
+	tags, err := json.Marshal([]map[string]string{
+		{"name": "v2.56.1.windows.2"},
+		{"name": "v2.56.1.windows.1"},
+		{"name": "v2.55.0.windows.1"},
+		{"name": "v2.57.0-rc.1.windows.1"},
+		{"name": "v2.58.0.windows.0"},
+		{"name": "v2.56.1.windows.2"},
+		{"name": "main"},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var gotQuery string
+	var releaseHits int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/repos/git-for-windows/git/releases" {
+		switch r.URL.Path {
+		case "/repos/git-for-windows/git/tags":
+			gotQuery = r.URL.RawQuery
+			_, _ = w.Write(tags)
+		case "/repos/git-for-windows/git/releases/tags/v2.56.1.windows.2":
+			releaseHits++
+			_, _ = fmt.Fprintf(w, `{"tag_name":"v2.56.1.windows.2","body":%q,"draft":false,"prerelease":false,"published_at":"2026-10-15T12:00:00Z"}`, "MinGit-2.56.1.2-64-bit.zip | "+hash)
+		default:
 			http.NotFound(w, r)
-			return
 		}
-		gotQuery = r.URL.RawQuery
-		_, _ = w.Write(payload)
 	}))
 	defer srv.Close()
 	rt, _ := newTestRuntime(t, &fakeExecutor{})
@@ -371,20 +368,22 @@ func TestListGitForWindowsReleases(t *testing.T) {
 	if !strings.Contains(gotQuery, "per_page=100") || !strings.Contains(gotQuery, "page=1") {
 		t.Errorf("query = %q", gotQuery)
 	}
+	if releaseHits != 0 {
+		t.Errorf("listing versions should not fetch release details, got %d", releaseHits)
+	}
 	want := []struct {
 		version string
-		date    string
 		latest  bool
 	}{
-		{"2.56.1.2", "2026-10-15", true},
-		{"2.56.1", "2026-10-01", false},
-		{"2.55.0", "2026-09-01", false},
+		{"2.56.1.2", true},
+		{"2.56.1", false},
+		{"2.55.0", false},
 	}
 	if len(options) != len(want) {
 		t.Fatalf("options = %+v", options)
 	}
 	for i, w := range want {
-		if options[i].Version != w.version || options[i].ReleaseDate != w.date || options[i].Latest != w.latest || options[i].Prerelease {
+		if options[i].Version != w.version || options[i].Latest != w.latest || options[i].Prerelease {
 			t.Errorf("option[%d] = %+v, want %+v", i, options[i], w)
 		}
 	}
@@ -393,8 +392,31 @@ func TestListGitForWindowsReleases(t *testing.T) {
 	if err != nil {
 		t.Fatalf("fetchGitForWindowsReleases: %v", err)
 	}
-	if len(fetched) != 3 || fetched[0].Tag != "v2.56.1.windows.2" || !strings.Contains(fetched[0].Body, hash) {
+	if len(fetched) != 3 || fetched[0].Tag != "v2.56.1.windows.2" || fetched[0].Version != "2.56.1.2" {
 		t.Errorf("fetched releases = %+v", fetched)
+	}
+	detail, err := p.fetchGitForWindowsRelease(context.Background(), rt, "v2.56.1.windows.2")
+	if err != nil {
+		t.Fatalf("fetchGitForWindowsRelease: %v", err)
+	}
+	if detail.Tag != "v2.56.1.windows.2" || detail.Version != "2.56.1.2" || !strings.Contains(detail.Body, hash) || detail.PublishedAt != "2026-10-15" {
+		t.Errorf("release detail = %+v", detail)
+	}
+	if releaseHits != 1 {
+		t.Errorf("release detail hits = %d, want 1", releaseHits)
+	}
+
+	badSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	}))
+	defer badSrv.Close()
+	rt.HTTP = badSrv.Client()
+	p.APIBaseURL = badSrv.URL
+	if _, err := p.fetchGitForWindowsReleases(context.Background(), rt); err == nil {
+		t.Error("expected error when tags endpoint fails")
+	}
+	if _, err := p.fetchGitForWindowsRelease(context.Background(), rt, "v2.56.1.windows.2"); err == nil || !strings.Contains(err.Error(), "发布信息") {
+		t.Errorf("release detail HTTP error = %v", err)
 	}
 }
 
