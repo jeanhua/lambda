@@ -427,7 +427,7 @@ export async function render(container, ctx) {
       <div class="table-wrap">
         <table class="data-table">
           <thead>
-            <tr><th>${t('版本')}</th><th>${t('状态')}</th><th>${t('来源')}</th><th>${t('路径')}</th><th class="col-actions">${t('操作')}</th></tr>
+            <tr><th>${t('版本')}</th><th>${t('状态')}</th><th>${t('来源')}</th><th class="col-path">${t('路径')}</th><th class="col-actions">${t('操作')}</th></tr>
           </thead>
           <tbody>
             ${installs.map((inst) => html`
@@ -446,9 +446,9 @@ export async function render(container, ctx) {
                   </div>
                 </td>
                 <td class="nowrap">${sourceLabel(inst.source)}</td>
-                <td>
-                  <div class="cell-path">${inst.executable || inst.path || '—'}</div>
-                  ${inst.path && inst.executable && inst.path !== inst.executable ? html`<div class="cell-sub cell-path">${inst.path}</div>` : ''}
+                <td class="col-path">
+                  <div class="cell-path" title="${inst.executable || inst.path || ''}">${inst.executable || inst.path || '—'}</div>
+                  ${inst.path && inst.executable && inst.path !== inst.executable ? html`<div class="cell-sub cell-path" title="${inst.path}">${inst.path}</div>` : ''}
                 </td>
                 <td class="col-actions">
                   <div class="row" style="justify-content:flex-end;gap:4px">${installationActions(inst)}</div>
@@ -480,7 +480,7 @@ export async function render(container, ctx) {
         </div>
         <div class="table-wrap">
           <table class="data-table">
-            <thead><tr><th>${t('名称')}</th><th>${t('类型')}</th><th>${t('版本')}</th><th>${t('路径')}</th><th class="col-actions">${t('操作')}</th></tr></thead>
+            <thead><tr><th>${t('名称')}</th><th>${t('类型')}</th><th>${t('版本')}</th><th class="col-path">${t('路径')}</th><th class="col-actions">${t('操作')}</th></tr></thead>
             <tbody>
               ${tools.map((tool) => {
                 const action = toolAction(tool);
@@ -494,7 +494,7 @@ export async function render(container, ctx) {
                     </td>
                     <td><span class="tag tag-muted">${toolKindLabel(tool.kind)}</span></td>
                     <td class="mono">${tool.version || '—'}</td>
-                    <td><span class="cell-path">${tool.path || '—'}</span></td>
+                    <td class="col-path"><span class="cell-path" title="${tool.path || ''}">${tool.path || '—'}</span></td>
                     <td class="col-actions">${action || html`<span class="muted">—</span>`}</td>
                   </tr>`;
               })}

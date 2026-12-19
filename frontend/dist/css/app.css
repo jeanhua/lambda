@@ -499,7 +499,9 @@ svg.icon {
   border-radius: 0;
   background: transparent;
   color: var(--text-2);
-  cursor: default;
+  /* Inherit so the frameless resize cursor from body shows at the top-right
+     corner instead of being masked by a fixed default cursor. */
+  cursor: inherit;
   transition: background 0.12s ease, color 0.12s ease;
 }
 
@@ -549,6 +551,10 @@ svg.icon {
   padding: 24px 28px 56px;
   position: relative;
   scroll-behavior: smooth;
+  /* Leave the rightmost strip free of the scroll container: the Wails
+     frameless resize shim detects edges in the last few viewport pixels, and
+     a scrollbar flush against the window edge would swallow the drag. */
+  margin-right: 6px;
 }
 
 .view::before {
@@ -1218,8 +1224,22 @@ input[type="radio"] {
 .data-table .col-actions { text-align: right; white-space: nowrap; }
 .data-table .col-actions .row { flex-wrap: nowrap; }
 .data-table .cell-main { font-weight: 600; color: var(--text); }
-.data-table .cell-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
-.data-table .cell-path { font-family: var(--mono); font-size: 11.5px; color: var(--muted); word-break: break-all; }
+.data-table .cell-sub { font-size: 12px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
+.data-table .cell-path {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+.data-table .col-path { width: 34%; }
+.data-table .col-path .cell-path {
+  display: block;
+  min-width: 220px;
+  max-width: 560px;
+  word-break: normal;
+}
 
 /* ---- Banners & states --------------------------------------------------- */
 
@@ -1958,7 +1978,7 @@ body:has(.task-dock:not([hidden])) .page > .loading-block:only-child {
 
 .detail-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
   gap: 10px;
 }
 
@@ -1970,7 +1990,7 @@ body:has(.task-dock:not([hidden])) .page > .loading-block:only-child {
 }
 
 .detail-key { font-size: 11.5px; color: var(--muted); }
-.detail-val { font-size: 12.5px; margin-top: 3px; overflow-wrap: anywhere; }
+.detail-val { font-size: 12.5px; margin-top: 3px; line-height: 1.55; overflow-wrap: anywhere; }
 .detail-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .detail-actions .btn { height: 24px; padding: 0 8px; font-size: 11.5px; }
 
