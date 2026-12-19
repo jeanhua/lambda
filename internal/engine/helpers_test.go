@@ -96,17 +96,18 @@ type fakeProvider struct {
 	id   string
 	name string
 
-	detectFn         func(ctx context.Context, rt *core.Runtime) (domain.Detection, error)
-	versionsFn       func(ctx context.Context, rt *core.Runtime) ([]domain.VersionOption, error)
-	planInstallFn    func(ctx context.Context, rt *core.Runtime, req domain.InstallRequest) (*planner.Plan, error)
-	planUpgradeFn    func(ctx context.Context, rt *core.Runtime, inst domain.Installation) (*planner.Plan, error)
-	planUninstallFn  func(ctx context.Context, rt *core.Runtime, inst domain.Installation) (*planner.Plan, error)
-	configFn         func(ctx context.Context, rt *core.Runtime) ([]*config.Target, error)
-	storageFn        func(ctx context.Context, rt *core.Runtime) ([]domain.StorageLocation, error)
-	packagesFn       func(ctx context.Context, rt *core.Runtime) ([]domain.GlobalPackage, error)
-	planPkgUninstall func(ctx context.Context, rt *core.Runtime, pkg domain.GlobalPackage) (*planner.Plan, error)
-	planPkgUpgrade   func(ctx context.Context, rt *core.Runtime, pkg domain.GlobalPackage) (*planner.Plan, error)
-	diagnoseFn       func(ctx context.Context, rt *core.Runtime, det domain.Detection) ([]domain.Finding, error)
+	detectFn            func(ctx context.Context, rt *core.Runtime) (domain.Detection, error)
+	versionsFn          func(ctx context.Context, rt *core.Runtime) ([]domain.VersionOption, error)
+	planInstallFn       func(ctx context.Context, rt *core.Runtime, req domain.InstallRequest) (*planner.Plan, error)
+	planUpgradeFn       func(ctx context.Context, rt *core.Runtime, inst domain.Installation) (*planner.Plan, error)
+	planUninstallFn     func(ctx context.Context, rt *core.Runtime, inst domain.Installation) (*planner.Plan, error)
+	configFn            func(ctx context.Context, rt *core.Runtime) ([]*config.Target, error)
+	storageFn           func(ctx context.Context, rt *core.Runtime) ([]domain.StorageLocation, error)
+	resolveRelocationFn func(ctx context.Context, rt *core.Runtime, key string) (domain.StorageLocation, bool, error)
+	packagesFn          func(ctx context.Context, rt *core.Runtime) ([]domain.GlobalPackage, error)
+	planPkgUninstall    func(ctx context.Context, rt *core.Runtime, pkg domain.GlobalPackage) (*planner.Plan, error)
+	planPkgUpgrade      func(ctx context.Context, rt *core.Runtime, pkg domain.GlobalPackage) (*planner.Plan, error)
+	diagnoseFn          func(ctx context.Context, rt *core.Runtime, det domain.Detection) ([]domain.Finding, error)
 }
 
 func (p *fakeProvider) Info() domain.ProviderInfo {
@@ -168,6 +169,13 @@ func (p *fakeProvider) StorageLocations(ctx context.Context, rt *core.Runtime) (
 		return p.storageFn(ctx, rt)
 	}
 	return nil, nil
+}
+
+func (p *fakeProvider) ResolveRelocation(ctx context.Context, rt *core.Runtime, key string) (domain.StorageLocation, bool, error) {
+	if p.resolveRelocationFn != nil {
+		return p.resolveRelocationFn(ctx, rt, key)
+	}
+	return domain.StorageLocation{}, false, nil
 }
 
 func (p *fakeProvider) GlobalPackages(ctx context.Context, rt *core.Runtime) ([]domain.GlobalPackage, error) {

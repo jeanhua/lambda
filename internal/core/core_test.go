@@ -370,3 +370,77 @@ func TestIDsPathsAndLocks(t *testing.T) {
 		t.Fatalf("AppPaths = %+v", ap)
 	}
 }
+
+func TestRuntimeEffectiveEnvOverlay(t *testing.T) {
+	t.Setenv("LAMBDA_TEST_OVERLAY_A", "process-a")
+	t.Setenv("LAMBDA_TEST_OVERLAY_B", "process-b")
+	t.Setenv("LAMBDA_TEST_OVERLAY_C", "process-c")
+	rt := NewRuntime(Paths{Home: t.TempDir()}, NoopExecutor{}, nil, "test")
+	rt.SetSelected("fake", domain.Installation{
+		ID: "fake:1",
+		Activation: &domain.Activation{
+			PathDirs: []string{"/bin"},
+			Env: map[string]string{
+				"LAMBDA_TEST_OVERLAY_A": "selection-a",
+				"LAMBDA_TEST_OVERLAY_B": "selection-b",
+			},
+		},
+	})
+	rt.SetOverrides(map[string]string{
+		"LAMBDA_TEST_OVERLAY_B": "override-b",
+		"LAMBDA_TEST_OVERLAY_C": "",
+		"LAMBDA_TEST_OVERLAY_D": "override-d",
+	})
+	overlay := rt.EnvOverlay()
+	if overlay["LAMBDA_TEST_OVERLAY_A"] != "selection-a" ||
+		overlay["LAMBDA_TEST_OVERLAY_B"] != "override-b" ||
+		overlay["LAMBDA_TEST_OVERLAY_C"] != "" ||
+		overlay["LAMBDA_TEST_OVERLAY_D"] != "override-d" {
+		t.Fatalf("EnvOverlay = %+v", overlay)
+	}
+	overlay["LAMBDA_TEST_OVERLAY_A"] = "mutated"
+	if rt.EnvOverlay()["LAMBDA_TEST_OVERLAY_A"] != "selection-a" {
+		t.Fatalf("EnvOverlay must return a copy")
+	}
+	env := map[string]string{}
+	for _, kv := range rt.EffectiveEnv() {
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok {
+			continue
+		}
+		env[k] = v
+	}
+	if env["LAMBDA_TEST_OVERLAY_A"] != "selection-a" ||
+		env["LAMBDA_TEST_OVERLAY_B"] != "override-b" ||
+		env["LAMBDA_TEST_OVERLAY_D"] != "override-d" {
+		t.Fatalf("EffectiveEnv = %+v", env)
+	}
+	if _, ok := env["LAMBDA_TEST_OVERLAY_C"]; ok {
+		t.Fatalf("empty overlay value must remove variable from EffectiveEnv: %+v", env)
+	}
+	base := map[string]string{}
+	for _, kv := range rt.BaseEnv() {
+		if k, v, ok := strings.Cut(kv, "="); ok {
+			base[k] = v
+		}
+	}
+	if base["LAMBDA_TEST_OVERLAY_B"] != "process-b" {
+		t.Fatalf("BaseEnv must stay the unmodified process environment: %q", base["LAMBDA_TEST_OVERLAY_B"])
+	}
+}
+
+func TestRuntimeUserEnvUpdaterField(t *testing.T) {
+	rt := NewRuntime(Paths{Home: t.TempDir()}, NoopExecutor{}, nil, "test")
+	called := false
+	rt.UserEnv = func(ctx context.Context, update UserEnvUpdate) ([]string, error) {
+		called = true
+		if update.Set["GOPATH"] != "/new" || len(update.Unset) != 1 || update.Unset[0] != "GOBIN" || update.Reason != "test" {
+			t.Errorf("unexpected update: %+v", update)
+		}
+		return []string{"/env-file"}, nil
+	}
+	paths, err := rt.UserEnv(context.Background(), UserEnvUpdate{Set: map[string]string{"GOPATH": "/new"}, Unset: []string{"GOBIN"}, Reason: "test"})
+	if err != nil || !called || len(paths) != 1 || paths[0] != "/env-file" {
+		t.Fatalf("UserEnv call = (%v, %v), called=%v", paths, err, called)
+	}
+}

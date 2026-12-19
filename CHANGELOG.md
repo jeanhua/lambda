@@ -13,6 +13,7 @@
 ### 新增
 - 安装方案支持自定义安装目录，桌面端可选择目录，命令行新增 `--install-root` 参数。
 - 支持卸载工具链：Lambda 托管的安装自动卸载，非托管安装生成手动卸载指引。
+- Go 工具链详情页支持直接配置 GOPROXY、GOSUMDB、GOPATH、GOBIN、GOCACHE、GOMODCACHE，并支持迁移 Go 目录及同步覆盖的环境变量。
 
 ### 修复
 - 修复 .NET 发行元数据改用 `sdks` 数组与 `sdk` 对象后导致生成安装方案失败的问题。

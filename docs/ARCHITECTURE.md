@@ -110,11 +110,12 @@ cmd/lambda (Cobra)          cmd/lambda-gui (Wails v3 + 静态前端)
   - 拒绝根目录；拒绝等于或包含受保护目录（Home、Data、Config、Managed、Cache）的路径；拒绝位于 Managed/Data/Config 内的路径；项目产物必须位于某个工作区根目录内且不能等于根目录。
   - `quarantine` 将目录移动到 `<QuarantineDir>/<名称>-<随机>` 并写入 `index.json` 记录；`permanent` 使用 `fsutil.SafeRemoveAll` 永久删除并标记 `Destructive=true`。
 - 隔离区：`ListQuarantine`、`PlanRestoreQuarantine`（原路径已存在则拒绝；移动回原位置并校验后移除记录）、`PlanPurgeQuarantine`（破坏性，校验隔离区内路径后永久删除）。
-- 缓存迁移（`PlanRelocate`）：仅处理带有 `RelocateKind` 的可重定位位置：
-  - `go.modcache` / `go.cache`：检查进程环境变量是否覆盖（`GOMODCACHE`/`GOCACHE`），执行 `go env -w KEY=<dest>`，回读 `go env KEY` 校验；失败时恢复旧值并清理新副本；
+- 缓存迁移（`PlanRelocate`）：仅处理带有 `RelocateKind` 的可重定位位置；除 `LocationID` 外也支持通过 `Provider` + `EnvKey` 调用 provider 的可选 `RelocationResolver` 直接解析位置（Go 工具链详情页据此迁移 `GOPATH`/`GOBIN`/`GOCACHE`/`GOMODCACHE`，其中 `GOPATH` 不在 `StorageLocations` 中以避免与嵌套缓存重复统计）：
+  - `go.modcache` / `go.cache` / `go.gobin` / `go.gopath`：执行 `go env -w KEY=<dest>` 并回读 `go env KEY` 校验；若同名进程/用户环境变量覆盖了目标键，则同步更新当前用户环境变量（通过 `Runtime.UserEnv` 复用激活的备份、状态与环境覆盖流程，不修改系统级配置，`PATH` 与已激活工具链管理的键会被拒绝）；`GOPATH` 迁移会同步更新位于旧 `GOPATH` 内的 `GOMODCACHE`、`GOCACHE`、`GOBIN`；失败时恢复 `go env` 原值、回滚用户环境变量并清理新副本；
   - `npm.cache`：编辑 `.npmrc` 的 `cache` 键，保留其他内容；写入前检测 `.npmrc` 是否在规划后被修改，校验回读内容。
   - 复制流程：先复制到目标同级的临时目录（`.lambda-partial-*`），完成后原子重命名为目标；源目录可以是只读缓存（复制过程先写后恢复权限）。可选 `RemoveOld`（标记破坏性）仅在配置校验通过后删除旧目录，否则提示手动清理。
   - 目标路径必须为绝对路径、非根目录、不能与受保护路径重叠、不能位于 Lambda 自身目录内、不能与源目录互相包含、且目标必须不存在。
+- Go 环境目标（`go.env`）除代理/校验外还包含 `GOPATH`、`GOBIN`、`GOCACHE`、`GOMODCACHE`；`GoEnvHooks` 提供运行时 `Getenv` 与 `UpdateUserEnv` 回调，用于展示环境变量覆盖并在写入时同步用户环境变量，校验失败同时回滚 `go env` 与用户环境变量。provider 的可选 `RelocationResolver` 接口与 `Runtime.EffectiveEnv` 用于让探测/迁移命令看到最新的环境覆盖。
 - 全局包：`PlanPackageUninstall` / `PlanPackageUpgrade` 根据包 ID 前缀确定 provider，重新枚举 `GlobalPackages` 找到对应包（防止使用过期信息），调用 provider 的原生包管理器方案（卸载标记为破坏性）。
 
 ### Doctor

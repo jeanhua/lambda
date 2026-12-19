@@ -232,3 +232,26 @@ func TestReadOnlyPlanningErrors(t *testing.T) {
 		t.Fatalf("decode targets: %v\n%s", err, out)
 	}
 }
+
+func TestParseRelocateLocation(t *testing.T) {
+	cases := []struct {
+		arg      string
+		wantID   string
+		wantProv string
+		wantEnv  string
+	}{
+		{"go:cache:abc123", "go:cache:abc123", "", ""},
+		{"go:GOPATH", "", "go", "GOPATH"},
+		{" go:GOBIN ", "", "go", "GOBIN"},
+		{"npm.cache:xyz", "npm.cache:xyz", "", ""},
+		{"", "", "", ""},
+		{":GOPATH", ":GOPATH", "", ""},
+		{"go:", "go:", "", ""},
+	}
+	for _, tc := range cases {
+		id, prov, env := parseRelocateLocation(tc.arg)
+		if id != tc.wantID || prov != tc.wantProv || env != tc.wantEnv {
+			t.Errorf("parseRelocateLocation(%q) = (%q, %q, %q), want (%q, %q, %q)", tc.arg, id, prov, env, tc.wantID, tc.wantProv, tc.wantEnv)
+		}
+	}
+}

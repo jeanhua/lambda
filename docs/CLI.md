@@ -98,6 +98,8 @@ lambda deps clean id1 id2 --yes
 
 lambda deps relocate <location-id> /abs/new/cache
 lambda deps relocate <location-id> /abs/new/cache --remove-old
+lambda deps relocate go:GOPATH /abs/new/gopath
+lambda deps relocate go:GOBIN /abs/new/bin --remove-old
 
 lambda deps quarantine list
 lambda deps quarantine restore <quarantine-id>
@@ -109,7 +111,7 @@ lambda deps package upgrade <package-id>
 
 - `deps scan` 会为存储位置、全局包与工作区产物生成稳定 ID；请使用扫描结果中的 ID 调用后续命令。
 - 清理前会重新校验安全规则：拒绝根目录、用户主目录、Lambda 数据/配置/托管目录及其上级目录；项目产物必须位于已添加的工作区目录内。
-- `deps relocate` 会复制到新位置并更新 Go 环境变量或 `.npmrc`；默认保留旧目录。加 `--remove-old` 时计划会被标记为破坏性，仅当配置校验成功后才删除旧目录。若相关环境变量（如 `GOMODCACHE`、`GOCACHE`、`npm_config_cache`）覆盖了配置值，会拒绝迁移并提示先移除。
+- `deps relocate` 会复制到新位置并更新 Go 环境变量或 `.npmrc`；默认保留旧目录。加 `--remove-old` 时计划会被标记为破坏性，仅当配置校验成功后才删除旧目录。Go 目录也可用 `go:<ENV_KEY>`（如 `go:GOPATH`、`go:GOBIN`、`go:GOCACHE`、`go:GOMODCACHE`）直接定位；迁移 `GOPATH` 时会同步更新位于旧 `GOPATH` 内的缓存/工具目录配置。若 `GOMODCACHE`、`GOCACHE`、`GOBIN`、`GOPATH` 被环境变量覆盖，计划会同步更新当前用户环境变量（不修改系统级配置），失败时连同 `go env` 一起回滚；`npm_config_cache`/`NPM_CONFIG_CACHE` 覆盖 `.npmrc` 时仍会拒绝迁移并提示先移除。
 
 ## 设置
 

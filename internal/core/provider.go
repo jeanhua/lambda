@@ -36,6 +36,13 @@ type StorageSource interface {
 	StorageLocations(ctx context.Context, rt *Runtime) ([]domain.StorageLocation, error)
 }
 
+// RelocationResolver resolves a relocatable storage location from a
+// provider-specific key (for example a Go environment variable) without
+// requiring the location to be enumerated in storage reports.
+type RelocationResolver interface {
+	ResolveRelocation(ctx context.Context, rt *Runtime, key string) (domain.StorageLocation, bool, error)
+}
+
 // PackageManager manages globally installed tools/packages.
 type PackageManager interface {
 	GlobalPackages(ctx context.Context, rt *Runtime) ([]domain.GlobalPackage, error)

@@ -43,7 +43,7 @@ func TestConfigTargetsSelectedPriorityAndState(t *testing.T) {
 		switch {
 		case req.Command == selectedExe && len(req.Args) == 2 && req.Args[0] == "env" && req.Args[1] == "GOENV":
 			return core.ExecResult{Stdout: goEnvFile + "\n"}, nil
-		case req.Command == selectedExe && len(req.Args) == 5 && req.Args[0] == "env" && req.Args[1] == "-json":
+		case req.Command == selectedExe && len(req.Args) == 9 && req.Args[0] == "env" && req.Args[1] == "-json":
 			return core.ExecResult{Stdout: `{"GOPROXY":"https://goproxy.cn,direct","GOSUMDB":"sum.golang.google.cn","GOPRIVATE":"example.com/*"}`}, nil
 		default:
 			return core.ExecResult{ExitCode: 1}, errors.New("unexpected command")
@@ -119,13 +119,17 @@ func TestConfigTargetsSelectedPriorityAndState(t *testing.T) {
 
 	jsonCallFound := false
 	for _, call := range fake.Calls() {
-		if call.Command == selectedExe && len(call.Args) == 5 && call.Args[0] == "env" && call.Args[1] == "-json" {
+		if call.Command == selectedExe && len(call.Args) == 9 && call.Args[0] == "env" && call.Args[1] == "-json" {
 			jsonCallFound = true
 			if call.Timeout != 10*time.Second {
 				t.Errorf("go env -json timeout = %v, want 10s", call.Timeout)
 			}
-			if call.Args[2] != "GOPROXY" || call.Args[3] != "GOSUMDB" || call.Args[4] != "GOPRIVATE" {
-				t.Errorf("unexpected env args: %v", call.Args)
+			wantArgs := []string{"GOPROXY", "GOSUMDB", "GOPRIVATE", "GOPATH", "GOBIN", "GOCACHE", "GOMODCACHE"}
+			for i, key := range wantArgs {
+				if call.Args[2+i] != key {
+					t.Errorf("unexpected env args: %v", call.Args)
+					break
+				}
 			}
 		}
 	}
@@ -246,6 +250,7 @@ func TestCommandRunnerMergesEnvAndDefaultTimeout(t *testing.T) {
 		t.Errorf("GOPROXY appears %d times in merged env, want 1", goproxyCount)
 	}
 
+	rt.SetOverrides(nil)
 	if _, _, err := runner(context.Background(), "go", nil, nil, 7*time.Second); err != nil {
 		t.Fatalf("runner explicit timeout: %v", err)
 	}
@@ -255,7 +260,18 @@ func TestCommandRunnerMergesEnvAndDefaultTimeout(t *testing.T) {
 		t.Errorf("explicit timeout = %v, want 7s", req2.Timeout)
 	}
 	if len(req2.Env) != 0 {
-		t.Errorf("Env = %v, want empty when env map is empty", req2.Env)
+		t.Errorf("Env = %v, want empty when env map is empty and no overlay exists", req2.Env)
+	}
+
+	overlayGopath := filepath.Join(t.TempDir(), "overlay-go")
+	rt.SetOverrides(map[string]string{"GOPATH": overlayGopath})
+	if _, _, err := runner(context.Background(), "go", []string{"env", "GOPATH"}, nil, time.Second); err != nil {
+		t.Fatalf("runner overlay: %v", err)
+	}
+	calls = fake.Calls()
+	req3 := calls[len(calls)-1]
+	if !envHasPair(req3.Env, "GOPATH", overlayGopath) {
+		t.Errorf("Env missing runtime overlay GOPATH: %v", req3.Env)
 	}
 }
 
@@ -322,8 +338,8 @@ func TestStorageLocationsNoGoDefaults(t *testing.T) {
 	if tools.Provider != "go" || tools.Kind != "tools" || tools.Name != "Go 工具二进制" || tools.Path != toolsDir {
 		t.Errorf("tools location = %+v", tools)
 	}
-	if tools.Cleanable || tools.Relocatable || tools.Exists {
-		t.Errorf("tools flags = %+v, want non-cleanable, non-existing", tools)
+	if tools.Cleanable || !tools.Relocatable || tools.RelocateKind != "go.gobin" || tools.Exists {
+		t.Errorf("tools flags = %+v, want non-cleanable, relocatable, non-existing", tools)
 	}
 	if len(fake.Calls()) != 0 {
 		t.Errorf("no go command should run without a binary, got %+v", fake.Calls())
@@ -716,5 +732,77 @@ func TestDiagnoseBothIssues(t *testing.T) {
 	findings, err = (&Provider{}).Diagnose(ctx, rt2, det2)
 	if err != nil || len(findings) != 1 || !strings.Contains(findings[0].Title, "GOPATH/bin") {
 		t.Errorf("findings via Detection.Details GOPATH = (%+v, %v), want GOPATH/bin warning", findings, err)
+	}
+}
+
+func TestResolveRelocationGoEnvKeys(t *testing.T) {
+	ctx := context.Background()
+	tmp := tempDir(t)
+	exe := filepath.Join(tmp, "go.exe")
+	gopath := filepath.Join(tmp, "gopath")
+	modDir := filepath.Join(gopath, "pkg", "mod")
+	buildDir := filepath.Join(tmp, "gocache")
+	gobin := filepath.Join(tmp, "gobin")
+	mkdirTest(t, gopath)
+	mkdirTest(t, modDir)
+	mkdirTest(t, buildDir)
+	mkdirTest(t, gobin)
+
+	fake := &fakeExecutor{paths: map[string]string{"go": exe}}
+	gocache := buildDir
+	fake.runFn = func(ctx context.Context, req core.ExecRequest) (core.ExecResult, error) {
+		return core.ExecResult{Stdout: goEnvJSON(t, map[string]string{
+			"GOMODCACHE": modDir,
+			"GOCACHE":    gocache,
+			"GOPATH":     gopath,
+			"GOBIN":      gobin,
+		})}, nil
+	}
+	rt := newTestRuntime(t, fake, nil)
+	p := &Provider{}
+
+	cases := []struct {
+		key          string
+		wantPath     string
+		wantKind     string
+		wantRelocate string
+		wantName     string
+	}{
+		{"GOMODCACHE", modDir, "cache", "go.modcache", "Go 模块缓存"},
+		{"GOCACHE", buildDir, "cache", "go.cache", "Go 构建缓存"},
+		{"GOBIN", gobin, "tools", "go.gobin", "Go 工具二进制"},
+		{"GOPATH", gopath, "workspace", "go.gopath", "Go 工作区（GOPATH）"},
+		{"gopath", gopath, "workspace", "go.gopath", "Go 工作区（GOPATH）"},
+	}
+	for _, tc := range cases {
+		loc, ok, err := p.ResolveRelocation(ctx, rt, tc.key)
+		if err != nil || !ok {
+			t.Fatalf("ResolveRelocation(%s) = (%+v, %v, %v)", tc.key, loc, ok, err)
+		}
+		if loc.Path != tc.wantPath || loc.Kind != tc.wantKind || loc.RelocateKind != tc.wantRelocate || loc.Name != tc.wantName {
+			t.Errorf("ResolveRelocation(%s) = %+v", tc.key, loc)
+		}
+		if !loc.Relocatable || !loc.Exists || loc.Provider != "go" || loc.ID == "" {
+			t.Errorf("ResolveRelocation(%s) flags = %+v", tc.key, loc)
+		}
+		if tc.key == "GOMODCACHE" || tc.key == "GOCACHE" {
+			if !loc.Cleanable {
+				t.Errorf("%s should stay cleanable", tc.key)
+			}
+		} else if loc.Cleanable {
+			t.Errorf("%s must not be cleanable", tc.key)
+		}
+	}
+
+	if _, ok, err := p.ResolveRelocation(ctx, rt, "GOROOT"); err != nil || ok {
+		t.Errorf("ResolveRelocation(GOROOT) = (%v, %v), want unsupported", ok, err)
+	}
+	if _, _, err := p.ResolveRelocation(ctx, nil, "GOPATH"); err == nil {
+		t.Errorf("ResolveRelocation with nil runtime should fail")
+	}
+
+	gocache = "off"
+	if _, ok, err := p.ResolveRelocation(ctx, rt, "GOCACHE"); err == nil || ok || !strings.Contains(err.Error(), "off") {
+		t.Errorf("ResolveRelocation(GOCACHE=off) = (%v, %v), want error", ok, err)
 	}
 }

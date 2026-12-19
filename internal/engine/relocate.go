@@ -16,6 +16,14 @@ import (
 	"github.com/jeanhua/lambda/internal/planner"
 )
 
+type goRelocateUpdate struct {
+	key         string
+	oldValue    string
+	newValue    string
+	envOverride bool
+	oldEnvValue string
+}
+
 type relocateSpec struct {
 	location    domain.StorageLocation
 	src         string
@@ -24,8 +32,7 @@ type relocateSpec struct {
 	removeOld   bool
 	configKind  string
 	goBinary    string
-	goKey       string
-	goOldValue  string
+	goUpdates   []goRelocateUpdate
 	goEnvPath   string
 	npmrcPath   string
 	oldNPMRC    string
@@ -34,8 +41,23 @@ type relocateSpec struct {
 }
 
 func (e *Engine) runCommand(ctx context.Context, timeout time.Duration, name string, args ...string) (core.ExecResult, error) {
-	req := core.ExecRequest{Command: name, Args: args, Timeout: timeout}
+	req := core.ExecRequest{Command: name, Args: args, Timeout: timeout, Env: e.Runtime.EffectiveEnv()}
 	return e.Runtime.Exec.Run(ctx, req)
+}
+
+func goRelocateKey(kind string) string {
+	switch kind {
+	case "go.modcache":
+		return "GOMODCACHE"
+	case "go.cache":
+		return "GOCACHE"
+	case "go.gobin":
+		return "GOBIN"
+	case "go.gopath":
+		return "GOPATH"
+	default:
+		return ""
+	}
 }
 
 func (e *Engine) findGoBinary() (string, error) {
@@ -93,9 +115,12 @@ func validateRelocationDestination(dest, src string, paths core.Paths) error {
 	return nil
 }
 
-// PlanRelocate builds a plan that copies a relocatable cache directory to a
-// new destination and updates the owning tool's configuration (go env or
-// .npmrc). Toolchain and Lambda data directories are never touched.
+// PlanRelocate builds a plan that copies a relocatable directory to a new
+// destination and updates the owning tool's configuration (go env or .npmrc).
+// LocationID selects a scanned storage location; alternatively Provider and
+// EnvKey resolve a location through a provider without a full scan (used by the
+// Go toolchain detail page for GOPATH/GOBIN/GOCACHE/GOMODCACHE). Toolchain and
+// Lambda data directories are never touched.
 func (e *Engine) PlanRelocate(ctx context.Context, req domain.RelocateRequest) (domain.Plan, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -104,19 +129,53 @@ func (e *Engine) PlanRelocate(ctx context.Context, req domain.RelocateRequest) (
 		return domain.Plan{}, err
 	}
 	req.LocationID = strings.TrimSpace(req.LocationID)
-	if req.LocationID == "" {
-		return domain.Plan{}, fmt.Errorf("存储位置 ID 不能为空")
-	}
-	locs, _ := e.collectLocations(ctx)
+	req.Provider = strings.TrimSpace(req.Provider)
+	req.EnvKey = strings.TrimSpace(req.EnvKey)
 	var loc *domain.StorageLocation
-	for i := range locs {
-		if locs[i].ID == req.LocationID {
-			loc = &locs[i]
-			break
+	if req.LocationID != "" {
+		locs, _ := e.collectLocations(ctx)
+		for i := range locs {
+			if locs[i].ID == req.LocationID {
+				loc = &locs[i]
+				break
+			}
 		}
-	}
-	if loc == nil {
-		return domain.Plan{}, fmt.Errorf("存储位置不存在或已变化: %s（请重新扫描）", req.LocationID)
+		if loc == nil {
+			return domain.Plan{}, fmt.Errorf("存储位置不存在或已变化: %s（请重新扫描）", req.LocationID)
+		}
+	} else if req.Provider != "" && req.EnvKey != "" {
+		p, err := e.requireProvider(req.Provider)
+		if err != nil {
+			return domain.Plan{}, err
+		}
+		resolver, ok := p.(core.RelocationResolver)
+		if !ok {
+			return domain.Plan{}, fmt.Errorf("工具链 %s 不支持按环境变量解析迁移位置", req.Provider)
+		}
+		resolved, found, err := resolver.ResolveRelocation(ctx, e.Runtime, req.EnvKey)
+		if err != nil {
+			return domain.Plan{}, err
+		}
+		if !found {
+			return domain.Plan{}, fmt.Errorf("工具链 %s 不支持迁移环境变量 %s", req.Provider, req.EnvKey)
+		}
+		if strings.TrimSpace(resolved.Path) != "" {
+			resolved.Path = filepath.Clean(resolved.Path)
+		}
+		if _, err := os.Stat(resolved.Path); err == nil {
+			resolved.Exists = true
+		} else {
+			resolved.Exists = false
+		}
+		if resolved.Provider == "" {
+			resolved.Provider = req.Provider
+		}
+		if resolved.ID == "" {
+			resolved.ID = core.LocationID(resolved.Provider, resolved.Kind, core.CanonicalPath(resolved.Path))
+		}
+		loc = &resolved
+	} else {
+		return domain.Plan{}, fmt.Errorf("存储位置 ID 不能为空")
 	}
 	if !loc.Relocatable {
 		return domain.Plan{}, fmt.Errorf("存储位置「%s」不支持迁移", loc.Name)
@@ -175,46 +234,113 @@ func (e *Engine) PlanRelocate(ctx context.Context, req domain.RelocateRequest) (
 		removeOld: req.RemoveOld,
 	}
 	var configStep domain.PlanStep
+	var extraSteps []domain.PlanStep
 	var snapshotPaths []string
 	var snapshotTargetID, snapshotReason string
+	var extraWarnings []string
 	switch loc.RelocateKind {
-	case "go.modcache", "go.cache":
+	case "go.modcache", "go.cache", "go.gobin", "go.gopath":
 		spec.configKind = loc.RelocateKind
-		if loc.RelocateKind == "go.modcache" {
-			spec.goKey = "GOMODCACHE"
-		} else {
-			spec.goKey = "GOCACHE"
-		}
-		if override := strings.TrimSpace(e.Runtime.Getenv(spec.goKey)); override != "" {
-			return domain.Plan{}, fmt.Errorf("环境变量 %s 已设置为 %s，会覆盖 go env 配置；请先移除该环境变量后再迁移", spec.goKey, override)
-		}
-		goBin, err := e.findGoBinary()
+		goKey := goRelocateKey(loc.RelocateKind)
+		spec.goBinary, err = e.findGoBinary()
 		if err != nil {
 			return domain.Plan{}, err
 		}
-		spec.goBinary = goBin
-		envRes, err := e.runCommand(ctx, 10*time.Second, goBin, "env", "GOENV")
+		envRes, err := e.runCommand(ctx, 10*time.Second, spec.goBinary, "env", "GOENV")
 		if err == nil {
 			envPath := strings.TrimSpace(envRes.Stdout)
 			if envPath != "" && !strings.EqualFold(envPath, "off") && filepath.IsAbs(envPath) {
 				spec.goEnvPath = envPath
 				snapshotPaths = []string{envPath}
 				snapshotTargetID = config.TargetGoEnv
-				snapshotReason = "迁移 Go 缓存前自动备份 go env 配置"
+				snapshotReason = "迁移 Go 目录前自动备份 go env 配置"
 			}
 		}
-		oldRes, err := e.runCommand(ctx, 10*time.Second, goBin, "env", spec.goKey)
+		oldRes, err := e.runCommand(ctx, 10*time.Second, spec.goBinary, "env", goKey)
 		if err != nil {
 			stderr := strings.TrimSpace(oldRes.Stderr)
-			return domain.Plan{}, fmt.Errorf("读取当前 go env %s 失败: %v: %s", spec.goKey, err, stderr)
+			return domain.Plan{}, fmt.Errorf("读取当前 go env %s 失败: %v: %s", goKey, err, stderr)
 		}
-		spec.goOldValue = strings.TrimSpace(oldRes.Stdout)
+		oldValue := strings.TrimSpace(oldRes.Stdout)
+		if goKey == "GOPATH" {
+			if parts := filepath.SplitList(oldValue); len(parts) > 1 {
+				return domain.Plan{}, fmt.Errorf("GOPATH 当前包含多个目录（%s），暂不支持自动迁移；请先在 Go 配置中改为单个目录", oldValue)
+			}
+		}
+		envVal := strings.TrimSpace(e.Runtime.Getenv(goKey))
+		spec.goUpdates = append(spec.goUpdates, goRelocateUpdate{
+			key:         goKey,
+			oldValue:    oldValue,
+			newValue:    dest,
+			envOverride: envVal != "",
+			oldEnvValue: envVal,
+		})
+		if goKey == "GOPATH" {
+			// When nested caches/tools live inside the old GOPATH, move their
+			// configured paths to the matching location under the new root.
+			for _, otherKey := range []string{"GOMODCACHE", "GOCACHE", "GOBIN"} {
+				otherRes, err := e.runCommand(ctx, 10*time.Second, spec.goBinary, "env", otherKey)
+				if err != nil {
+					stderr := strings.TrimSpace(otherRes.Stderr)
+					return domain.Plan{}, fmt.Errorf("读取当前 go env %s 失败: %v: %s", otherKey, err, stderr)
+				}
+				otherVal := strings.TrimSpace(otherRes.Stdout)
+				if otherVal == "" || strings.EqualFold(otherVal, "off") {
+					continue
+				}
+				if !core.IsWithin(src, otherVal) || core.SamePath(src, otherVal) {
+					continue
+				}
+				rel, relErr := filepath.Rel(src, filepath.Clean(otherVal))
+				if relErr != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+					continue
+				}
+				newVal := filepath.Join(dest, rel)
+				if core.SamePath(otherVal, newVal) {
+					continue
+				}
+				otherEnvVal := strings.TrimSpace(e.Runtime.Getenv(otherKey))
+				spec.goUpdates = append(spec.goUpdates, goRelocateUpdate{
+					key:         otherKey,
+					oldValue:    otherVal,
+					newValue:    newVal,
+					envOverride: otherEnvVal != "",
+					oldEnvValue: otherEnvVal,
+				})
+			}
+		}
+		var assignments []string
+		var overrideKeys []string
+		for _, u := range spec.goUpdates {
+			assignments = append(assignments, fmt.Sprintf("%s=%s", u.key, u.newValue))
+			if u.envOverride {
+				overrideKeys = append(overrideKeys, u.key)
+			}
+		}
+		detail := fmt.Sprintf("执行 go env -w %s 并回读校验；失败时恢复原值并清理新位置副本。", strings.Join(assignments, "、"))
+		if len(overrideKeys) > 0 {
+			detail += fmt.Sprintf(" 检测到环境变量覆盖（%s），将同步更新当前用户环境变量。", strings.Join(overrideKeys, "、"))
+			extraSteps = append(extraSteps, planner.Step(
+				"同步用户环境变量",
+				"env",
+				strings.Join(overrideKeys, ", "),
+				"low",
+				"检测到同名环境变量覆盖 go env 配置，将更新当前用户环境变量（不修改系统级配置）；已打开的终端需要重新启动才能生效。",
+			))
+			extraWarnings = append(extraWarnings, fmt.Sprintf(
+				"检测到环境变量覆盖：%s。将同步更新当前用户环境变量（不修改系统级配置）；已打开的终端需要重新启动才能生效。",
+				strings.Join(overrideKeys, "、"),
+			))
+		}
+		if goKey == "GOBIN" || goKey == "GOPATH" {
+			extraWarnings = append(extraWarnings, "如 PATH 中手动包含旧目录，请在迁移后同步更新 PATH；Lambda 管理的 PATH 项不受影响。")
+		}
 		configStep = planner.Step(
 			"更新 Go 环境配置",
 			"config",
 			valueOr(spec.goEnvPath, "go env"),
 			"low",
-			fmt.Sprintf("执行 go env -w %s=%s 并回读校验；失败时恢复为 %q 并清理新位置副本。", spec.goKey, dest, spec.goOldValue),
+			detail,
 		)
 	case "npm.cache":
 		spec.configKind = loc.RelocateKind
@@ -266,21 +392,27 @@ func (e *Engine) PlanRelocate(ctx context.Context, req domain.RelocateRequest) (
 		),
 		configStep,
 	}
+	steps = append(steps, extraSteps...)
 	warnings := []string{
-		"迁移前请关闭正在使用该缓存的程序，避免复制过程中数据被改写。",
-		"复制完成后会更新工具配置；如配置更新失败，新位置副本会被清理，原缓存保持不变。",
+		"迁移前请关闭正在使用该目录的程序，避免复制过程中数据被改写。",
+		"复制完成后会更新工具配置；如配置更新失败，新位置副本会被清理，原目录保持不变。",
 	}
+	warnings = append(warnings, extraWarnings...)
 	if req.RemoveOld {
-		steps = append(steps, planner.Step("删除旧缓存目录", "delete", src, "medium", "仅在复制与配置校验都成功后删除旧目录。"))
-		warnings = append(warnings, "已选择删除旧目录：配置验证成功后将永久删除旧缓存，新位置未验证前不会删除旧数据。")
+		steps = append(steps, planner.Step("删除旧目录", "delete", src, "medium", "仅在复制与配置校验都成功后删除旧目录。"))
+		warnings = append(warnings, "已选择删除旧目录：配置验证成功后将永久删除旧目录，新位置未验证前不会删除旧数据。")
 	} else {
 		steps = append(steps, planner.Step("保留旧目录", "keep", src, "low", "旧数据不会被自动删除；请在确认新位置工作正常后自行清理。"))
 	}
 
+	titlePrefix := "迁移缓存: "
+	if loc.Kind != "cache" {
+		titlePrefix = "迁移目录: "
+	}
 	plan := planner.New(domain.Plan{
 		Provider:           loc.Provider,
 		Operation:          "deps.relocate",
-		Title:              "迁移缓存: " + loc.Name,
+		Title:              titlePrefix + loc.Name,
 		Summary:            fmt.Sprintf("将「%s」从 %s 迁移到 %s，并更新对应工具配置。", loc.Name, src, dest),
 		Steps:              steps,
 		Warnings:           warnings,
@@ -358,6 +490,68 @@ func (e *Engine) cleanupRelocateCopy(dest string) error {
 	return nil
 }
 
+func (e *Engine) writeGoEnvValue(ctx context.Context, goBinary, key, value string) error {
+	var args []string
+	if strings.TrimSpace(value) == "" {
+		args = []string{"env", "-u", key}
+	} else {
+		args = []string{"env", "-w", key + "=" + value}
+	}
+	res, err := e.runCommand(ctx, 20*time.Second, goBinary, args...)
+	if err != nil {
+		msg := strings.TrimSpace(res.Stderr)
+		if msg == "" {
+			msg = strings.TrimSpace(res.Stdout)
+		}
+		if msg == "" {
+			msg = err.Error()
+		}
+		return fmt.Errorf("执行 go %s 失败: %v: %s", strings.Join(args, " "), err, msg)
+	}
+	return nil
+}
+
+func (e *Engine) revertGoUpdates(spec relocateSpec, applied []goRelocateUpdate) error {
+	var errs []string
+	for i := len(applied) - 1; i >= 0; i-- {
+		u := applied[i]
+		if err := e.writeGoEnvValue(context.Background(), spec.goBinary, u.key, u.oldValue); err != nil {
+			errs = append(errs, fmt.Sprintf("恢复 %s 失败: %v", u.key, err))
+		}
+	}
+	if len(errs) > 0 {
+		return fmt.Errorf("%s", strings.Join(errs, "；"))
+	}
+	return nil
+}
+
+func (e *Engine) revertRelocateUserEnv(spec relocateSpec) error {
+	set := map[string]string{}
+	var unset []string
+	for _, u := range spec.goUpdates {
+		if !u.envOverride {
+			continue
+		}
+		if strings.TrimSpace(u.oldEnvValue) != "" {
+			set[u.key] = u.oldEnvValue
+		} else {
+			unset = append(unset, u.key)
+		}
+	}
+	if len(set) == 0 && len(unset) == 0 {
+		return nil
+	}
+	if e.Runtime.UserEnv == nil {
+		return fmt.Errorf("当前运行环境不支持修改用户环境变量")
+	}
+	_, err := e.Runtime.UserEnv(context.Background(), core.UserEnvUpdate{
+		Set:    set,
+		Unset:  unset,
+		Reason: "回滚 Go 目录迁移的环境变量",
+	})
+	return err
+}
+
 func (e *Engine) applyRelocate(ctx context.Context, spec relocateSpec, rep planner.Reporter) (domain.PlanResult, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.PlanResult{}, err
@@ -384,43 +578,115 @@ func (e *Engine) applyRelocate(ctx context.Context, spec relocateSpec, rep plann
 	configPath := ""
 
 	switch spec.configKind {
-	case "go.modcache", "go.cache":
+	case "go.modcache", "go.cache", "go.gobin", "go.gopath":
 		rep.Progress(74, "正在更新 go env 配置...")
-		res, err := e.runCommand(ctx, 20*time.Second, spec.goBinary, "env", "-w", spec.goKey+"="+spec.dest)
-		if err != nil {
-			msg := strings.TrimSpace(res.Stderr)
-			if msg == "" {
-				msg = strings.TrimSpace(res.Stdout)
+		var applied []goRelocateUpdate
+		for _, u := range spec.goUpdates {
+			if err := e.writeGoEnvValue(ctx, spec.goBinary, u.key, u.newValue); err != nil {
+				rbErr := e.revertGoUpdates(spec, applied)
+				cleanErr := e.cleanupRelocateCopy(spec.dest)
+				msg := err.Error()
+				if rbErr != nil {
+					msg += fmt.Sprintf("；回滚 go env 失败：%v", rbErr)
+				}
+				if cleanErr != nil {
+					msg += fmt.Sprintf("；%v", cleanErr)
+				} else {
+					msg += "（新位置副本已清理，原目录未受影响）"
+				}
+				return domain.PlanResult{}, fmt.Errorf("%s", msg)
 			}
-			rbErr := e.cleanupRelocateCopy(spec.dest)
-			if rbErr != nil {
-				return domain.PlanResult{}, fmt.Errorf("执行 go env -w 失败: %v: %s；同时%v", err, msg, rbErr)
-			}
-			return domain.PlanResult{}, fmt.Errorf("执行 go env -w 失败: %v: %s（新位置副本已清理，原缓存未受影响）", err, msg)
+			applied = append(applied, u)
 		}
-		check, err := e.runCommand(ctx, 15*time.Second, spec.goBinary, "env", spec.goKey)
-		got := strings.TrimSpace(check.Stdout)
-		ok := err == nil && got != "" && core.SamePath(got, spec.dest)
-		if !ok {
-			// Best-effort revert of go env.
-			if spec.goOldValue != "" {
-				_, _ = e.runCommand(context.Background(), 15*time.Second, spec.goBinary, "env", "-w", spec.goKey+"="+spec.goOldValue)
-			} else {
-				_, _ = e.runCommand(context.Background(), 15*time.Second, spec.goBinary, "env", "-u", spec.goKey)
+		envSet := map[string]string{}
+		for _, u := range spec.goUpdates {
+			if u.envOverride {
+				envSet[u.key] = u.newValue
 			}
-			rbErr := e.cleanupRelocateCopy(spec.dest)
-			detail := got
+		}
+		envChanged := false
+		var envChangedPaths []string
+		if len(envSet) > 0 {
+			if e.Runtime.UserEnv == nil {
+				rbErr := e.revertGoUpdates(spec, applied)
+				cleanErr := e.cleanupRelocateCopy(spec.dest)
+				msg := "检测到环境变量覆盖，但当前运行环境不支持修改用户环境变量"
+				if rbErr != nil {
+					msg += fmt.Sprintf("；回滚 go env 失败：%v", rbErr)
+				}
+				if cleanErr != nil {
+					msg += fmt.Sprintf("；%v", cleanErr)
+				} else {
+					msg += "（已恢复原配置并清理新位置副本）"
+				}
+				return domain.PlanResult{}, fmt.Errorf("%s", msg)
+			}
+			rep.Progress(80, "正在更新用户环境变量...")
+			paths, err := e.Runtime.UserEnv(ctx, core.UserEnvUpdate{
+				Set:    envSet,
+				Reason: "迁移 " + spec.location.Name,
+			})
 			if err != nil {
-				detail = err.Error()
+				rbErr := e.revertGoUpdates(spec, applied)
+				cleanErr := e.cleanupRelocateCopy(spec.dest)
+				msg := fmt.Sprintf("更新用户环境变量失败: %v", err)
+				if rbErr != nil {
+					msg += fmt.Sprintf("；回滚 go env 失败：%v", rbErr)
+				}
+				if cleanErr != nil {
+					msg += fmt.Sprintf("；%v", cleanErr)
+				} else {
+					msg += "（已恢复原配置并清理新位置副本）"
+				}
+				return domain.PlanResult{}, fmt.Errorf("%s", msg)
 			}
-			if rbErr != nil {
-				return domain.PlanResult{}, fmt.Errorf("go env 配置校验失败（期望 %s，实际 %s）；已尝试恢复原配置，但%v", spec.dest, detail, rbErr)
+			envChanged = true
+			envChangedPaths = append(envChangedPaths, paths...)
+		}
+		var failedKey, failedWant, failedDetail string
+		for _, u := range spec.goUpdates {
+			check, err := e.runCommand(ctx, 15*time.Second, spec.goBinary, "env", u.key)
+			got := strings.TrimSpace(check.Stdout)
+			ok := err == nil && got != "" && (core.SamePath(got, u.newValue) || strings.EqualFold(got, u.newValue))
+			if !ok {
+				failedKey = u.key
+				failedWant = u.newValue
+				if err != nil {
+					failedDetail = err.Error()
+				} else if got == "" {
+					failedDetail = "(空)"
+				} else {
+					failedDetail = got
+				}
+				break
 			}
-			return domain.PlanResult{}, fmt.Errorf("go env 配置校验失败（期望 %s，实际 %s）；已恢复原配置并清理新位置副本", spec.dest, detail)
+		}
+		if failedKey != "" {
+			var parts []string
+			if rbErr := e.revertGoUpdates(spec, applied); rbErr != nil {
+				parts = append(parts, "回滚 go env 失败："+rbErr.Error())
+			}
+			if envChanged {
+				if rbErr := e.revertRelocateUserEnv(spec); rbErr != nil {
+					parts = append(parts, "回滚用户环境变量失败："+rbErr.Error())
+				}
+			}
+			if cleanErr := e.cleanupRelocateCopy(spec.dest); cleanErr != nil {
+				parts = append(parts, cleanErr.Error())
+			}
+			if len(parts) > 0 {
+				return domain.PlanResult{}, fmt.Errorf("go env 配置校验失败（%s 期望 %s，实际 %s）；恢复过程中出现问题：%s", failedKey, failedWant, failedDetail, strings.Join(parts, "；"))
+			}
+			return domain.PlanResult{}, fmt.Errorf("go env 配置校验失败（%s 期望 %s，实际 %s）；已恢复原配置并清理新位置副本", failedKey, failedWant, failedDetail)
 		}
 		configPath = spec.goEnvPath
 		if configPath != "" {
 			changed = append(changed, configPath)
+		}
+		for _, p := range envChangedPaths {
+			if strings.TrimSpace(p) != "" {
+				changed = append(changed, p)
+			}
 		}
 	case "npm.cache":
 		rep.Progress(74, "正在更新 npm 用户配置...")

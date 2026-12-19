@@ -43,6 +43,39 @@ import { filterVersions } from '../versionfilter.js';
 import { providerGlyph } from '../brandicons.js';
 import { t } from '../i18n.js';
 
+const GO_ENV_ACTIONS = {
+  GOPROXY: { configurable: true },
+  GOSUMDB: { configurable: true },
+  GOPATH: { configurable: true, migratable: true, path: true },
+  GOBIN: { configurable: true, migratable: true, path: true },
+  GOCACHE: { configurable: true, migratable: true, path: true },
+  GOMODCACHE: { configurable: true, migratable: true, path: true },
+  GOENV: { openConfig: true },
+};
+
+const GO_ENV_PLACEHOLDERS = {
+  GOPROXY: 'https://goproxy.cn,direct',
+  GOSUMDB: 'sum.golang.org',
+  GOPATH: '/opt/go',
+  GOBIN: '/opt/go/bin',
+  GOCACHE: '/opt/go-cache 或 off',
+  GOMODCACHE: '/opt/go/pkg/mod',
+};
+
+const GO_ENV_DESCRIPTIONS = {
+  GOPROXY: '逗号分隔的模块代理列表，以 direct 或 off 结尾。',
+  GOSUMDB: '校验数据库地址，填写 off 可关闭校验（不推荐）。',
+  GOPATH: 'Go 工作区根目录，可填写多个绝对路径；留空恢复默认 ~/go。',
+  GOBIN: 'go install 生成的工具二进制目录；留空使用 GOPATH/bin。',
+  GOCACHE: 'Go 构建缓存目录；填写 off 可关闭构建缓存，留空恢复默认。',
+  GOMODCACHE: 'Go 模块下载缓存目录；留空使用 GOPATH/pkg/mod。',
+};
+
+const GO_ENV_MIGRATE_DESCRIPTIONS = {
+  default: '将复制目录并更新 go env 中对应的路径；检测到环境变量覆盖时会同步更新当前用户环境变量。',
+  GOPATH: '将迁移整个 GOPATH 目录，并同步更新位于旧 GOPATH 内的 GOMODCACHE、GOCACHE、GOBIN（如适用）。',
+};
+
 export async function render(container, ctx) {
   let providers = Array.isArray(ctx.state.providers) ? ctx.state.providers : [];
   let current = '';
@@ -504,6 +537,24 @@ export async function render(container, ctx) {
       </section>`;
   }
 
+  function goEnvDetailActions(key, value) {
+    if (current !== 'go') return '';
+    const meta = GO_ENV_ACTIONS[key];
+    if (!meta) return '';
+    const buttons = [];
+    if (meta.configurable) {
+      buttons.push(html`<button class="btn btn-ghost btn-xs" type="button" data-action="go-env-config" data-env-key="${key}" data-env-value="${value}">${icon('config', 12)}<span>${t('配置')}</span></button>`);
+    }
+    if (meta.migratable && String(value ?? '').trim() && !(key === 'GOCACHE' && String(value ?? '').trim().toLowerCase() === 'off')) {
+      buttons.push(html`<button class="btn btn-ghost btn-xs" type="button" data-action="go-env-migrate" data-env-key="${key}" data-env-value="${value}">${icon('migrate', 12)}<span>${t('迁移')}</span></button>`);
+    }
+    if (meta.openConfig) {
+      buttons.push(html`<button class="btn btn-ghost btn-xs" type="button" data-action="go-env-open-config" data-env-key="${key}" title="${t('在配置页查看 Go 环境配置')}">${icon('config', 12)}<span>${t('配置')}</span></button>`);
+    }
+    if (buttons.length === 0) return '';
+    return html`<div class="detail-actions">${buttons}</div>`;
+  }
+
   function renderDetails() {
     const details = detection?.details || {};
     const entries = Object.entries(details);
@@ -514,6 +565,7 @@ export async function render(container, ctx) {
           <div class="detail-item">
             <div class="detail-key">${k}</div>
             <div class="detail-val mono">${v}</div>
+            ${goEnvDetailActions(k, v)}
           </div>`)}
       </div>`;
   }
@@ -877,6 +929,160 @@ export async function render(container, ctx) {
     if (container.querySelector('[data-provider-search]')) ctx.searchReady?.();
   }
 
+  function openGoEnvConfigModal(key, currentValue) {
+    const meta = GO_ENV_ACTIONS[key] || {};
+    const isPath = !!meta.path;
+    const current = String(currentValue ?? '');
+    const placeholder = GO_ENV_PLACEHOLDERS[key] ? t(GO_ENV_PLACEHOLDERS[key]) : '';
+    const description = GO_ENV_DESCRIPTIONS[key] ? t(GO_ENV_DESCRIPTIONS[key]) : '';
+    const modal = openModal({
+      title: t('配置 {key}', { key }),
+      size: 'md',
+      body: html`
+        ${infoBanner(t('配置会通过 go env -w/-u 写入 GOENV 文件；如检测到同名环境变量，会同步更新当前用户环境变量（不修改系统级配置）。'), 'info', 'config')}
+        <div class="field">
+          <label class="field-label" for="go-env-config-value">${key}</label>
+          <div class="input-group">
+            <input class="input" id="go-env-config-value" data-go-env-value type="text" value="${current}" placeholder="${placeholder}" autocomplete="off" spellcheck="false">
+            ${isPath ? html`<button class="btn btn-ghost" type="button" data-go-env-browse>${icon('folder', 15)}<span>${t('浏览…')}</span></button>` : ''}
+            ${isPath ? html`<button class="btn btn-ghost" type="button" data-go-env-clear title="${t('清空以恢复默认值')}" aria-label="${t('清空以恢复默认值')}">${t('清空')}</button>` : ''}
+          </div>
+          ${description ? html`<div class="field-desc">${description}</div>` : ''}
+          ${current ? html`<div class="field-desc mono break">${t('当前值：{value}', { value: current })}</div>` : ''}
+        </div>
+        <div data-go-env-error></div>`,
+      footer: html`
+        <button class="btn btn-ghost" type="button" data-modal-close>${t('取消')}</button>
+        <button class="btn btn-primary" type="button" data-go-env-submit>${icon('play', 15)}<span>${t('生成配置方案')}</span></button>`,
+    });
+
+    const input = modal.bodyEl.querySelector('[data-go-env-value]');
+    const browseBtn = modal.bodyEl.querySelector('[data-go-env-browse]');
+    const clearBtn = modal.bodyEl.querySelector('[data-go-env-clear]');
+    const errorEl = modal.bodyEl.querySelector('[data-go-env-error]');
+    const submitBtn = modal.footEl.querySelector('[data-go-env-submit]');
+
+    if (browseBtn) {
+      browseBtn.addEventListener('click', async () => {
+        await runAction(browseBtn, t('选择中…'), async () => {
+          const dir = await api.pickDirectory(t('选择新的目录'));
+          if (dir) {
+            input.value = dir;
+            errorEl.innerHTML = '';
+          }
+        }, { errorPrefix: t('选择目录失败') });
+      });
+    }
+    if (clearBtn) {
+      clearBtn.addEventListener('click', () => {
+        input.value = '';
+        errorEl.innerHTML = '';
+        input.focus();
+      });
+    }
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        submitBtn.click();
+      }
+    });
+    submitBtn.addEventListener('click', async () => {
+      const value = input.value.trim();
+      errorEl.innerHTML = '';
+      if (!isPath && !value) {
+        errorEl.innerHTML = toHtml(errorBanner(t('请填写配置值。'), t('缺少配置值')));
+        input.focus();
+        return;
+      }
+      let plan = null;
+      await runAction(submitBtn, t('生成方案中…'), async () => {
+        plan = await api.planConfigSet({ targetId: 'go.env', values: { [key]: value } });
+      }, { errorPrefix: t('生成配置方案失败') });
+      if (plan) {
+        modal.close('planned');
+        showPlan(plan);
+      }
+    });
+  }
+
+  function openGoEnvMigrateModal(key, currentPath) {
+    const current = String(currentPath ?? '').trim();
+    const migrateDesc = GO_ENV_MIGRATE_DESCRIPTIONS[key] || GO_ENV_MIGRATE_DESCRIPTIONS.default;
+    const modal = openModal({
+      title: t('迁移 {key}', { key }),
+      size: 'md',
+      body: html`
+        ${infoBanner(t('先复制目录并校验，再更新 go env 配置；失败时自动回滚并清理新位置副本。'), 'info', 'migrate')}
+        <div class="field">
+          <label class="field-label">${t('当前目录')}</label>
+          <div class="field-desc mono break">${current || '—'}</div>
+        </div>
+        <div class="field">
+          <label class="field-label" for="go-env-dest">${t('目标目录')} <span class="req">*</span></label>
+          <div class="input-group">
+            <input class="input" id="go-env-dest" data-go-env-dest type="text" placeholder="${t('新的目录绝对路径，例如 /opt/go')}" autocomplete="off" spellcheck="false">
+            <button class="btn btn-ghost" type="button" data-go-env-browse>${icon('folder', 15)}<span>${t('浏览…')}</span></button>
+          </div>
+          <div class="field-desc">${t(migrateDesc)}</div>
+        </div>
+        <label class="checkbox-card">
+          <input type="checkbox" data-go-env-remove-old>
+          <span>
+            <strong>${t('迁移成功后删除旧目录')}</strong>
+            <small>${t('默认保留旧目录；勾选后会删除旧目录。')}</small>
+          </span>
+        </label>
+        <div data-go-env-error></div>`,
+      footer: html`
+        <button class="btn btn-ghost" type="button" data-modal-close>${t('取消')}</button>
+        <button class="btn btn-primary" type="button" data-go-env-submit>${icon('migrate', 15)}<span>${t('生成迁移方案')}</span></button>`,
+    });
+
+    const destInput = modal.bodyEl.querySelector('[data-go-env-dest]');
+    const browseBtn = modal.bodyEl.querySelector('[data-go-env-browse]');
+    const removeOldBox = modal.bodyEl.querySelector('[data-go-env-remove-old]');
+    const errorEl = modal.bodyEl.querySelector('[data-go-env-error]');
+    const submitBtn = modal.footEl.querySelector('[data-go-env-submit]');
+
+    browseBtn.addEventListener('click', async () => {
+      await runAction(browseBtn, t('选择中…'), async () => {
+        const dir = await api.pickDirectory(t('选择新的目录'));
+        if (dir) {
+          destInput.value = dir;
+          errorEl.innerHTML = '';
+        }
+      }, { errorPrefix: t('选择目录失败') });
+    });
+    destInput.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        submitBtn.click();
+      }
+    });
+    submitBtn.addEventListener('click', async () => {
+      const destination = destInput.value.trim();
+      errorEl.innerHTML = '';
+      if (!destination) {
+        errorEl.innerHTML = toHtml(errorBanner(t('请填写或选择目标目录。'), t('缺少目标目录')));
+        destInput.focus();
+        return;
+      }
+      let plan = null;
+      await runAction(submitBtn, t('生成方案中…'), async () => {
+        plan = await api.planRelocate({
+          provider: 'go',
+          envKey: key,
+          destination,
+          removeOld: removeOldBox.checked,
+        });
+      }, { errorPrefix: t('生成迁移方案失败') });
+      if (plan) {
+        modal.close('planned');
+        showPlan(plan);
+      }
+    });
+  }
+
   function showDetails(inst) {
     const details = Object.entries(inst.details || {});
     const notes = inst.notes || [];
@@ -969,6 +1175,15 @@ export async function render(container, ctx) {
         break;
       case 'details':
         if (inst) showDetails(inst);
+        break;
+      case 'go-env-config':
+        openGoEnvConfigModal(actionBtn.getAttribute('data-env-key') || '', actionBtn.getAttribute('data-env-value') || '');
+        break;
+      case 'go-env-migrate':
+        openGoEnvMigrateModal(actionBtn.getAttribute('data-env-key') || '', actionBtn.getAttribute('data-env-value') || '');
+        break;
+      case 'go-env-open-config':
+        ctx.navigate('config', 'go.env');
         break;
       case 'load-versions':
         await loadVersions();

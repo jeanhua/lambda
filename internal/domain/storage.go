@@ -13,7 +13,7 @@ type StorageLocation struct {
 	Path         string    `json:"path"`
 	Cleanable    bool      `json:"cleanable"`
 	Relocatable  bool      `json:"relocatable,omitempty"`
-	RelocateKind string    `json:"relocateKind,omitempty"` // go.modcache, go.cache, npm.cache, cargo.home
+	RelocateKind string    `json:"relocateKind,omitempty"` // go.modcache, go.cache, go.gobin, go.gopath, npm.cache, cargo.home
 	Risk         string    `json:"risk,omitempty"`         // low, medium, high
 	Exists       bool      `json:"exists"`
 	SizeBytes    int64     `json:"sizeBytes,omitempty"`
@@ -79,9 +79,13 @@ type RestoreRequest struct {
 }
 
 // RelocateRequest copies a relocatable cache to a new directory and updates
-// the related tool configuration after verification.
+// the related tool configuration after verification. LocationID selects a
+// storage location from a scan; alternatively Provider and EnvKey resolve a
+// location directly through a provider (for example Go's GOPATH).
 type RelocateRequest struct {
 	LocationID  string `json:"locationId"`
+	Provider    string `json:"provider,omitempty"`
+	EnvKey      string `json:"envKey,omitempty"`
 	Destination string `json:"destination"`
 	RemoveOld   bool   `json:"removeOld,omitempty"`
 }

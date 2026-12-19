@@ -2,6 +2,7 @@ package cli
 
 import (
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -72,19 +73,46 @@ func newDepsCleanCommand(env *cliEnv) *cobra.Command {
 	return cmd
 }
 
+func isEnvKeyToken(s string) bool {
+	if s == "" || s[0] < 'A' || s[0] > 'Z' {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c >= 'A' && c <= 'Z') || c == '_' || (i > 0 && c >= '0' && c <= '9') {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func parseRelocateLocation(arg string) (locationID, provider, envKey string) {
+	locationID = strings.TrimSpace(arg)
+	// <provider>:<ENV_KEY>（如 go:GOPATH、go:GOBIN）可直接按 Go 环境变量
+	// 定位迁移目录，无需先扫描 storage location ID。
+	if p, k, ok := strings.Cut(locationID, ":"); ok && p != "" && isEnvKeyToken(k) {
+		return "", p, k
+	}
+	return locationID, "", ""
+}
+
 func newDepsRelocateCommand(env *cliEnv) *cobra.Command {
 	var removeOld bool
 	cmd := &cobra.Command{
 		Use:   "relocate <location-id> <destination>",
-		Short: "迁移可重定位缓存（Go 模块/构建缓存、npm 缓存）并更新工具配置",
+		Short: "迁移可重定位缓存与目录（Go GOPATH/GOBIN/GOCACHE/GOMODCACHE、npm 缓存）并更新工具配置",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := env.getApp()
 			if err != nil {
 				return err
 			}
+			locationID, provider, envKey := parseRelocateLocation(args[0])
 			plan, err := a.Engine.PlanRelocate(cmd.Context(), domain.RelocateRequest{
-				LocationID:  args[0],
+				LocationID:  locationID,
+				Provider:    provider,
+				EnvKey:      envKey,
 				Destination: args[1],
 				RemoveOld:   removeOld,
 			})
@@ -94,7 +122,7 @@ func newDepsRelocateCommand(env *cliEnv) *cobra.Command {
 			return env.runPlan(cmd.Context(), plan, "迁移缓存")
 		},
 	}
-	cmd.Flags().BoolVar(&removeOld, "remove-old", false, "配置验证成功后删除旧缓存目录")
+	cmd.Flags().BoolVar(&removeOld, "remove-old", false, "配置验证成功后删除旧缓存/旧目录")
 	return cmd
 }
 

@@ -43,10 +43,12 @@ export function CancelTask(taskID) {
 /**
  * CheckAppUpdate queries GitHub Releases for a newer app version and emits the
  * result through the "lambda:update" event.
- * @returns {$CancellablePromise<any>}
+ * @returns {$CancellablePromise<domain$0.AppUpdateInfo>}
  */
 export function CheckAppUpdate() {
-    return $Call.ByID(759704779);
+    return $Call.ByID(759704779).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType1($result);
+    }));
 }
 
 /**
@@ -55,7 +57,7 @@ export function CheckAppUpdate() {
  */
 export function CheckUpdates() {
     return $Call.ByID(3772470639).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType1($result);
+        return $$createType2($result);
     }));
 }
 
@@ -66,7 +68,7 @@ export function CheckUpdates() {
  */
 export function ConfigExport(includeSecrets) {
     return $Call.ByID(2710737669, includeSecrets).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType2($result);
+        return $$createType3($result);
     }));
 }
 
@@ -85,7 +87,7 @@ export function ConfigExportText(includeSecrets) {
  */
 export function ConfigList() {
     return $Call.ByID(2227419071).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType4($result);
+        return $$createType5($result);
     }));
 }
 
@@ -96,7 +98,7 @@ export function ConfigList() {
  */
 export function ConfigSnapshots(targetID) {
     return $Call.ByID(303991092, targetID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType6($result);
+        return $$createType7($result);
     }));
 }
 
@@ -107,7 +109,7 @@ export function ConfigSnapshots(targetID) {
  */
 export function ConfigState(targetID) {
     return $Call.ByID(429643704, targetID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType7($result);
+        return $$createType8($result);
     }));
 }
 
@@ -118,17 +120,6 @@ export function ConfigState(targetID) {
  */
 export function ConfigTest(req) {
     return $Call.ByID(624068483, req).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType8($result);
-    }));
-}
-
-/**
- * DepsScan returns cached storage statistics when still fresh, otherwise it
- * measures caches, global package directories and project artifacts.
- * @returns {$CancellablePromise<domain$0.StorageReport>}
- */
-export function DepsScan() {
-    return $Call.ByID(814072374).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType9($result);
     }));
 }
@@ -139,7 +130,18 @@ export function DepsScan() {
  */
 export function DepsRefresh() {
     return $Call.ByID(3834355058).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType9($result);
+        return $$createType10($result);
+    }));
+}
+
+/**
+ * DepsScan returns cached storage statistics when still fresh, otherwise it
+ * measures caches, global package directories and project artifacts.
+ * @returns {$CancellablePromise<domain$0.StorageReport>}
+ */
+export function DepsScan() {
+    return $Call.ByID(814072374).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType10($result);
     }));
 }
 
@@ -149,29 +151,18 @@ export function DepsRefresh() {
  */
 export function Doctor() {
     return $Call.ByID(3485718434).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType10($result);
-    }));
-}
-
-/**
- * PlanDoctorFix builds a previewable optimization plan for the given doctor
- * findings. An empty findingIDs slice plans every automatic fix (one-click
- * optimization); manual findings produce a command-only plan.
- * @param {string[]} findingIDs
- * @returns {$CancellablePromise<domain$0.Plan>}
- */
-export function PlanDoctorFix(findingIDs) {
-    return $Call.ByID(610728040, findingIDs).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType12($result);
+        return $$createType11($result);
     }));
 }
 
 /**
  * GetAppUpdate returns the latest cached update check result.
- * @returns {$CancellablePromise<any>}
+ * @returns {$CancellablePromise<domain$0.AppUpdateInfo>}
  */
 export function GetAppUpdate() {
-    return $Call.ByID(383361787);
+    return $Call.ByID(383361787).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType1($result);
+    }));
 }
 
 /**
@@ -180,7 +171,7 @@ export function GetAppUpdate() {
  */
 export function GetInfo() {
     return $Call.ByID(1322251171).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType11($result);
+        return $$createType12($result);
     }));
 }
 
@@ -191,7 +182,7 @@ export function GetInfo() {
  */
 export function GetPlan(id) {
     return $Call.ByID(3222838464, id).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType12($result);
+        return $$createType13($result);
     }));
 }
 
@@ -201,7 +192,7 @@ export function GetPlan(id) {
  */
 export function GetSettings() {
     return $Call.ByID(3711892698).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType13($result);
+        return $$createType14($result);
     }));
 }
 
@@ -212,7 +203,7 @@ export function GetSettings() {
  */
 export function GetTask(taskID) {
     return $Call.ByID(1193447822, taskID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType14($result);
+        return $$createType15($result);
     }));
 }
 
@@ -222,7 +213,7 @@ export function GetTask(taskID) {
  */
 export function ListProviders() {
     return $Call.ByID(2652234001).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType16($result);
+        return $$createType17($result);
     }));
 }
 
@@ -232,7 +223,7 @@ export function ListProviders() {
  */
 export function ListQuarantine() {
     return $Call.ByID(975689237).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType18($result);
+        return $$createType19($result);
     }));
 }
 
@@ -242,7 +233,7 @@ export function ListQuarantine() {
  */
 export function ListTasks() {
     return $Call.ByID(4025745577).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType19($result);
+        return $$createType20($result);
     }));
 }
 
@@ -285,7 +276,7 @@ export function PickTextFile(title) {
  */
 export function PlanActivate(provider, installationID) {
     return $Call.ByID(2625404563, provider, installationID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType12($result);
+        return $$createType13($result);
     }));
 }
 
@@ -296,7 +287,7 @@ export function PlanActivate(provider, installationID) {
  */
 export function PlanAppUpdate() {
     return $Call.ByID(4139111200).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType12($result);
+        return $$createType13($result);
     }));
 }
 
@@ -307,7 +298,7 @@ export function PlanAppUpdate() {
  */
 export function PlanCleanup(req) {
     return $Call.ByID(1869883866, req).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType12($result);
+        return $$createType13($result);
     }));
 }
 
@@ -318,7 +309,7 @@ export function PlanCleanup(req) {
  */
 export function PlanConfigImport(bundle) {
     return $Call.ByID(2135669089, bundle).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType12($result);
+        return $$createType13($result);
     }));
 }
 
@@ -329,7 +320,7 @@ export function PlanConfigImport(bundle) {
  */
 export function PlanConfigImportText(text) {
     return $Call.ByID(4005989810, text).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType12($result);
+        return $$createType13($result);
     }));
 }
 
@@ -341,7 +332,7 @@ export function PlanConfigImportText(text) {
  */
 export function PlanConfigSet(req) {
     return $Call.ByID(3318245540, req).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType12($result);
+        return $$createType13($result);
     }));
 }
 
@@ -352,7 +343,20 @@ export function PlanConfigSet(req) {
  */
 export function PlanDeactivate(provider) {
     return $Call.ByID(1447680192, provider).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType12($result);
+        return $$createType13($result);
+    }));
+}
+
+/**
+ * PlanDoctorFix builds a previewable optimization plan for the given doctor
+ * findings. An empty findingIDs slice plans every automatic fix (one-click
+ * optimization); manual findings produce a command-only plan.
+ * @param {string[]} findingIDs
+ * @returns {$CancellablePromise<domain$0.Plan>}
+ */
+export function PlanDoctorFix(findingIDs) {
+    return $Call.ByID(610728040, findingIDs).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType13($result);
     }));
 }
 
@@ -363,7 +367,7 @@ export function PlanDeactivate(provider) {
  */
 export function PlanInstall(req) {
     return $Call.ByID(3096108561, req).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType12($result);
+        return $$createType13($result);
     }));
 }
 
@@ -374,7 +378,7 @@ export function PlanInstall(req) {
  */
 export function PlanPackageUninstall(req) {
     return $Call.ByID(2970131212, req).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType12($result);
+        return $$createType13($result);
     }));
 }
 
@@ -385,7 +389,7 @@ export function PlanPackageUninstall(req) {
  */
 export function PlanPackageUpgrade(req) {
     return $Call.ByID(2580276194, req).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType12($result);
+        return $$createType13($result);
     }));
 }
 
@@ -396,7 +400,7 @@ export function PlanPackageUpgrade(req) {
  */
 export function PlanPurgeQuarantine(quarantineID) {
     return $Call.ByID(3219917553, quarantineID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType12($result);
+        return $$createType13($result);
     }));
 }
 
@@ -407,7 +411,7 @@ export function PlanPurgeQuarantine(quarantineID) {
  */
 export function PlanRelocate(req) {
     return $Call.ByID(3605858777, req).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType12($result);
+        return $$createType13($result);
     }));
 }
 
@@ -418,7 +422,7 @@ export function PlanRelocate(req) {
  */
 export function PlanRestoreQuarantine(quarantineID) {
     return $Call.ByID(753655208, quarantineID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType12($result);
+        return $$createType13($result);
     }));
 }
 
@@ -429,7 +433,19 @@ export function PlanRestoreQuarantine(quarantineID) {
  */
 export function PlanRestoreSnapshot(snapshotID) {
     return $Call.ByID(1771039916, snapshotID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType12($result);
+        return $$createType13($result);
+    }));
+}
+
+/**
+ * PlanSetDataDir builds a plan to change (and optionally migrate) Lambda's
+ * data directory.
+ * @param {domain$0.DataDirChangeRequest} req
+ * @returns {$CancellablePromise<domain$0.Plan>}
+ */
+export function PlanSetDataDir(req) {
+    return $Call.ByID(1980605993, req).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType13($result);
     }));
 }
 
@@ -441,7 +457,7 @@ export function PlanRestoreSnapshot(snapshotID) {
  */
 export function PlanUninstall(provider, installationID) {
     return $Call.ByID(2644141748, provider, installationID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType12($result);
+        return $$createType13($result);
     }));
 }
 
@@ -453,7 +469,7 @@ export function PlanUninstall(provider, installationID) {
  */
 export function PlanUpgrade(provider, installationID) {
     return $Call.ByID(2465572922, provider, installationID).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType12($result);
+        return $$createType13($result);
     }));
 }
 
@@ -474,7 +490,7 @@ export function SaveTextFile(defaultName, content) {
  */
 export function Scan() {
     return $Call.ByID(2096799064).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType20($result);
+        return $$createType21($result);
     }));
 }
 
@@ -485,7 +501,20 @@ export function Scan() {
  */
 export function ScanProvider(provider) {
     return $Call.ByID(841764853, provider).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType21($result);
+        return $$createType22($result);
+    }));
+}
+
+/**
+ * SetScanDirs replaces the manually configured detection directories for one
+ * provider and returns the normalized directories.
+ * @param {string} provider
+ * @param {string[]} dirs
+ * @returns {$CancellablePromise<string[]>}
+ */
+export function SetScanDirs(provider, dirs) {
+    return $Call.ByID(3702438238, provider, dirs).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType23($result);
     }));
 }
 
@@ -499,61 +528,40 @@ export function SetWorkspaceRoots(roots) {
 }
 
 /**
- * SetScanDirs replaces the manually configured detection directories for one
- * provider and returns the normalized directories.
- * @param {string} provider
- * @param {string[]} dirs
- * @returns {$CancellablePromise<string[]>}
- */
-export function SetScanDirs(provider, dirs) {
-    return $Call.ByID(3702438238, provider, dirs);
-}
-
-/**
- * PlanSetDataDir builds a plan to change (and optionally migrate) Lambda's
- * data directory.
- * @param {domain$0.DataDirChangeRequest} req
- * @returns {$CancellablePromise<domain$0.Plan>}
- */
-export function PlanSetDataDir(req) {
-    return $Call.ByID(1980605993, req).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType12($result);
-    }));
-}
-
-/**
  * Versions lists installable versions for a provider.
  * @param {string} provider
  * @returns {$CancellablePromise<domain$0.VersionOption[]>}
  */
 export function Versions(provider) {
     return $Call.ByID(1083521788, provider).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType23($result);
+        return $$createType25($result);
     }));
 }
 
 // Private type creation functions
 const $$createType0 = domain$0.Task.createFrom;
-const $$createType1 = domain$0.UpdateReport.createFrom;
-const $$createType2 = domain$0.ConfigExport.createFrom;
-const $$createType3 = domain$0.ConfigTargetInfo.createFrom;
-const $$createType4 = $Create.Array($$createType3);
-const $$createType5 = domain$0.ConfigSnapshot.createFrom;
-const $$createType6 = $Create.Array($$createType5);
-const $$createType7 = domain$0.ConfigState.createFrom;
-const $$createType8 = domain$0.ConnectivityResult.createFrom;
-const $$createType9 = domain$0.StorageReport.createFrom;
-const $$createType10 = domain$0.DoctorReport.createFrom;
-const $$createType11 = domain$0.AppInfo.createFrom;
-const $$createType12 = domain$0.Plan.createFrom;
-const $$createType13 = domain$0.SettingsView.createFrom;
-const $$createType14 = domain$0.TaskDetail.createFrom;
-const $$createType15 = domain$0.ProviderInfo.createFrom;
-const $$createType16 = $Create.Array($$createType15);
-const $$createType17 = domain$0.QuarantineRecord.createFrom;
-const $$createType18 = $Create.Array($$createType17);
-const $$createType19 = $Create.Array($$createType0);
-const $$createType20 = domain$0.ScanResult.createFrom;
-const $$createType21 = domain$0.Detection.createFrom;
-const $$createType22 = domain$0.VersionOption.createFrom;
-const $$createType23 = $Create.Array($$createType22);
+const $$createType1 = domain$0.AppUpdateInfo.createFrom;
+const $$createType2 = domain$0.UpdateReport.createFrom;
+const $$createType3 = domain$0.ConfigExport.createFrom;
+const $$createType4 = domain$0.ConfigTargetInfo.createFrom;
+const $$createType5 = $Create.Array($$createType4);
+const $$createType6 = domain$0.ConfigSnapshot.createFrom;
+const $$createType7 = $Create.Array($$createType6);
+const $$createType8 = domain$0.ConfigState.createFrom;
+const $$createType9 = domain$0.ConnectivityResult.createFrom;
+const $$createType10 = domain$0.StorageReport.createFrom;
+const $$createType11 = domain$0.DoctorReport.createFrom;
+const $$createType12 = domain$0.AppInfo.createFrom;
+const $$createType13 = domain$0.Plan.createFrom;
+const $$createType14 = domain$0.SettingsView.createFrom;
+const $$createType15 = domain$0.TaskDetail.createFrom;
+const $$createType16 = domain$0.ProviderInfo.createFrom;
+const $$createType17 = $Create.Array($$createType16);
+const $$createType18 = domain$0.QuarantineRecord.createFrom;
+const $$createType19 = $Create.Array($$createType18);
+const $$createType20 = $Create.Array($$createType0);
+const $$createType21 = domain$0.ScanResult.createFrom;
+const $$createType22 = domain$0.Detection.createFrom;
+const $$createType23 = $Create.Array($Create.Any);
+const $$createType24 = domain$0.VersionOption.createFrom;
+const $$createType25 = $Create.Array($$createType24);

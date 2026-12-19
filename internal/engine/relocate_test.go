@@ -20,15 +20,16 @@ var _ *planner.Plan
 
 // fakeGoExec emulates the `go env` subcommands used by cache relocation.
 type fakeGoExec struct {
-	mu         sync.Mutex
-	goBin      string
-	goenvPath  string
-	values     map[string]string
-	calls      [][]string
-	failWrite  bool
-	mismatch   bool
-	mismatchAt int
-	writes     int
+	mu          sync.Mutex
+	goBin       string
+	goenvPath   string
+	values      map[string]string
+	calls       [][]string
+	failWrite   bool
+	mismatch    bool
+	mismatchKey string
+	mismatchAt  int
+	writes      int
 }
 
 func (f *fakeGoExec) LookPath(file string) (string, error) {
@@ -51,7 +52,11 @@ func (f *fakeGoExec) Run(ctx context.Context, req core.ExecRequest) (core.ExecRe
 	case len(req.Args) == 2:
 		key := req.Args[1]
 		val := f.values[key]
-		if f.mismatch && f.writes > f.mismatchAt && key == "GOMODCACHE" {
+		mismatchKey := f.mismatchKey
+		if mismatchKey == "" {
+			mismatchKey = "GOMODCACHE"
+		}
+		if f.mismatch && f.writes > f.mismatchAt && key == mismatchKey {
 			val = filepath.Join(filepath.Dir(val), "wrong-location")
 		}
 		return core.ExecResult{Stdout: val + "\n"}, nil
@@ -338,10 +343,15 @@ func TestRelocateGoModCache(t *testing.T) {
 	exec.failWrite = false
 	exec.mu.Unlock()
 
-	// Environment override takes precedence over go env and must block relocation.
+	// Environment overrides are supported: the plan warns and syncs the user
+	// environment variable for the overridden key.
 	rt.SetOverrides(map[string]string{"GOMODCACHE": filepath.Join(t.TempDir(), "forced"), "GOCACHE": ""})
-	if _, err := eng.PlanRelocate(ctx, domain.RelocateRequest{LocationID: loc.ID, Destination: filepath.Join(t.TempDir(), "modcache-env")}); err == nil || !strings.Contains(err.Error(), "GOMODCACHE") {
-		t.Fatalf("expected env override rejection, got %v", err)
+	envPlan, err := eng.PlanRelocate(ctx, domain.RelocateRequest{LocationID: loc.ID, Destination: filepath.Join(t.TempDir(), "modcache-env")})
+	if err != nil {
+		t.Fatalf("PlanRelocate with env override: %v", err)
+	}
+	if !strings.Contains(strings.Join(envPlan.Warnings, "；"), "环境变量覆盖") {
+		t.Fatalf("expected env override warning, got %v", envPlan.Warnings)
 	}
 	rt.SetOverrides(map[string]string{"GOMODCACHE": "", "GOCACHE": ""})
 
@@ -377,5 +387,217 @@ func TestRelocateGoModCache(t *testing.T) {
 	}
 	if _, err := eng.PlanRelocate(ctx, domain.RelocateRequest{LocationID: plain.ID, Destination: filepath.Join(t.TempDir(), "plain")}); err == nil || !strings.Contains(err.Error(), "不支持迁移") {
 		t.Fatalf("expected non-relocatable rejection, got %v", err)
+	}
+}
+
+func TestRelocateGoByEnvKeyAndGopathNestedDirs(t *testing.T) {
+	ctx := context.Background()
+	paths := testPaths(t)
+	src := filepath.Join(paths.Home, "gopath-old")
+	modDir := filepath.Join(src, "pkg", "mod")
+	buildDir := filepath.Join(src, "build-cache")
+	binDir := filepath.Join(src, "bin")
+	writeFile(t, filepath.Join(src, "workspace.txt"), "root")
+	writeFile(t, filepath.Join(modDir, "example.com", "mod@v1.0.0", "go.mod"), "module example.com/mod\n")
+	writeFile(t, filepath.Join(buildDir, "cache.bin"), "cache")
+	writeFile(t, filepath.Join(binDir, "tool.exe"), "binary")
+	goenvPath := filepath.Join(paths.ConfigDir, "go", "env")
+	writeFile(t, goenvPath, "GOPATH="+src+"\n")
+
+	exec := &fakeGoExec{
+		goBin:     filepath.Join(paths.Home, "go", "bin", "go"),
+		goenvPath: goenvPath,
+		values: map[string]string{
+			"GOPATH":     src,
+			"GOMODCACHE": modDir,
+			"GOCACHE":    buildDir,
+			"GOBIN":      binDir,
+		},
+	}
+	provider := &fakeProvider{id: "go", name: "Go"}
+	provider.resolveRelocationFn = func(ctx context.Context, rt *core.Runtime, key string) (domain.StorageLocation, bool, error) {
+		switch strings.ToUpper(key) {
+		case "GOPATH":
+			return domain.StorageLocation{
+				Provider: "go", Kind: "workspace", Name: "Go 工作区（GOPATH）",
+				Path: exec.value("GOPATH"), Relocatable: true, RelocateKind: "go.gopath", Risk: "medium",
+			}, true, nil
+		case "GOBIN":
+			return domain.StorageLocation{
+				Provider: "go", Kind: "tools", Name: "Go 工具二进制",
+				Path: exec.value("GOBIN"), Relocatable: true, RelocateKind: "go.gobin", Risk: "medium",
+			}, true, nil
+		default:
+			return domain.StorageLocation{}, false, nil
+		}
+	}
+	rt := core.NewRuntime(paths, exec, nil, "0.1.0-test")
+	eng, st, _ := newEngineWithRuntime(t, paths, rt, provider)
+	rt.SetOverrides(map[string]string{"GOPATH": "", "GOMODCACHE": "", "GOCACHE": "", "GOBIN": ""})
+
+	dest := filepath.Join(t.TempDir(), "gopath-new")
+	plan, err := eng.PlanRelocate(ctx, domain.RelocateRequest{Provider: "go", EnvKey: "GOPATH", Destination: dest})
+	if err != nil {
+		t.Fatalf("PlanRelocate GOPATH: %v", err)
+	}
+	if plan.Provider != "go" || plan.Operation != "deps.relocate" {
+		t.Fatalf("plan identity = (%q, %q)", plan.Provider, plan.Operation)
+	}
+	if exec.value("GOPATH") != src {
+		t.Fatalf("planning modified GOPATH: %q", exec.value("GOPATH"))
+	}
+	if _, err := os.Stat(dest); !os.IsNotExist(err) {
+		t.Fatalf("planning must not create destination (err=%v)", err)
+	}
+	internalPlan, err := eng.lookupPlan(plan.ID)
+	if err != nil {
+		t.Fatalf("lookupPlan: %v", err)
+	}
+	if len(internalPlan.SnapshotPaths) != 1 || !core.SamePath(internalPlan.SnapshotPaths[0], goenvPath) || internalPlan.SnapshotTargetID != config.TargetGoEnv {
+		t.Fatalf("unexpected snapshot metadata: %v %q", internalPlan.SnapshotPaths, internalPlan.SnapshotTargetID)
+	}
+	task, err := eng.ApplyAndWait(ctx, plan.ID)
+	if err != nil || task.Status != domain.TaskSucceeded {
+		t.Fatalf("apply GOPATH relocate: task=%+v err=%v", task, err)
+	}
+	for _, rel := range []string{"workspace.txt", filepath.Join("pkg", "mod", "example.com", "mod@v1.0.0", "go.mod"), filepath.Join("build-cache", "cache.bin"), filepath.Join("bin", "tool.exe")} {
+		if _, err := os.Stat(filepath.Join(dest, rel)); err != nil {
+			t.Errorf("copied file missing at %s: %v", rel, err)
+		}
+	}
+	wantMod := filepath.Join(dest, "pkg", "mod")
+	wantBuild := filepath.Join(dest, "build-cache")
+	wantBin := filepath.Join(dest, "bin")
+	if !core.SamePath(exec.value("GOPATH"), dest) ||
+		!core.SamePath(exec.value("GOMODCACHE"), wantMod) ||
+		!core.SamePath(exec.value("GOCACHE"), wantBuild) ||
+		!core.SamePath(exec.value("GOBIN"), wantBin) {
+		t.Fatalf("go env after GOPATH relocate = %+v (want dest %s)", exec.values, dest)
+	}
+	if _, err := os.Stat(src); err != nil {
+		t.Fatalf("source GOPATH should remain: %v", err)
+	}
+	if snaps, _ := eng.ConfigSnapshots(ctx, config.TargetGoEnv); len(snaps) != 1 {
+		t.Fatalf("expected go env snapshot, got %+v", snaps)
+	}
+
+	// GOBIN relocation resolved by provider key (no scanned location ID).
+	destBin := filepath.Join(t.TempDir(), "tools-new")
+	planBin, err := eng.PlanRelocate(ctx, domain.RelocateRequest{Provider: "go", EnvKey: "GOBIN", Destination: destBin, RemoveOld: true})
+	if err != nil {
+		t.Fatalf("PlanRelocate GOBIN: %v", err)
+	}
+	if !planBin.Destructive {
+		t.Fatalf("RemoveOld should mark GOBIN plan destructive")
+	}
+	if _, err := eng.ApplyAndWait(ctx, planBin.ID); err != nil {
+		t.Fatalf("apply GOBIN relocate: %v", err)
+	}
+	if !core.SamePath(exec.value("GOBIN"), destBin) {
+		t.Fatalf("GOBIN = %q, want %s", exec.value("GOBIN"), destBin)
+	}
+	if got, err := os.ReadFile(filepath.Join(destBin, "tool.exe")); err != nil || string(got) != "binary" {
+		t.Fatalf("copied tool mismatch: %q err=%v", string(got), err)
+	}
+	if _, err := os.Stat(wantBin); !os.IsNotExist(err) {
+		t.Fatalf("old GOBIN should be removed (err=%v)", err)
+	}
+	_ = st
+
+	// Unsupported env key and unknown provider are rejected.
+	if _, err := eng.PlanRelocate(ctx, domain.RelocateRequest{Provider: "go", EnvKey: "GOROOT", Destination: filepath.Join(t.TempDir(), "x")}); err == nil || !strings.Contains(err.Error(), "不支持迁移") {
+		t.Fatalf("expected unsupported key error, got %v", err)
+	}
+	if _, err := eng.PlanRelocate(ctx, domain.RelocateRequest{Provider: "missing", EnvKey: "GOPATH", Destination: filepath.Join(t.TempDir(), "x")}); err == nil || !strings.Contains(err.Error(), "未注册") {
+		t.Fatalf("expected unknown provider error, got %v", err)
+	}
+}
+
+func TestRelocateGoEnvOverrideSyncsUserEnv(t *testing.T) {
+	ctx := context.Background()
+	paths := testPaths(t)
+	src := filepath.Join(paths.Home, "gobin-src")
+	writeFile(t, filepath.Join(src, "tool.exe"), "binary")
+	goenvPath := filepath.Join(paths.ConfigDir, "go", "env")
+	writeFile(t, goenvPath, "GOBIN="+src+"\n")
+
+	exec := &fakeGoExec{
+		goBin:     filepath.Join(paths.Home, "go", "bin", "go"),
+		goenvPath: goenvPath,
+		values:    map[string]string{"GOBIN": src},
+	}
+	provider := &fakeProvider{id: "go", name: "Go"}
+	provider.resolveRelocationFn = func(ctx context.Context, rt *core.Runtime, key string) (domain.StorageLocation, bool, error) {
+		if !strings.EqualFold(key, "GOBIN") {
+			return domain.StorageLocation{}, false, nil
+		}
+		return domain.StorageLocation{
+			Provider: "go", Kind: "tools", Name: "Go 工具二进制",
+			Path: rt.Getenv("GOBIN"), Relocatable: true, RelocateKind: "go.gobin", Risk: "medium",
+		}, true, nil
+	}
+	rt := core.NewRuntime(paths, exec, nil, "0.1.0-test")
+	eng, st, fe := newEngineWithRuntime(t, paths, rt, provider)
+	rt.SetOverrides(map[string]string{"GOBIN": src, "GOPATH": ""})
+
+	dest := filepath.Join(t.TempDir(), "gobin-new")
+	plan, err := eng.PlanRelocate(ctx, domain.RelocateRequest{Provider: "go", EnvKey: "GOBIN", Destination: dest})
+	if err != nil {
+		t.Fatalf("PlanRelocate with env override: %v", err)
+	}
+	if !strings.Contains(strings.Join(plan.Warnings, "；"), "环境变量覆盖") {
+		t.Fatalf("expected env override warning, got %v", plan.Warnings)
+	}
+	hasEnvStep := false
+	for _, step := range plan.Steps {
+		if step.Kind == "env" {
+			hasEnvStep = true
+		}
+	}
+	if !hasEnvStep {
+		t.Fatalf("expected env sync mentioned in steps: %+v", plan.Steps)
+	}
+	if _, err := eng.ApplyAndWait(ctx, plan.ID); err != nil {
+		t.Fatalf("apply GOBIN relocate with env override: %v", err)
+	}
+	if !core.SamePath(exec.value("GOBIN"), dest) {
+		t.Fatalf("GOBIN go env = %q, want %s", exec.value("GOBIN"), dest)
+	}
+	if got := st.Snapshot().Activation.ExtraEnv["GOBIN"]; !core.SamePath(got, dest) {
+		t.Fatalf("ExtraEnv[GOBIN] = %q, want %s", got, dest)
+	}
+	if got := rt.Getenv("GOBIN"); !core.SamePath(got, dest) {
+		t.Fatalf("runtime Getenv(GOBIN) = %q, want %s", got, dest)
+	}
+	if fe.count() != 1 || !core.SamePath(fe.last().Set["GOBIN"], dest) {
+		t.Fatalf("env updates = %d last=%+v", fe.count(), fe.last())
+	}
+
+	// Verification failure rolls back both go env and the user environment.
+	src2 := filepath.Join(paths.Home, "gobin-src2")
+	writeFile(t, filepath.Join(src2, "tool.exe"), "binary2")
+	exec.mu.Lock()
+	exec.values = map[string]string{"GOBIN": src2}
+	exec.mismatchKey = "GOBIN"
+	exec.mismatchAt = exec.writes
+	exec.mismatch = true
+	exec.mu.Unlock()
+	rt.SetOverrides(map[string]string{"GOBIN": src2, "GOPATH": ""})
+	destFail := filepath.Join(t.TempDir(), "gobin-fail")
+	planFail, err := eng.PlanRelocate(ctx, domain.RelocateRequest{Provider: "go", EnvKey: "GOBIN", Destination: destFail})
+	if err != nil {
+		t.Fatalf("PlanRelocate failure case: %v", err)
+	}
+	if _, err := eng.ApplyAndWait(ctx, planFail.ID); err == nil || !strings.Contains(err.Error(), "配置校验失败") {
+		t.Fatalf("expected verification failure, got %v", err)
+	}
+	if _, err := os.Stat(destFail); !os.IsNotExist(err) {
+		t.Fatalf("failed relocation must clean destination (err=%v)", err)
+	}
+	if !core.SamePath(exec.value("GOBIN"), src2) {
+		t.Fatalf("GOBIN should be reverted to %q, got %q", src2, exec.value("GOBIN"))
+	}
+	if got := rt.Getenv("GOBIN"); !core.SamePath(got, src2) {
+		t.Fatalf("runtime Getenv(GOBIN) after rollback = %q, want %s", got, src2)
 	}
 }

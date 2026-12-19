@@ -140,11 +140,15 @@ func (p *Provider) Detect(ctx context.Context, rt *core.Runtime) (domain.Detecti
 	// 5. `go env -json` once for the active or selected Go to populate details.
 	probeExe, probeIdx := pickEnvProbeTarget(rt, &det, goos)
 	if probeExe != "" && rt.Exec != nil {
-		res, _ := rt.Exec.Run(ctx, core.ExecRequest{
+		probeReq := core.ExecRequest{
 			Command: probeExe,
 			Args:    []string{"env", "-json"},
 			Timeout: envProbeTimeout,
-		})
+		}
+		if len(rt.EnvOverlay()) > 0 {
+			probeReq.Env = rt.EffectiveEnv()
+		}
+		res, _ := rt.Exec.Run(ctx, probeReq)
 		if err := ctx.Err(); err != nil {
 			return domain.Detection{}, err
 		}

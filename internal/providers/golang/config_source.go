@@ -29,7 +29,13 @@ func (p *Provider) ConfigTargets(ctx context.Context, rt *core.Runtime) ([]*conf
 	if binary == "" || rt.Exec == nil {
 		return nil, nil
 	}
-	target, err := config.NewGoTarget(binary, newCommandRunner(rt), rt.HTTP)
+	hooks := config.GoEnvHooks{Getenv: rt.Getenv}
+	if rt.UserEnv != nil {
+		hooks.UpdateUserEnv = func(ctx context.Context, set map[string]string, unset []string, reason string) ([]string, error) {
+			return rt.UserEnv(ctx, core.UserEnvUpdate{Set: set, Unset: unset, Reason: reason})
+		}
+	}
+	target, err := config.NewGoTarget(binary, newCommandRunner(rt), rt.HTTP, hooks)
 	if err != nil {
 		return nil, fmt.Errorf("创建 Go 配置目标失败: %w", err)
 	}
@@ -49,8 +55,12 @@ func newCommandRunner(rt *core.Runtime) config.CommandRunner {
 		if rt == nil || rt.Exec == nil {
 			return "", "", errors.New("缺少命令执行器")
 		}
-		if len(env) > 0 {
-			req.Env = core.MergeEnv(rt.BaseEnv(), env)
+		if len(env) > 0 || len(rt.EnvOverlay()) > 0 {
+			base := rt.EffectiveEnv()
+			if len(env) > 0 {
+				base = core.MergeEnv(base, env)
+			}
+			req.Env = base
 		}
 		res, err := rt.Exec.Run(ctx, req)
 		return res.Stdout, res.Stderr, err

@@ -108,7 +108,7 @@ type Diagnoser interface {
 
 - 返回用户级缓存/工具目录：`ID`（留空时引擎用 `core.LocationID(provider, kind, canonicalPath)` 生成）、`Kind`（`cache`/`tools`/`artifact`）、`Name`、`Path`、`Cleanable`、`Risk`、`Description`。
 - 只有确认可安全清理的目录才设 `Cleanable=true`；不要把工具链安装目录、项目源码或 Lambda 自身目录列为可清理。不要返回用户主目录本身。
-- 可迁移缓存设置 `Relocatable=true` 与 `RelocateKind`（`go.modcache`、`go.cache`、`npm.cache`）。
+- 可迁移缓存设置 `Relocatable=true` 与 `RelocateKind`（`go.modcache`、`go.cache`、`go.gobin`、`go.gopath`、`npm.cache`）。不在 `StorageLocations` 中展示但需要按环境变量迁移的目录（如 Go 的 `GOPATH`）可由 provider 实现可选的 `core.RelocationResolver` 接口，由引擎通过 `Provider` + `EnvKey` 解析（Go 支持 `GOMODCACHE`、`GOCACHE`、`GOBIN`、`GOPATH`）。
 - 目录不存在时仍可返回（`Exists` 由引擎重新计算），但 `Cleanable` 与提示应合理。
 
 ### 全局包（PackageManager）

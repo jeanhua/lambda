@@ -243,6 +243,101 @@ export class AppPaths {
 }
 
 /**
+ * AppUpdateInfo describes the latest available release of the desktop app
+ * compared with the running version.
+ */
+export class AppUpdateInfo {
+    /**
+     * Creates a new AppUpdateInfo instance.
+     * @param {Partial<AppUpdateInfo>} [$$source = {}] - The source object to create the AppUpdateInfo.
+     */
+    constructor($$source = {}) {
+        if (!("currentVersion" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["currentVersion"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["latestVersion"] = undefined;
+        }
+        if (!("updateAvailable" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["updateAvailable"] = false;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["devBuild"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["releaseNotes"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["releaseUrl"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | null | undefined}
+             */
+            this["publishedAt"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | null | undefined}
+             */
+            this["checkedAt"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["assetName"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number | undefined}
+             */
+            this["assetSize"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new AppUpdateInfo instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {AppUpdateInfo}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new AppUpdateInfo(/** @type {Partial<AppUpdateInfo>} */($$parsedSource));
+    }
+}
+
+/**
  * CleanupRequest asks to remove selected storage locations.
  */
 export class CleanupRequest {
@@ -954,7 +1049,8 @@ export class ConnectivityResult {
 }
 
 /**
- * DataDirChangeRequest describes a data-directory change planned by the user.
+ * DataDirChangeRequest asks Lambda to switch its data directory and
+ * optionally migrate existing data to the new location.
  */
 export class DataDirChangeRequest {
     /**
@@ -1258,6 +1354,13 @@ export class Finding {
              */
             this["commands"] = undefined;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {FindingFix | null | undefined}
+             */
+            this["fix"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }
@@ -1269,11 +1372,148 @@ export class Finding {
      */
     static createFrom($$source = {}) {
         const $$createField6_0 = $$createType0;
+        const $$createField7_0 = $$createType18;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("commands" in $$parsedSource) {
             $$parsedSource["commands"] = $$createField6_0($$parsedSource["commands"]);
         }
+        if ("fix" in $$parsedSource) {
+            $$parsedSource["fix"] = $$createField7_0($$parsedSource["fix"]);
+        }
         return new Finding(/** @type {Partial<Finding>} */($$parsedSource));
+    }
+}
+
+/**
+ * FindingFix describes the remediation offered for a diagnostic finding. The
+ * engine turns fixes into an executable plan (or a manual command plan) that
+ * is previewed and applied like every other mutation in Lambda.
+ */
+export class FindingFix {
+    /**
+     * Creates a new FindingFix instance.
+     * @param {Partial<FindingFix>} [$$source = {}] - The source object to create the FindingFix.
+     */
+    constructor($$source = {}) {
+        if (!("label" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["label"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["summary"] = undefined;
+        }
+        if (!("automatic" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["automatic"] = false;
+        }
+        if (!("kind" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["kind"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["risk"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string[] | undefined}
+             */
+            this["pathAdd"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {{ [_ in string]?: string } | undefined}
+             */
+            this["envSet"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string[] | undefined}
+             */
+            this["envUnset"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["provider"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["installationId"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["workspaceRoot"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["vcvars"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string[] | undefined}
+             */
+            this["commands"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FindingFix instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {FindingFix}
+     */
+    static createFrom($$source = {}) {
+        const $$createField5_0 = $$createType0;
+        const $$createField6_0 = $$createType1;
+        const $$createField7_0 = $$createType0;
+        const $$createField12_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("pathAdd" in $$parsedSource) {
+            $$parsedSource["pathAdd"] = $$createField5_0($$parsedSource["pathAdd"]);
+        }
+        if ("envSet" in $$parsedSource) {
+            $$parsedSource["envSet"] = $$createField6_0($$parsedSource["envSet"]);
+        }
+        if ("envUnset" in $$parsedSource) {
+            $$parsedSource["envUnset"] = $$createField7_0($$parsedSource["envUnset"]);
+        }
+        if ("commands" in $$parsedSource) {
+            $$parsedSource["commands"] = $$createField12_0($$parsedSource["commands"]);
+        }
+        return new FindingFix(/** @type {Partial<FindingFix>} */($$parsedSource));
     }
 }
 
@@ -1350,6 +1590,25 @@ export class GlobalPackage {
              */
             this["sizeBytes"] = undefined;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * LatestVersion is the newest version reported by the package registry
+             * when Lambda could determine it (currently npm global packages). It is
+             * empty when update status is unknown.
+             * @member
+             * @type {string | undefined}
+             */
+            this["latestVersion"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * Outdated reports whether LatestVersion is known to be newer than
+             * Version. It is only meaningful when LatestVersion is non-empty.
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["outdated"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }
@@ -1394,6 +1653,15 @@ export class InstallRequest {
              * @type {boolean | undefined}
              */
             this["activate"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * InstallRoot optionally overrides the provider installation root
+             * directory. Empty uses the default directory under Lambda's managed tree.
+             * @member
+             * @type {string | undefined}
+             */
+            this["installRoot"] = undefined;
         }
 
         Object.assign(this, $$source);
@@ -1527,7 +1795,7 @@ export class Installation {
      * @returns {Installation}
      */
     static createFrom($$source = {}) {
-        const $$createField11_0 = $$createType18;
+        const $$createField11_0 = $$createType20;
         const $$createField12_0 = $$createType1;
         const $$createField13_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
@@ -1708,7 +1976,7 @@ export class Plan {
      */
     static createFrom($$source = {}) {
         const $$createField5_0 = $$createType0;
-        const $$createField6_0 = $$createType20;
+        const $$createField6_0 = $$createType22;
         const $$createField11_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("warnings" in $$parsedSource) {
@@ -1820,6 +2088,20 @@ export class ProviderInfo {
              */
             this["homepage"] = undefined;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["category"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["ecosystem"] = undefined;
+        }
         if (!("capabilities" in $$source)) {
             /**
              * @member
@@ -1837,10 +2119,10 @@ export class ProviderInfo {
      * @returns {ProviderInfo}
      */
     static createFrom($$source = {}) {
-        const $$createField4_0 = $$createType0;
+        const $$createField6_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("capabilities" in $$parsedSource) {
-            $$parsedSource["capabilities"] = $$createField4_0($$parsedSource["capabilities"]);
+            $$parsedSource["capabilities"] = $$createField6_0($$parsedSource["capabilities"]);
         }
         return new ProviderInfo(/** @type {Partial<ProviderInfo>} */($$parsedSource));
     }
@@ -1921,7 +2203,9 @@ export class QuarantineRecord {
 
 /**
  * RelocateRequest copies a relocatable cache to a new directory and updates
- * the related tool configuration after verification.
+ * the related tool configuration after verification. LocationID selects a
+ * storage location from a scan; alternatively Provider and EnvKey resolve a
+ * location directly through a provider (for example Go's GOPATH).
  */
 export class RelocateRequest {
     /**
@@ -1935,6 +2219,20 @@ export class RelocateRequest {
              * @type {string}
              */
             this["locationId"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["provider"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["envKey"] = undefined;
         }
         if (!("destination" in $$source)) {
             /**
@@ -2012,8 +2310,8 @@ export class ScanResult {
      * @returns {ScanResult}
      */
     static createFrom($$source = {}) {
-        const $$createField1_0 = $$createType21;
-        const $$createField2_0 = $$createType23;
+        const $$createField1_0 = $$createType23;
+        const $$createField2_0 = $$createType25;
         const $$createField3_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("system" in $$parsedSource) {
@@ -2045,6 +2343,13 @@ export class SettingsView {
              */
             this["workspaceRoots"] = [];
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {{ [_ in string]?: string[] } | undefined}
+             */
+            this["scanDirs"] = undefined;
+        }
         if (!("paths" in $$source)) {
             /**
              * @member
@@ -2058,13 +2363,6 @@ export class SettingsView {
              * @type {string}
              */
             this["platform"] = "";
-        }
-        if (/** @type {any} */(false)) {
-            /**
-             * @member
-             * @type {{ [_ in string]?: string[] } | undefined}
-             */
-            this["scanDirs"] = undefined;
         }
         if (/** @type {any} */(false)) {
             /**
@@ -2098,20 +2396,17 @@ export class SettingsView {
      */
     static createFrom($$source = {}) {
         const $$createField0_0 = $$createType0;
-        const $$createField1_0 = $$createType2;
+        const $$createField1_0 = $$createType26;
+        const $$createField2_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("workspaceRoots" in $$parsedSource) {
             $$parsedSource["workspaceRoots"] = $$createField0_0($$parsedSource["workspaceRoots"]);
         }
-        if ("paths" in $$parsedSource) {
-            $$parsedSource["paths"] = $$createField1_0($$parsedSource["paths"]);
+        if ("scanDirs" in $$parsedSource) {
+            $$parsedSource["scanDirs"] = $$createField1_0($$parsedSource["scanDirs"]);
         }
-        if ("scanDirs" in $$parsedSource && $$parsedSource["scanDirs"] != null) {
-            const cleaned = {};
-            for (const [key, value] of Object.entries($$parsedSource["scanDirs"])) {
-                cleaned[key] = Array.isArray(value) ? value.slice() : [];
-            }
-            $$parsedSource["scanDirs"] = cleaned;
+        if ("paths" in $$parsedSource) {
+            $$parsedSource["paths"] = $$createField2_0($$parsedSource["paths"]);
         }
         return new SettingsView(/** @type {Partial<SettingsView>} */($$parsedSource));
     }
@@ -2339,8 +2634,8 @@ export class StorageReport {
      * @returns {StorageReport}
      */
     static createFrom($$source = {}) {
-        const $$createField1_0 = $$createType25;
-        const $$createField2_0 = $$createType27;
+        const $$createField1_0 = $$createType28;
+        const $$createField2_0 = $$createType30;
         const $$createField9_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("locations" in $$parsedSource) {
@@ -2556,7 +2851,7 @@ export class TaskDetail {
      * @returns {TaskDetail}
      */
     static createFrom($$source = {}) {
-        const $$createField0_0 = $$createType28;
+        const $$createField0_0 = $$createType31;
         const $$createField1_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("task" in $$parsedSource) {
@@ -2638,6 +2933,20 @@ export class Tool {
              * @type {string | undefined}
              */
             this["provider"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["installProvider"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["managed"] = undefined;
         }
 
         Object.assign(this, $$source);
@@ -2760,7 +3069,7 @@ export class UpdateReport {
      * @returns {UpdateReport}
      */
     static createFrom($$source = {}) {
-        const $$createField1_0 = $$createType30;
+        const $$createField1_0 = $$createType33;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("items" in $$parsedSource) {
             $$parsedSource["items"] = $$createField1_0($$parsedSource["items"]);
@@ -2853,17 +3162,20 @@ const $$createType13 = $Create.Array($$createType12);
 const $$createType14 = Finding.createFrom;
 const $$createType15 = $Create.Array($$createType14);
 const $$createType16 = DoctorSummary.createFrom;
-const $$createType17 = Activation.createFrom;
+const $$createType17 = FindingFix.createFrom;
 const $$createType18 = $Create.Nullable($$createType17);
-const $$createType19 = PlanStep.createFrom;
-const $$createType20 = $Create.Array($$createType19);
-const $$createType21 = SystemInfo.createFrom;
-const $$createType22 = Detection.createFrom;
-const $$createType23 = $Create.Array($$createType22);
-const $$createType24 = StorageLocation.createFrom;
+const $$createType19 = Activation.createFrom;
+const $$createType20 = $Create.Nullable($$createType19);
+const $$createType21 = PlanStep.createFrom;
+const $$createType22 = $Create.Array($$createType21);
+const $$createType23 = SystemInfo.createFrom;
+const $$createType24 = Detection.createFrom;
 const $$createType25 = $Create.Array($$createType24);
-const $$createType26 = GlobalPackage.createFrom;
-const $$createType27 = $Create.Array($$createType26);
-const $$createType28 = Task.createFrom;
-const $$createType29 = UpdateInfo.createFrom;
+const $$createType26 = $Create.Map($Create.Any, $$createType0);
+const $$createType27 = StorageLocation.createFrom;
+const $$createType28 = $Create.Array($$createType27);
+const $$createType29 = GlobalPackage.createFrom;
 const $$createType30 = $Create.Array($$createType29);
+const $$createType31 = Task.createFrom;
+const $$createType32 = UpdateInfo.createFrom;
+const $$createType33 = $Create.Array($$createType32);

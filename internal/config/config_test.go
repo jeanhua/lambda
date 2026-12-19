@@ -319,6 +319,7 @@ func TestMavenTargetMirrorLifecycle(t *testing.T) {
 type fakeGoCmd struct {
 	mu        sync.Mutex
 	values    map[string]string
+	defaults  map[string]string
 	goenvPath string
 	calls     [][]string
 	failOn    string
@@ -339,8 +340,21 @@ func (f *fakeGoCmd) run(ctx context.Context, name string, args []string, env map
 		return f.goenvPath + "\n", "", nil
 	case len(args) >= 2 && args[1] == "-json":
 		out := map[string]string{}
+		goenvOff := env != nil && strings.EqualFold(env["GOENV"], "off")
 		for _, k := range args[2:] {
-			out[k] = f.values[k]
+			if goenvOff {
+				if v := env[k]; v != "" {
+					out[k] = v
+				} else {
+					out[k] = f.defaults[k]
+				}
+				continue
+			}
+			if v, ok := f.values[k]; ok {
+				out[k] = v
+			} else {
+				out[k] = f.defaults[k]
+			}
 		}
 		b, _ := json.Marshal(out)
 		return string(b), "", nil
@@ -486,5 +500,271 @@ func TestTestHTTPAndValidURL(t *testing.T) {
 		if ValidHTTPURL(u) {
 			t.Fatalf("%q should be invalid", u)
 		}
+	}
+}
+
+func TestGoEnvTargetPathFieldsAndDefaults(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	goenvPath := filepath.Join(dir, "env")
+	if err := os.WriteFile(goenvPath, []byte(""), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	defaultGopath := filepath.Join(dir, "default-go")
+	defaultMod := filepath.Join(defaultGopath, "pkg", "mod")
+	defaultBuild := filepath.Join(dir, "default-build")
+	fake := &fakeGoCmd{
+		values:    map[string]string{"GOPROXY": "https://proxy.golang.org,direct", "GOSUMDB": "sum.golang.org", "GOPRIVATE": ""},
+		defaults:  map[string]string{"GOPATH": defaultGopath, "GOMODCACHE": defaultMod, "GOCACHE": defaultBuild, "GOBIN": ""},
+		goenvPath: goenvPath,
+	}
+	target, err := NewGoTarget("go", fake.run, nil)
+	if err != nil {
+		t.Fatalf("NewGoTarget: %v", err)
+	}
+	wantFields := []string{"GOPROXY", "GOSUMDB", "GOPRIVATE", "GOPATH", "GOBIN", "GOCACHE", "GOMODCACHE"}
+	fieldKeys := map[string]bool{}
+	for _, f := range target.Info.Fields {
+		fieldKeys[f.Key] = true
+	}
+	for _, key := range wantFields {
+		if !fieldKeys[key] {
+			t.Errorf("missing config field %s", key)
+		}
+	}
+	st, err := target.State(ctx)
+	if err != nil {
+		t.Fatalf("State: %v", err)
+	}
+	if st.Values["GOPATH"] != defaultGopath || st.Values["GOMODCACHE"] != defaultMod || st.Values["GOCACHE"] != defaultBuild {
+		t.Fatalf("state path defaults = %+v", st.Values)
+	}
+
+	newGopath := filepath.Join(dir, "workspace-go")
+	newMod := filepath.Join(newGopath, "pkg", "mod")
+	newGobin := filepath.Join(dir, "gobin")
+	plan, err := target.PlanWrite(ctx, map[string]string{
+		"GOPATH":     newGopath,
+		"GOBIN":      newGobin,
+		"GOCACHE":    "off",
+		"GOMODCACHE": newMod,
+	})
+	if err != nil {
+		t.Fatalf("PlanWrite paths: %v", err)
+	}
+	if len(plan.SnapshotPaths) != 1 || plan.SnapshotPaths[0] != goenvPath {
+		t.Fatalf("SnapshotPaths = %v", plan.SnapshotPaths)
+	}
+	for _, call := range fake.calls {
+		if len(call) >= 2 && call[1] == "-w" {
+			t.Fatalf("planning must not write go env: %v", call)
+		}
+	}
+	applyPlan(t, plan)
+	if fake.values["GOPATH"] != newGopath || fake.values["GOBIN"] != newGobin || fake.values["GOCACHE"] != "off" || fake.values["GOMODCACHE"] != newMod {
+		t.Fatalf("values after path apply = %+v", fake.values)
+	}
+	st, err = target.State(ctx)
+	if err != nil {
+		t.Fatalf("State after apply: %v", err)
+	}
+	if st.Values["GOPATH"] != newGopath || st.Values["GOBIN"] != newGobin || st.Values["GOCACHE"] != "off" || st.Values["GOMODCACHE"] != newMod {
+		t.Fatalf("state after apply = %+v", st.Values)
+	}
+	// Case-insensitive "off" is treated as unchanged for GOCACHE.
+	if _, err := target.PlanWrite(ctx, map[string]string{"GOCACHE": "OFF"}); err == nil || !strings.Contains(err.Error(), "没有变化") {
+		t.Fatalf("expected no-change for GOCACHE=OFF, got %v", err)
+	}
+
+	// Clearing GOPATH issues `go env -u GOPATH` and verifies the Go default.
+	planClear, err := target.PlanWrite(ctx, map[string]string{"GOPATH": ""})
+	if err != nil {
+		t.Fatalf("PlanWrite clear GOPATH: %v", err)
+	}
+	if planClear.RequiresRestart {
+		t.Errorf("clearing go env without env override should not require restart")
+	}
+	applyPlan(t, planClear)
+	if _, ok := fake.values["GOPATH"]; ok {
+		t.Fatalf("GOPATH should be unset in GOENV: %+v", fake.values)
+	}
+	st, err = target.State(ctx)
+	if err != nil {
+		t.Fatalf("State after clear: %v", err)
+	}
+	if st.Values["GOPATH"] != defaultGopath {
+		t.Fatalf("GOPATH after clear = %q, want default %q", st.Values["GOPATH"], defaultGopath)
+	}
+
+	// Path validation.
+	invalid := []struct {
+		name string
+		vals map[string]string
+		want string
+	}{
+		{"relative GOPATH", map[string]string{"GOPATH": "relative/go"}, "GOPATH"},
+		{"relative GOBIN", map[string]string{"GOBIN": "bin"}, "GOBIN"},
+		{"relative GOMODCACHE", map[string]string{"GOMODCACHE": "mod"}, "GOMODCACHE"},
+		{"relative GOCACHE", map[string]string{"GOCACHE": "cache"}, "GOCACHE"},
+		{"control char GOBIN", map[string]string{"GOBIN": filepath.Join(dir, "bin") + "\nnext"}, "控制字符"},
+		{"empty GOPATH entry", map[string]string{"GOPATH": newGopath + string(os.PathListSeparator)}, "空路径"},
+	}
+	for _, tc := range invalid {
+		if _, err := target.PlanWrite(ctx, tc.vals); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%s: expected error containing %q, got %v", tc.name, tc.want, err)
+		}
+	}
+}
+
+func TestGoEnvTargetEnvOverrideHooks(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	goenvPath := filepath.Join(dir, "env")
+	if err := os.WriteFile(goenvPath, []byte(""), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	defaultGopath := filepath.Join(dir, "default-go")
+	envGopath := filepath.Join(dir, "env-go")
+	envGobin := filepath.Join(dir, "env-bin")
+	newGopath := filepath.Join(dir, "new-go")
+	fake := &fakeGoCmd{
+		values: map[string]string{
+			"GOPROXY":   "https://proxy.golang.org,direct",
+			"GOSUMDB":   "sum.golang.org",
+			"GOPRIVATE": "",
+			"GOPATH":    envGopath,
+			"GOBIN":     envGobin,
+		},
+		defaults:  map[string]string{"GOPATH": defaultGopath, "GOMODCACHE": "", "GOCACHE": "", "GOBIN": ""},
+		goenvPath: goenvPath,
+	}
+	var mu sync.Mutex
+	hookCalls := 0
+	var lastSet map[string]string
+	var lastUnset []string
+	hookErr := error(nil)
+	hooks := GoEnvHooks{
+		Getenv: func(key string) string {
+			switch key {
+			case "GOPATH":
+				return envGopath
+			case "GOBIN":
+				return envGobin
+			default:
+				return ""
+			}
+		},
+		UpdateUserEnv: func(ctx context.Context, set map[string]string, unset []string, reason string) ([]string, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			hookCalls++
+			if hookErr != nil {
+				return nil, hookErr
+			}
+			lastSet = map[string]string{}
+			for k, v := range set {
+				lastSet[k] = v
+			}
+			lastUnset = append([]string(nil), unset...)
+			return []string{filepath.Join(dir, "env-backup")}, nil
+		},
+	}
+	target, err := NewGoTarget("go", fake.run, nil, hooks)
+	if err != nil {
+		t.Fatalf("NewGoTarget: %v", err)
+	}
+	st, err := target.State(ctx)
+	if err != nil {
+		t.Fatalf("State: %v", err)
+	}
+	if st.Origins["GOPATH"] != "环境变量" || st.Origins["GOBIN"] != "环境变量" || st.Origins["GOPROXY"] != goenvPath {
+		t.Fatalf("origins = %+v", st.Origins)
+	}
+	if len(st.Warnings) == 0 || !strings.Contains(strings.Join(st.Warnings, " "), "GOPATH") || !strings.Contains(strings.Join(st.Warnings, " "), "GOBIN") {
+		t.Fatalf("warnings = %v", st.Warnings)
+	}
+
+	plan, err := target.PlanWrite(ctx, map[string]string{"GOPATH": newGopath})
+	if err != nil {
+		t.Fatalf("PlanWrite overridden GOPATH: %v", err)
+	}
+	if !plan.RequiresRestart || len(plan.Warnings) < 2 {
+		t.Fatalf("plan flags/warnings = %+v", plan)
+	}
+	if hookCalls != 0 {
+		t.Fatalf("planning must not update user env")
+	}
+	applyPlan(t, plan)
+	if hookCalls != 1 || lastSet["GOPATH"] != newGopath || len(lastUnset) != 0 {
+		t.Fatalf("hook call = %d set=%v unset=%v", hookCalls, lastSet, lastUnset)
+	}
+	if fake.values["GOPATH"] != newGopath {
+		t.Fatalf("go env GOPATH = %q", fake.values["GOPATH"])
+	}
+	hasEnvStep := false
+	for _, step := range plan.Steps {
+		if step.Kind == "env" {
+			hasEnvStep = true
+			break
+		}
+	}
+	if !hasEnvStep {
+		t.Fatalf("expected an env update step: %+v", plan.Steps)
+	}
+
+	// Clearing an overridden key unsets both go env and the user variable.
+	hookCalls = 0
+	lastSet = nil
+	lastUnset = nil
+	planClear, err := target.PlanWrite(ctx, map[string]string{"GOBIN": ""})
+	if err != nil {
+		t.Fatalf("PlanWrite clear overridden GOBIN: %v", err)
+	}
+	applyPlan(t, planClear)
+	if hookCalls != 1 || len(lastSet) != 0 || len(lastUnset) != 1 || lastUnset[0] != "GOBIN" {
+		t.Fatalf("clear hook call = %d set=%v unset=%v", hookCalls, lastSet, lastUnset)
+	}
+	if _, ok := fake.values["GOBIN"]; ok {
+		t.Fatalf("GOBIN should be unset: %+v", fake.values)
+	}
+
+	// Clearing an overridden GOPATH restores the Go default after unsetting.
+	planClearPath, err := target.PlanWrite(ctx, map[string]string{"GOPATH": ""})
+	if err != nil {
+		t.Fatalf("PlanWrite clear overridden GOPATH: %v", err)
+	}
+	applyPlan(t, planClearPath)
+	if _, ok := fake.values["GOPATH"]; ok {
+		t.Fatalf("GOPATH should be unset: %+v", fake.values)
+	}
+	st, err = target.State(ctx)
+	if err != nil {
+		t.Fatalf("State after clear: %v", err)
+	}
+	if st.Values["GOPATH"] != defaultGopath {
+		t.Fatalf("GOPATH after clear = %q, want default %q", st.Values["GOPATH"], defaultGopath)
+	}
+
+	// Missing UpdateUserEnv must fail at planning time when an override exists.
+	noHookTarget, err := NewGoTarget("go", fake.run, nil, GoEnvHooks{Getenv: hooks.Getenv})
+	if err != nil {
+		t.Fatalf("NewGoTarget without updater: %v", err)
+	}
+	fake.values["GOPATH"] = envGopath
+	if _, err := noHookTarget.PlanWrite(ctx, map[string]string{"GOPATH": newGopath}); err == nil || !strings.Contains(err.Error(), "环境变量") {
+		t.Fatalf("expected env override plan error, got %v", err)
+	}
+
+	// User env update failure rolls back the go env write.
+	planFail, err := target.PlanWrite(ctx, map[string]string{"GOPATH": newGopath})
+	if err != nil {
+		t.Fatalf("PlanWrite before hook failure: %v", err)
+	}
+	hookErr = os.ErrInvalid
+	if _, err := planFail.Apply(ctx, planner.NopReporter{}); err == nil || !strings.Contains(err.Error(), "更新用户环境变量失败") {
+		t.Fatalf("expected user env failure, got %v", err)
+	}
+	if fake.values["GOPATH"] != envGopath {
+		t.Fatalf("GOPATH should be rolled back to %q, got %q", envGopath, fake.values["GOPATH"])
 	}
 }

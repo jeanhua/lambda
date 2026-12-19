@@ -11,12 +11,28 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/jeanhua/lambda/internal/domain"
 )
+
+// UserEnvUpdate describes user-level environment variable changes requested
+// by a provider plan (for example when a tool's configuration is overridden by
+// an OS environment variable). The engine applies it through its platform
+// EnvApplier and records an environment backup.
+type UserEnvUpdate struct {
+	Set    map[string]string
+	Unset  []string
+	Reason string
+}
+
+// UserEnvUpdater applies user-level environment changes on behalf of provider
+// plans. Runtime.UserEnv is populated by the engine and nil in tests that do
+// not wire one.
+type UserEnvUpdater func(ctx context.Context, update UserEnvUpdate) ([]string, error)
 
 // Paths contains every directory Lambda manages. All of them are user-level
 // and can be overridden for portable or isolated use via LAMBDA_HOME.
@@ -96,6 +112,9 @@ type Runtime struct {
 	GOARCH     string
 	AppVersion string
 	Now        func() time.Time
+	// UserEnv lets provider plans update user-level environment variables
+	// through the hosting engine. It may be nil when no engine is attached.
+	UserEnv UserEnvUpdater
 
 	mu            sync.RWMutex
 	overrides     map[string]string
@@ -237,6 +256,75 @@ func (r *Runtime) SetScanDirs(values map[string][]string) {
 // BaseEnv returns the current process environment.
 func (r *Runtime) BaseEnv() []string {
 	return append([]string(nil), os.Environ()...)
+}
+
+// EnvOverlay returns the merged runtime environment overlay: selected
+// installation activation variables overlaid by explicit runtime overrides.
+func (r *Runtime) EnvOverlay() map[string]string {
+	r.mu.RLock()
+	sel := r.selections
+	ov := r.overrides
+	r.mu.RUnlock()
+	out := map[string]string{}
+	for _, inst := range sel {
+		if inst.Activation == nil {
+			continue
+		}
+		for k, v := range inst.Activation.Env {
+			out[k] = v
+		}
+	}
+	for k, v := range ov {
+		out[k] = v
+	}
+	return out
+}
+
+// EffectiveEnv returns the process environment with EnvOverlay applied.
+// Overlay entries with empty values remove the corresponding variable from the
+// returned environment so child processes observe the same unset state.
+func (r *Runtime) EffectiveEnv() []string {
+	return r.effectiveEnv(append([]string(nil), os.Environ()...))
+}
+
+// effectiveEnv applies the runtime overlay to base.
+func (r *Runtime) effectiveEnv(base []string) []string {
+	overlay := r.EnvOverlay()
+	if len(overlay) == 0 {
+		return base
+	}
+	windows := strings.EqualFold(r.GOOS, "windows")
+	keys := make([]string, 0, len(overlay))
+	for k := range overlay {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := make([]string, 0, len(base)+len(overlay))
+	for _, kv := range base {
+		k, _, ok := strings.Cut(kv, "=")
+		if !ok {
+			out = append(out, kv)
+			continue
+		}
+		skip := false
+		for _, okKey := range keys {
+			if k == okKey || (windows && strings.EqualFold(k, okKey)) {
+				skip = true
+				break
+			}
+		}
+		if !skip {
+			out = append(out, kv)
+		}
+	}
+	for _, k := range keys {
+		v := overlay[k]
+		if v == "" {
+			continue
+		}
+		out = append(out, k+"="+v)
+	}
+	return out
 }
 
 // MergeEnv returns base with extra entries overlaid.
