@@ -44,6 +44,48 @@ func assertCargoTarget(t *testing.T, target *config.Target, id, name, cargoHome 
 	}
 }
 
+func assertRustupTarget(t *testing.T, target *config.Target, id, name, rustupHome string) {
+	t.Helper()
+	if target == nil {
+		t.Fatalf("target %s is nil", id)
+	}
+	if target.Info.ID != id {
+		t.Errorf("Info.ID = %q, want %q", target.Info.ID, id)
+	}
+	if target.Info.Provider != domain.ProviderRust {
+		t.Errorf("Info.Provider = %q, want %q", target.Info.Provider, domain.ProviderRust)
+	}
+	if target.Info.Name != name {
+		t.Errorf("Info.Name = %q, want %q", target.Info.Name, name)
+	}
+	wantPath := filepath.Join(rustupHome, "settings.toml")
+	if target.Info.Path != wantPath {
+		t.Errorf("Info.Path = %q, want %q", target.Info.Path, wantPath)
+	}
+	if len(target.Info.Fields) == 0 || len(target.Info.Presets) == 0 {
+		t.Errorf("target %s missing fields/presets", id)
+	}
+	if target.Read == nil || target.PlanWrite == nil || target.Test == nil {
+		t.Errorf("target %s missing callbacks", id)
+	}
+}
+
+func assertTargetIDs(t *testing.T, targets []*config.Target, want ...string) {
+	t.Helper()
+	if len(targets) != len(want) {
+		got := make([]string, len(targets))
+		for i, target := range targets {
+			got[i] = target.Info.ID
+		}
+		t.Fatalf("targets = %v, want %v", got, want)
+	}
+	for i, id := range want {
+		if targets[i].Info.ID != id {
+			t.Errorf("targets[%d].ID = %q, want %q", i, targets[i].Info.ID, id)
+		}
+	}
+}
+
 func TestConfigTargetsDefaultOnly(t *testing.T) {
 	env := newTestRuntime(t, "linux", "amd64")
 	rt := env.rt
@@ -51,11 +93,10 @@ func TestConfigTargetsDefaultOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ConfigTargets error: %v", err)
 	}
-	if len(targets) != 1 {
-		t.Fatalf("targets = %d, want 1: %+v", len(targets), targets)
-	}
-	assertCargoTarget(t, targets[0], config.TargetCargoUser, "Cargo 配置（默认）", systemCargoHome(rt))
-	state, err := targets[0].State(testContext(t))
+	assertTargetIDs(t, targets, config.TargetRustupUser, config.TargetCargoUser)
+	assertRustupTarget(t, targets[0], config.TargetRustupUser, "Rustup 配置（默认）", systemRustupHome(rt))
+	assertCargoTarget(t, targets[1], config.TargetCargoUser, "Cargo 配置（默认）", systemCargoHome(rt))
+	state, err := targets[1].State(testContext(t))
 	if err != nil {
 		t.Fatalf("target State error: %v", err)
 	}
@@ -78,11 +119,11 @@ func TestConfigTargetsManagedCargoExists(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ConfigTargets error: %v", err)
 	}
-	if len(targets) != 2 {
-		t.Fatalf("targets = %d, want 2", len(targets))
-	}
-	assertCargoTarget(t, targets[0], config.TargetCargoUser, "Cargo 配置（默认）", systemCargoHome(rt))
-	assertCargoTarget(t, targets[1], config.TargetCargoManaged, "Cargo 配置（Lambda 托管）", managedCargo)
+	assertTargetIDs(t, targets, config.TargetRustupUser, config.TargetCargoUser, config.TargetRustupManaged, config.TargetCargoManaged)
+	assertRustupTarget(t, targets[0], config.TargetRustupUser, "Rustup 配置（默认）", systemRustupHome(rt))
+	assertCargoTarget(t, targets[1], config.TargetCargoUser, "Cargo 配置（默认）", systemCargoHome(rt))
+	assertRustupTarget(t, targets[2], config.TargetRustupManaged, "Rustup 配置（Lambda 托管）", managedRustupHome(rt))
+	assertCargoTarget(t, targets[3], config.TargetCargoManaged, "Cargo 配置（Lambda 托管）", managedCargo)
 }
 
 func TestConfigTargetsManagedToolchainsWithoutCargoHome(t *testing.T) {
@@ -97,12 +138,7 @@ func TestConfigTargetsManagedToolchainsWithoutCargoHome(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ConfigTargets error: %v", err)
 	}
-	if len(targets) != 2 {
-		t.Fatalf("targets = %d, want 2", len(targets))
-	}
-	if targets[0].Info.ID != config.TargetCargoUser || targets[1].Info.ID != config.TargetCargoManaged {
-		t.Errorf("target order = %q, %q", targets[0].Info.ID, targets[1].Info.ID)
-	}
+	assertTargetIDs(t, targets, config.TargetRustupUser, config.TargetCargoUser, config.TargetRustupManaged, config.TargetCargoManaged)
 }
 
 func TestConfigTargetsSelectedManagedFirst(t *testing.T) {
@@ -125,11 +161,11 @@ func TestConfigTargetsSelectedManagedFirst(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ConfigTargets error: %v", err)
 	}
-	if len(targets) != 2 {
-		t.Fatalf("targets = %d, want 2", len(targets))
-	}
-	assertCargoTarget(t, targets[0], config.TargetCargoManaged, "Cargo 配置（Lambda 托管）", managedCargo)
-	assertCargoTarget(t, targets[1], config.TargetCargoUser, "Cargo 配置（默认）", systemCargoHome(rt))
+	assertTargetIDs(t, targets, config.TargetRustupManaged, config.TargetCargoManaged, config.TargetRustupUser, config.TargetCargoUser)
+	assertRustupTarget(t, targets[0], config.TargetRustupManaged, "Rustup 配置（Lambda 托管）", managedRustupHome(rt))
+	assertCargoTarget(t, targets[1], config.TargetCargoManaged, "Cargo 配置（Lambda 托管）", managedCargo)
+	assertRustupTarget(t, targets[2], config.TargetRustupUser, "Rustup 配置（默认）", systemRustupHome(rt))
+	assertCargoTarget(t, targets[3], config.TargetCargoUser, "Cargo 配置（默认）", systemCargoHome(rt))
 }
 
 func TestConfigTargetsSelectedManagedWithActivationOverlay(t *testing.T) {
@@ -158,11 +194,11 @@ func TestConfigTargetsSelectedManagedWithActivationOverlay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ConfigTargets error: %v", err)
 	}
-	if len(targets) != 2 {
-		t.Fatalf("targets = %d, want 2 (managed first + user default): %+v", len(targets), targets)
-	}
-	assertCargoTarget(t, targets[0], config.TargetCargoManaged, "Cargo 配置（Lambda 托管）", managedCargo)
-	assertCargoTarget(t, targets[1], config.TargetCargoUser, "Cargo 配置（默认）", filepath.Join(rt.Paths.Home, ".cargo"))
+	assertTargetIDs(t, targets, config.TargetRustupManaged, config.TargetCargoManaged, config.TargetRustupUser, config.TargetCargoUser)
+	assertRustupTarget(t, targets[0], config.TargetRustupManaged, "Rustup 配置（Lambda 托管）", managedRustup)
+	assertCargoTarget(t, targets[1], config.TargetCargoManaged, "Cargo 配置（Lambda 托管）", managedCargo)
+	assertRustupTarget(t, targets[2], config.TargetRustupUser, "Rustup 配置（默认）", filepath.Join(rt.Paths.Home, ".rustup"))
+	assertCargoTarget(t, targets[3], config.TargetCargoUser, "Cargo 配置（默认）", filepath.Join(rt.Paths.Home, ".cargo"))
 }
 
 func TestConfigTargetsSelectedManagedWithExplicitEnvHome(t *testing.T) {
@@ -194,10 +230,10 @@ func TestConfigTargetsSelectedManagedWithExplicitEnvHome(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ConfigTargets error: %v", err)
 	}
-	if len(targets) != 1 {
-		t.Fatalf("targets = %d, want 1 (user target skipped when CARGO_HOME is managed)", len(targets))
-	}
-	assertCargoTarget(t, targets[0], config.TargetCargoManaged, "Cargo 配置（Lambda 托管）", managedCargo)
+	assertTargetIDs(t, targets, config.TargetRustupManaged, config.TargetCargoManaged, config.TargetRustupUser)
+	assertRustupTarget(t, targets[0], config.TargetRustupManaged, "Rustup 配置（Lambda 托管）", managedRustup)
+	assertCargoTarget(t, targets[1], config.TargetCargoManaged, "Cargo 配置（Lambda 托管）", managedCargo)
+	assertRustupTarget(t, targets[2], config.TargetRustupUser, "Rustup 配置（默认）", systemRustupHome(rt))
 }
 
 func TestConfigTargetsSelectedManagedViaActivationEnv(t *testing.T) {
@@ -218,9 +254,7 @@ func TestConfigTargetsSelectedManagedViaActivationEnv(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ConfigTargets error: %v", err)
 	}
-	if len(targets) != 2 || targets[0].Info.ID != config.TargetCargoManaged {
-		t.Fatalf("targets = %+v", targets)
-	}
+	assertTargetIDs(t, targets, config.TargetRustupManaged, config.TargetCargoManaged, config.TargetRustupUser, config.TargetCargoUser)
 }
 
 func TestConfigTargetsSelectedSystemKeepsUserFirst(t *testing.T) {
@@ -241,12 +275,7 @@ func TestConfigTargetsSelectedSystemKeepsUserFirst(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ConfigTargets error: %v", err)
 	}
-	if len(targets) != 2 {
-		t.Fatalf("targets = %d, want 2", len(targets))
-	}
-	if targets[0].Info.ID != config.TargetCargoUser || targets[1].Info.ID != config.TargetCargoManaged {
-		t.Errorf("target order = %q, %q", targets[0].Info.ID, targets[1].Info.ID)
-	}
+	assertTargetIDs(t, targets, config.TargetRustupUser, config.TargetCargoUser, config.TargetRustupManaged, config.TargetCargoManaged)
 }
 
 func TestConfigTargetsSystemCargoEqualsManaged(t *testing.T) {
@@ -261,10 +290,10 @@ func TestConfigTargetsSystemCargoEqualsManaged(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ConfigTargets error: %v", err)
 	}
-	if len(targets) != 1 {
-		t.Fatalf("targets = %d, want 1 (user target must be skipped)", len(targets))
-	}
-	assertCargoTarget(t, targets[0], config.TargetCargoManaged, "Cargo 配置（Lambda 托管）", managedCargo)
+	assertTargetIDs(t, targets, config.TargetRustupUser, config.TargetRustupManaged, config.TargetCargoManaged)
+	assertRustupTarget(t, targets[0], config.TargetRustupUser, "Rustup 配置（默认）", systemRustupHome(rt))
+	assertRustupTarget(t, targets[1], config.TargetRustupManaged, "Rustup 配置（Lambda 托管）", managedRustupHome(rt))
+	assertCargoTarget(t, targets[2], config.TargetCargoManaged, "Cargo 配置（Lambda 托管）", managedCargo)
 }
 
 func TestConfigTargetsContextCanceled(t *testing.T) {

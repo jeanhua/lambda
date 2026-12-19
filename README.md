@@ -23,7 +23,8 @@ Lambda 是一个模块化、可扩展的本地开发工具链管理器，提供 
 - **计划先行**：每次变更都先生成方案（步骤、影响范围、预计占用、风险与警告），确认后执行并校验。
 
 ### 镜像与配置管理
-- 自动发现并编辑 npm、pnpm、Cargo、Go、Maven、Gradle 配置。
+- 自动发现并编辑 npm、pnpm、Cargo、Rustup、Go、Maven、Gradle 配置。
+- 工具链详情页可直接配置并迁移各生态常用目录与环境变量（如 `CARGO_HOME`、`RUSTUP_HOME`、`PIP_CACHE_DIR`、`NUGET_PACKAGES` 等）。
 - 内置 npmmirror、rsproxy、goproxy.cn、阿里云 Maven 等常用镜像预设，支持自定义值与连通性测试。
 - 保留注释、未知字段与行尾风格；写入前自动生成快照，可随时恢复。
 - 支持配置 JSON 导出与导入，默认隐藏敏感字段。
@@ -31,7 +32,7 @@ Lambda 是一个模块化、可扩展的本地开发工具链管理器，提供 
 ### 依赖与存储管理
 - 扫描 Go、npm、Cargo、Maven、Gradle 缓存、全局包与工作区项目产物的磁盘占用。
 - 清理默认移入可恢复的隔离区，永久删除需显式确认。
-- 支持 Go 与 npm 缓存迁移，并同步更新对应配置。
+- 支持 Go、Rust、Node.js、Java、Python、.NET 常用目录迁移，并同步更新工具配置或当前用户环境变量。
 - 缓存统计结果在有效期内复用，桌面端启动后在后台定期刷新，也可手动重新扫描。
 
 ### 健康诊断与任务
@@ -53,12 +54,12 @@ Lambda 是一个模块化、可扩展的本地开发工具链管理器，提供 
 
 | Provider | 检测 | 版本列表/安装/升级/卸载 | 配置管理 | 存储与清理 | 全局包 | 诊断 |
 | --- | --- | --- | --- | --- | --- | --- |
-| **Go** (`go`) | ✅ PATH、`GOROOT`、常见位置、Lambda 托管 | ✅ go.dev/dl，托管安装 + 激活 | ✅ `go env`（GOPROXY/GOSUMDB/GOPRIVATE） | ✅ 模块缓存、构建缓存（可迁移）、GOBIN 工具 | —（GOBIN 工具在存储页展示） | ✅ |
-| **Rust** (`rust`) | ✅ PATH、`~/.cargo`、`rustup`、`RUSTUP_HOME`、Lambda 托管 | ✅ rustup 稳定通道，管理 rustup/cargo 目录 | ✅ `config.toml` 镜像（crates.io 替换源） | ✅ registry/git/bin 缓存 | ✅ `cargo install` 全局工具卸载/升级 | ✅ |
-| **Node.js** (`node`) | ✅ PATH、nvm/fnm/volta 常见位置、Lambda 托管；npm/pnpm/yarn | ✅ nodejs.org/dist（含 LTS），托管安装 | ✅ `.npmrc`（registry/proxy）与 pnpm 配置（registry） | ✅ npm 缓存（可迁移）、pnpm/yarn 缓存 | ✅ `npm ls -g`、通过 npm 卸载/升级 | ✅ |
-| **Java** (`java`) | ✅ PATH、`JAVA_HOME`、常见安装目录、SDKMAN、jabba、Lambda 托管；mvn/gradle | ✅ Adoptium Temurin API | ✅ Maven `settings.xml` 镜像 | ✅ `~/.m2/repository`、`~/.gradle/caches` | —（由 Maven/Gradle 管理） | ✅ |
-| **Python** (`python`) | ✅ PATH、`PYTHONHOME`、pyenv/asdf/uv/conda 常见位置、常见安装目录、Lambda 托管；pip | ✅ python-build-standalone（GitHub Releases，含 3.x 稳定版/预发布版） | — | ✅ pip 缓存 | — | ✅（含 `PYTHONHOME` 校验与 pip 检查） |
-| **.NET** (`dotnet`) | ✅ PATH、`DOTNET_ROOT` / `DOTNET_ROOT(x86|X64|ARM64)`、`~/.dotnet`、常见安装目录、Lambda 托管；仅运行时安装也会列出 | ✅ 官方 `releases-index.json` 版本清单 + 安装包（SHA-512，含 LTS / 预览标签） | — | ✅ NuGet 全局包与 HTTP 缓存 | — | ✅（含 `DOTNET_ROOT` 校验与运行时/SDK 检查） |
+| **Go** (`go`) | ✅ PATH、`GOROOT`、常见位置、Lambda 托管 | ✅ go.dev/dl，托管安装 + 激活 | ✅ `go env`（GOPROXY/GOSUMDB/GOPRIVATE/GOPATH/GOBIN/GOCACHE/GOMODCACHE） | ✅ 模块缓存、构建缓存（可迁移）、GOBIN 工具 | —（GOBIN 工具在存储页展示） | ✅ |
+| **Rust** (`rust`) | ✅ PATH、`~/.cargo`、`rustup`、`RUSTUP_HOME`、Lambda 托管 | ✅ rustup 稳定通道，管理 rustup/cargo 目录 | ✅ `config.toml` 镜像与 `rustup/settings.toml` 默认工具链 | ✅ registry/git/bin 缓存、Cargo/Rustup 主目录（可迁移） | ✅ `cargo install` 全局工具卸载/升级 | ✅ |
+| **Node.js** (`node`) | ✅ PATH、nvm/fnm/volta 常见位置、Lambda 托管；npm/pnpm/yarn | ✅ nodejs.org/dist（含 LTS），托管安装 | ✅ `.npmrc`（registry/proxy/prefix/cache）与 pnpm 配置（registry） | ✅ npm 缓存与全局目录（可迁移）、pnpm/yarn 缓存 | ✅ `npm ls -g`、通过 npm 卸载/升级 | ✅ |
+| **Java** (`java`) | ✅ PATH、`JAVA_HOME`、常见安装目录、SDKMAN、jabba、Lambda 托管；mvn/gradle | ✅ Adoptium Temurin API | ✅ Maven `settings.xml` 镜像与 `localRepository` | ✅ `~/.m2/repository`（可迁移，支持自定义 `localRepository`）、`~/.gradle/caches` | —（由 Maven/Gradle 管理） | ✅ |
+| **Python** (`python`) | ✅ PATH、`PYTHONHOME`、pyenv/asdf/uv/conda 常见位置、常见安装目录、Lambda 托管；pip | ✅ python-build-standalone（GitHub Releases，含 3.x 稳定版/预发布版） | ✅ 详情页可配置 `PIP_CACHE_DIR` | ✅ pip 缓存（可迁移） | — | ✅（含 `PYTHONHOME` 校验与 pip 检查） |
+| **.NET** (`dotnet`) | ✅ PATH、`DOTNET_ROOT` / `DOTNET_ROOT(x86|X64|ARM64)`、`~/.dotnet`、常见安装目录、Lambda 托管；仅运行时安装也会列出 | ✅ 官方 `releases-index.json` 版本清单 + 安装包（SHA-512，含 LTS / 预览标签） | ✅ 详情页可配置 `NUGET_PACKAGES` 与 `NUGET_HTTP_CACHE_PATH` | ✅ NuGet 全局包与 HTTP 缓存（可迁移） | — | ✅（含 `DOTNET_ROOT` 校验与运行时/SDK 检查） |
 | **C/C++** (`cpp`) | ✅ gcc/g++/clang/clang++/cl、vswhere 定位 MSVC；cmake/ninja/make/msbuild/ccache/vcpkg | ⚠️ 组件目标 + 手动方案（winget/brew/apt 等） | — | — | — | ✅ |
 | **Apache Maven** (`maven`) | ✅ PATH、`MAVEN_HOME` / `M2_HOME`、SDKMAN、Homebrew、Program Files、Lambda 托管 | ✅ Maven Central 元数据 + Apache 官方发行包（SHA-512，主站失败时回退 archive） | —（镜像由 Java provider 的 `settings.xml` 管理） | — | — | ✅（含 JDK 依赖与激活一致性检查） |
 | **Gradle** (`gradle`) | ✅ PATH、`GRADLE_HOME`、SDKMAN、Homebrew、Program Files、Lambda 托管 | ✅ services.gradle.org 版本清单 + 官方分发包（SHA-256） | ✅ `~/.gradle/init.d/lambda-repositories.gradle`（Maven Central 镜像重写） | — | — | ✅（含 JDK 依赖与激活一致性检查） |

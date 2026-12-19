@@ -537,6 +537,284 @@ export async function render(container, ctx) {
       </section>`;
   }
 
+  function samePathText(a, b) {
+    const norm = (v) => String(v ?? '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
+    const na = norm(a);
+    const nb = norm(b);
+    if (!na || !nb) return false;
+    return na === nb || na.toLowerCase() === nb.toLowerCase();
+  }
+
+  function otherDetailSpec(key, value, details) {
+    const v = String(value ?? '').trim();
+    const cfg = details || {};
+    if (current === 'rust') {
+      const managedCargo = cfg.managedCargoHome || '';
+      const managedRustup = cfg.managedRustupHome || '';
+      const managedInstall = (detection?.installations || []).some((i) => i.managed || i.source === 'managed');
+      const managedTargetsAvailable = managedInstall || samePathText(cfg.cargoHome, managedCargo) || samePathText(cfg.rustupHome, managedRustup);
+      const rustupTarget = samePathText(cfg.rustupHome, managedRustup) ? 'rustup.managed' : 'rustup.user';
+      switch (key) {
+        case 'defaultToolchain':
+        case 'settingsDefaultToolchain':
+          return {
+            config: {
+              kind: 'target',
+              targetId: rustupTarget,
+              field: 'default_toolchain',
+              label: t('默认工具链'),
+              path: false,
+              placeholder: 'stable',
+              description: t('rustup 默认使用的工具链名称（如 stable、beta、nightly 或完整工具链名）；留空表示移除该项。'),
+            },
+          };
+        case 'cargoHome':
+        case 'systemCargoHome': {
+          if (managedCargo && samePathText(v, managedCargo)) {
+            return managedTargetsAvailable ? { config: { kind: 'open', targetId: 'cargo.managed' } } : null;
+          }
+          return {
+            config: {
+              kind: 'env',
+              key: 'CARGO_HOME',
+              label: 'CARGO_HOME',
+              path: true,
+              placeholder: '/opt/cargo',
+              description: t('Cargo 主目录；留空恢复默认 ~/.cargo。若该变量由已激活工具链管理，需先移除激活。'),
+            },
+            migrate: v ? {
+              provider: 'rust',
+              envKey: key,
+              label: 'CARGO_HOME',
+              description: t('将复制 Cargo 主目录并更新当前用户环境变量 CARGO_HOME，同时同步已激活 Rust 工具链中的路径。'),
+              infoText: t('先复制目录并校验，再更新当前用户环境变量并同步已激活工具链路径；失败时自动回滚并清理新位置副本。'),
+            } : null,
+          };
+        }
+        case 'rustupHome':
+        case 'systemRustupHome': {
+          if (managedRustup && samePathText(v, managedRustup)) {
+            return managedTargetsAvailable ? { config: { kind: 'open', targetId: 'rustup.managed' } } : null;
+          }
+          return {
+            config: {
+              kind: 'env',
+              key: 'RUSTUP_HOME',
+              label: 'RUSTUP_HOME',
+              path: true,
+              placeholder: '/opt/rustup',
+              description: t('Rustup 主目录；留空恢复默认 ~/.rustup。若该变量由已激活工具链管理，需先移除激活。'),
+            },
+            migrate: v ? {
+              provider: 'rust',
+              envKey: key,
+              label: 'RUSTUP_HOME',
+              description: t('将复制 Rustup 主目录并更新当前用户环境变量 RUSTUP_HOME，同时同步已激活 Rust 工具链中的路径。'),
+              infoText: t('先复制目录并校验，再更新当前用户环境变量并同步已激活工具链路径；失败时自动回滚并清理新位置副本。'),
+            } : null,
+          };
+        }
+        case 'managedCargoHome':
+          return managedTargetsAvailable ? { config: { kind: 'open', targetId: 'cargo.managed' } } : null;
+        case 'managedRustupHome':
+          return managedTargetsAvailable ? { config: { kind: 'open', targetId: 'rustup.managed' } } : null;
+        default:
+          return null;
+      }
+    }
+    if (current === 'node') {
+      if (key === 'npmPrefix') {
+        return {
+          config: {
+            kind: 'target',
+            targetId: 'npm.user',
+            field: 'prefix',
+            label: t('npm 全局安装目录（prefix）'),
+            path: true,
+            placeholder: '/opt/npm-global',
+            description: t('npm install -g 安装全局包的目标目录；留空使用 npm 默认值。'),
+          },
+          migrate: v ? {
+            provider: 'node',
+            envKey: 'npmPrefix',
+            label: 'npm prefix',
+            description: t('将复制 npm 全局安装目录并更新用户 .npmrc 的 prefix 配置；如 PATH 中手动包含旧目录，请在迁移后同步更新。'),
+            infoText: t('先复制目录并校验，再更新 .npmrc 配置；失败时自动回滚并清理新位置副本。'),
+          } : null,
+        };
+      }
+      if (key === 'npmCache') {
+        return {
+          config: {
+            kind: 'target',
+            targetId: 'npm.user',
+            field: 'cache',
+            label: t('npm 缓存目录（cache）'),
+            path: true,
+            placeholder: '/opt/npm-cache',
+            description: t('npm 下载缓存目录；留空使用 npm 默认值。'),
+          },
+          migrate: v ? {
+            provider: 'node',
+            envKey: 'npmCache',
+            label: 'npm cache',
+            description: t('将复制 npm 缓存目录并更新用户 .npmrc 的 cache 配置。'),
+            infoText: t('先复制目录并校验，再更新 .npmrc 配置；失败时自动回滚并清理新位置副本。'),
+          } : null,
+        };
+      }
+    }
+    if (current === 'java') {
+      if (key === 'mavenRepository') {
+        return {
+          config: {
+            kind: 'target',
+            targetId: 'maven.settings',
+            field: 'localRepository',
+            label: t('Maven 本地仓库目录'),
+            path: true,
+            placeholder: '/opt/maven-repository',
+            description: t('Maven 本地仓库绝对路径；留空恢复默认 ~/.m2/repository。'),
+          },
+          migrate: v ? {
+            provider: 'java',
+            envKey: 'mavenRepository',
+            label: t('Maven 本地仓库'),
+            description: t('将复制 Maven 本地仓库目录并更新用户 settings.xml 中的 localRepository 配置。'),
+            infoText: t('先复制目录并校验，再更新 Maven settings.xml 的 localRepository；失败时自动回滚、恢复原配置并清理新位置副本。'),
+          } : null,
+        };
+      }
+      if (key === 'javaHome' && v) {
+        return {
+          config: {
+            kind: 'env',
+            key: 'JAVA_HOME',
+            label: 'JAVA_HOME',
+            path: true,
+            placeholder: '/opt/jdk',
+            description: t('JDK 安装目录；若该变量由已激活工具链管理，需先移除激活。'),
+          },
+        };
+      }
+    }
+    if (current === 'python') {
+      if (key === 'pipCache') {
+        return {
+          config: {
+            kind: 'env',
+            key: 'PIP_CACHE_DIR',
+            label: 'PIP_CACHE_DIR',
+            path: true,
+            placeholder: '/opt/pip-cache',
+            description: t('pip 缓存目录；留空恢复默认缓存位置。'),
+          },
+          migrate: v ? {
+            provider: 'python',
+            envKey: 'pipCache',
+            label: t('pip 缓存'),
+            description: t('将复制 pip 缓存目录并更新当前用户环境变量 PIP_CACHE_DIR。'),
+            infoText: t('先复制目录并校验，再更新当前用户环境变量；失败时自动回滚并清理新位置副本。'),
+          } : null,
+        };
+      }
+      if (key === 'pythonHome' && v) {
+        return {
+          config: {
+            kind: 'env',
+            key: 'PYTHONHOME',
+            label: 'PYTHONHOME',
+            path: true,
+            placeholder: '/opt/python',
+            description: t('Python 安装根目录；若该变量由已激活工具链管理，需先移除激活。'),
+          },
+        };
+      }
+    }
+    if (current === 'dotnet') {
+      if (key === 'nugetPackages') {
+        return {
+          config: {
+            kind: 'env',
+            key: 'NUGET_PACKAGES',
+            label: 'NUGET_PACKAGES',
+            path: true,
+            placeholder: '/opt/nuget-packages',
+            description: t('NuGet 全局包目录；留空恢复默认 ~/.nuget/packages。'),
+          },
+          migrate: v ? {
+            provider: 'dotnet',
+            envKey: 'nugetPackages',
+            label: t('NuGet 全局包缓存'),
+            description: t('将复制 NuGet 全局包缓存并更新当前用户环境变量 NUGET_PACKAGES。'),
+            infoText: t('先复制目录并校验，再更新当前用户环境变量；失败时自动回滚并清理新位置副本。'),
+          } : null,
+        };
+      }
+      if (key === 'nugetHTTPCache') {
+        return {
+          config: {
+            kind: 'env',
+            key: 'NUGET_HTTP_CACHE_PATH',
+            label: 'NUGET_HTTP_CACHE_PATH',
+            path: true,
+            placeholder: '/opt/nuget-http-cache',
+            description: t('NuGet HTTP 响应缓存目录；留空恢复默认缓存位置。'),
+          },
+          migrate: v ? {
+            provider: 'dotnet',
+            envKey: 'nugetHTTPCache',
+            label: t('NuGet HTTP 缓存'),
+            description: t('将复制 NuGet HTTP 缓存并更新当前用户环境变量 NUGET_HTTP_CACHE_PATH。'),
+            infoText: t('先复制目录并校验，再更新当前用户环境变量；失败时自动回滚并清理新位置副本。'),
+          } : null,
+        };
+      }
+      if (key === 'dotnetRoot' && v) {
+        return {
+          config: {
+            kind: 'env',
+            key: 'DOTNET_ROOT',
+            label: 'DOTNET_ROOT',
+            path: true,
+            placeholder: '/opt/dotnet',
+            description: t('.NET 安装根目录；若该变量由已激活工具链管理，需先移除激活。'),
+          },
+        };
+      }
+    }
+    const buildEnvKeys = { mavenHome: 'MAVEN_HOME', m2Home: 'M2_HOME', gradleHome: 'GRADLE_HOME', vcpkgRoot: 'VCPKG_ROOT' };
+    if (buildEnvKeys[key] && v) {
+      const envName = buildEnvKeys[key];
+      return {
+        config: {
+          kind: 'env',
+          key: envName,
+          label: envName,
+          path: true,
+          placeholder: '/opt/tool',
+          description: t('工具安装目录；留空将移除该用户环境变量。'),
+        },
+      };
+    }
+    return null;
+  }
+
+  function detailActions(key, value) {
+    if (current === 'go') return goEnvDetailActions(key, value);
+    const spec = otherDetailSpec(key, value, detection?.details || {});
+    if (!spec) return '';
+    const buttons = [];
+    if (spec.config) {
+      buttons.push(html`<button class="btn btn-ghost btn-xs" type="button" data-action="detail-config" data-detail-key="${key}">${icon('config', 12)}<span>${t('配置')}</span></button>`);
+    }
+    if (spec.migrate && String(value ?? '').trim()) {
+      buttons.push(html`<button class="btn btn-ghost btn-xs" type="button" data-action="detail-migrate" data-detail-key="${key}">${icon('migrate', 12)}<span>${t('迁移')}</span></button>`);
+    }
+    if (buttons.length === 0) return '';
+    return html`<div class="detail-actions">${buttons}</div>`;
+  }
+
   function goEnvDetailActions(key, value) {
     if (current !== 'go') return '';
     const meta = GO_ENV_ACTIONS[key];
@@ -565,7 +843,7 @@ export async function render(container, ctx) {
           <div class="detail-item">
             <div class="detail-key">${k}</div>
             <div class="detail-val mono">${v}</div>
-            ${goEnvDetailActions(k, v)}
+            ${detailActions(k, v)}
           </div>`)}
       </div>`;
   }
@@ -1006,43 +1284,55 @@ export async function render(container, ctx) {
   }
 
   function openGoEnvMigrateModal(key, currentPath) {
-    const current = String(currentPath ?? '').trim();
     const migrateDesc = GO_ENV_MIGRATE_DESCRIPTIONS[key] || GO_ENV_MIGRATE_DESCRIPTIONS.default;
-    const modal = openModal({
+    openRelocateModal({
       title: t('迁移 {key}', { key }),
+      provider: 'go',
+      envKey: key,
+      label: key,
+      currentPath,
+      description: t(migrateDesc),
+      infoText: t('先复制目录并校验，再更新 go env 配置；失败时自动回滚并清理新位置副本。'),
+    });
+  }
+
+  function openRelocateModal(opts) {
+    const currentPath = String(opts.currentPath ?? '').trim();
+    const modal = openModal({
+      title: opts.title,
       size: 'md',
       body: html`
-        ${infoBanner(t('先复制目录并校验，再更新 go env 配置；失败时自动回滚并清理新位置副本。'), 'info', 'migrate')}
+        ${infoBanner(opts.infoText, 'info', 'migrate')}
         <div class="field">
           <label class="field-label">${t('当前目录')}</label>
-          <div class="field-desc mono break">${current || '—'}</div>
+          <div class="field-desc mono break">${currentPath || '—'}</div>
         </div>
         <div class="field">
-          <label class="field-label" for="go-env-dest">${t('目标目录')} <span class="req">*</span></label>
+          <label class="field-label" for="detail-migrate-dest">${t('目标目录')} <span class="req">*</span></label>
           <div class="input-group">
-            <input class="input" id="go-env-dest" data-go-env-dest type="text" placeholder="${t('新的目录绝对路径，例如 /opt/go')}" autocomplete="off" spellcheck="false">
-            <button class="btn btn-ghost" type="button" data-go-env-browse>${icon('folder', 15)}<span>${t('浏览…')}</span></button>
+            <input class="input" id="detail-migrate-dest" data-detail-migrate-dest type="text" placeholder="${t('新的目录绝对路径，例如 /opt/tool')}" autocomplete="off" spellcheck="false">
+            <button class="btn btn-ghost" type="button" data-detail-migrate-browse>${icon('folder', 15)}<span>${t('浏览…')}</span></button>
           </div>
-          <div class="field-desc">${t(migrateDesc)}</div>
+          <div class="field-desc">${opts.description}</div>
         </div>
         <label class="checkbox-card">
-          <input type="checkbox" data-go-env-remove-old>
+          <input type="checkbox" data-detail-migrate-remove-old>
           <span>
             <strong>${t('迁移成功后删除旧目录')}</strong>
             <small>${t('默认保留旧目录；勾选后会删除旧目录。')}</small>
           </span>
         </label>
-        <div data-go-env-error></div>`,
+        <div data-detail-migrate-error></div>`,
       footer: html`
         <button class="btn btn-ghost" type="button" data-modal-close>${t('取消')}</button>
-        <button class="btn btn-primary" type="button" data-go-env-submit>${icon('migrate', 15)}<span>${t('生成迁移方案')}</span></button>`,
+        <button class="btn btn-primary" type="button" data-detail-migrate-submit>${icon('migrate', 15)}<span>${t('生成迁移方案')}</span></button>`,
     });
 
-    const destInput = modal.bodyEl.querySelector('[data-go-env-dest]');
-    const browseBtn = modal.bodyEl.querySelector('[data-go-env-browse]');
-    const removeOldBox = modal.bodyEl.querySelector('[data-go-env-remove-old]');
-    const errorEl = modal.bodyEl.querySelector('[data-go-env-error]');
-    const submitBtn = modal.footEl.querySelector('[data-go-env-submit]');
+    const destInput = modal.bodyEl.querySelector('[data-detail-migrate-dest]');
+    const browseBtn = modal.bodyEl.querySelector('[data-detail-migrate-browse]');
+    const removeOldBox = modal.bodyEl.querySelector('[data-detail-migrate-remove-old]');
+    const errorEl = modal.bodyEl.querySelector('[data-detail-migrate-error]');
+    const submitBtn = modal.footEl.querySelector('[data-detail-migrate-submit]');
 
     browseBtn.addEventListener('click', async () => {
       await runAction(browseBtn, t('选择中…'), async () => {
@@ -1070,12 +1360,153 @@ export async function render(container, ctx) {
       let plan = null;
       await runAction(submitBtn, t('生成方案中…'), async () => {
         plan = await api.planRelocate({
-          provider: 'go',
-          envKey: key,
+          provider: opts.provider,
+          envKey: opts.envKey,
           destination,
           removeOld: removeOldBox.checked,
         });
       }, { errorPrefix: t('生成迁移方案失败') });
+      if (plan) {
+        modal.close('planned');
+        showPlan(plan);
+      }
+    });
+  }
+
+  function openEnvConfigModal(spec, currentValue) {
+    const current = String(currentValue ?? '');
+    const modal = openModal({
+      title: t('配置 {key}', { key: spec.key }),
+      size: 'md',
+      body: html`
+        ${infoBanner(t('配置会写入当前用户环境变量（不修改系统级配置）；已打开的终端需要重新启动才能生效。'), 'info', 'config')}
+        <div class="field">
+          <label class="field-label" for="detail-env-config-value">${spec.label || spec.key}</label>
+          <div class="input-group">
+            <input class="input" id="detail-env-config-value" data-detail-env-value type="text" value="${current}" placeholder="${spec.placeholder || ''}" autocomplete="off" spellcheck="false">
+            ${spec.path ? html`<button class="btn btn-ghost" type="button" data-detail-env-browse>${icon('folder', 15)}<span>${t('浏览…')}</span></button>` : ''}
+            ${spec.path ? html`<button class="btn btn-ghost" type="button" data-detail-env-clear title="${t('清空以恢复默认值')}" aria-label="${t('清空以恢复默认值')}">${t('清空')}</button>` : ''}
+          </div>
+          ${spec.description ? html`<div class="field-desc">${spec.description}</div>` : ''}
+          ${current ? html`<div class="field-desc mono break">${t('当前值：{value}', { value: current })}</div>` : ''}
+        </div>
+        <div data-detail-env-error></div>`,
+      footer: html`
+        <button class="btn btn-ghost" type="button" data-modal-close>${t('取消')}</button>
+        <button class="btn btn-primary" type="button" data-detail-env-submit>${icon('play', 15)}<span>${t('生成配置方案')}</span></button>`,
+    });
+
+    const input = modal.bodyEl.querySelector('[data-detail-env-value]');
+    const browseBtn = modal.bodyEl.querySelector('[data-detail-env-browse]');
+    const clearBtn = modal.bodyEl.querySelector('[data-detail-env-clear]');
+    const errorEl = modal.bodyEl.querySelector('[data-detail-env-error]');
+    const submitBtn = modal.footEl.querySelector('[data-detail-env-submit]');
+
+    if (browseBtn) {
+      browseBtn.addEventListener('click', async () => {
+        await runAction(browseBtn, t('选择中…'), async () => {
+          const dir = await api.pickDirectory(t('选择目录'));
+          if (dir) {
+            input.value = dir;
+            errorEl.innerHTML = '';
+          }
+        }, { errorPrefix: t('选择目录失败') });
+      });
+    }
+    if (clearBtn) {
+      clearBtn.addEventListener('click', () => {
+        input.value = '';
+        errorEl.innerHTML = '';
+        input.focus();
+      });
+    }
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        submitBtn.click();
+      }
+    });
+    submitBtn.addEventListener('click', async () => {
+      const value = input.value.trim();
+      errorEl.innerHTML = '';
+      let plan = null;
+      await runAction(submitBtn, t('生成方案中…'), async () => {
+        plan = await api.planSetUserEnv({
+          key: spec.key,
+          value,
+          reason: t('在工具链详情页配置 {key}', { key: spec.key }),
+        });
+      }, { errorPrefix: t('生成配置方案失败') });
+      if (plan) {
+        modal.close('planned');
+        showPlan(plan);
+      }
+    });
+  }
+
+  function openTargetFieldConfigModal(spec, currentValue) {
+    const current = String(currentValue ?? '');
+    const modal = openModal({
+      title: t('配置 {label}', { label: spec.label || spec.field }),
+      size: 'md',
+      body: html`
+        ${infoBanner(t('修改会写入对应的配置文件并自动创建快照；其他配置项保持不变。'), 'info', 'config')}
+        <div class="field">
+          <label class="field-label" for="detail-target-config-value">${spec.label || spec.field}</label>
+          <div class="input-group">
+            <input class="input" id="detail-target-config-value" data-detail-target-value type="text" value="${current}" placeholder="${spec.placeholder || ''}" autocomplete="off" spellcheck="false">
+            ${spec.path ? html`<button class="btn btn-ghost" type="button" data-detail-target-browse>${icon('folder', 15)}<span>${t('浏览…')}</span></button>` : ''}
+            <button class="btn btn-ghost" type="button" data-detail-target-clear title="${t('清空以恢复默认值')}" aria-label="${t('清空以恢复默认值')}">${t('清空')}</button>
+          </div>
+          ${spec.description ? html`<div class="field-desc">${spec.description}</div>` : ''}
+          ${current ? html`<div class="field-desc mono break">${t('当前值：{value}', { value: current })}</div>` : ''}
+        </div>
+        <div data-detail-target-error></div>`,
+      footer: html`
+        <button class="btn btn-ghost" type="button" data-modal-close>${t('取消')}</button>
+        <button class="btn btn-primary" type="button" data-detail-target-submit>${icon('play', 15)}<span>${t('生成配置方案')}</span></button>`,
+    });
+
+    const input = modal.bodyEl.querySelector('[data-detail-target-value]');
+    const browseBtn = modal.bodyEl.querySelector('[data-detail-target-browse]');
+    const clearBtn = modal.bodyEl.querySelector('[data-detail-target-clear]');
+    const errorEl = modal.bodyEl.querySelector('[data-detail-target-error]');
+    const submitBtn = modal.footEl.querySelector('[data-detail-target-submit]');
+
+    if (browseBtn) {
+      browseBtn.addEventListener('click', async () => {
+        await runAction(browseBtn, t('选择中…'), async () => {
+          const dir = await api.pickDirectory(t('选择目录'));
+          if (dir) {
+            input.value = dir;
+            errorEl.innerHTML = '';
+          }
+        }, { errorPrefix: t('选择目录失败') });
+      });
+    }
+    if (clearBtn) {
+      clearBtn.addEventListener('click', () => {
+        input.value = '';
+        errorEl.innerHTML = '';
+        input.focus();
+      });
+    }
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        submitBtn.click();
+      }
+    });
+    submitBtn.addEventListener('click', async () => {
+      const value = input.value.trim();
+      errorEl.innerHTML = '';
+      let plan = null;
+      await runAction(submitBtn, t('生成方案中…'), async () => {
+        plan = await api.planConfigSet({
+          targetId: spec.targetId,
+          values: { [spec.field]: value },
+        });
+      }, { errorPrefix: t('生成配置方案失败') });
       if (plan) {
         modal.close('planned');
         showPlan(plan);
@@ -1185,6 +1616,37 @@ export async function render(container, ctx) {
       case 'go-env-open-config':
         ctx.navigate('config', 'go.env');
         break;
+      case 'detail-config': {
+        const key = actionBtn.getAttribute('data-detail-key') || '';
+        const value = String(detection?.details?.[key] ?? '');
+        const spec = otherDetailSpec(key, value, detection?.details || {});
+        const config = spec?.config;
+        if (!config) break;
+        if (config.kind === 'open') {
+          ctx.navigate('config', config.targetId);
+        } else if (config.kind === 'env') {
+          openEnvConfigModal(config, value);
+        } else if (config.kind === 'target') {
+          openTargetFieldConfigModal(config, value);
+        }
+        break;
+      }
+      case 'detail-migrate': {
+        const key = actionBtn.getAttribute('data-detail-key') || '';
+        const value = String(detection?.details?.[key] ?? '');
+        const spec = otherDetailSpec(key, value, detection?.details || {});
+        if (!spec?.migrate) break;
+        openRelocateModal({
+          title: t('迁移 {key}', { key: spec.migrate.label }),
+          provider: spec.migrate.provider,
+          envKey: spec.migrate.envKey,
+          label: spec.migrate.label,
+          currentPath: value,
+          description: spec.migrate.description,
+          infoText: spec.migrate.infoText,
+        });
+        break;
+      }
       case 'load-versions':
         await loadVersions();
         break;

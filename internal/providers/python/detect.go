@@ -171,6 +171,7 @@ func (p *Provider) Detect(ctx context.Context, rt *core.Runtime) (domain.Detecti
 		det.ActiveID = activeInst.ID
 		det.Details["activeVersion"] = activeInst.Version
 	}
+	det.Details["pipCache"] = pipCacheDir(rt)
 
 	baseRoot := ""
 	if activeInst != nil {

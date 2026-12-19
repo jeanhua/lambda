@@ -46,6 +46,7 @@ export const api = {
   planRestoreQuarantine: (id) => Service.PlanRestoreQuarantine(id),
   planPurgeQuarantine: (id) => Service.PlanPurgeQuarantine(id),
   planRelocate: (req) => Service.PlanRelocate(req),
+  planSetUserEnv: (req) => Service.PlanSetUserEnv(req),
   planPackageUninstall: (packageId) => Service.PlanPackageUninstall({ packageId }),
   planPackageUpgrade: (packageId) => Service.PlanPackageUpgrade({ packageId }),
 

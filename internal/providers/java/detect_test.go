@@ -93,6 +93,9 @@ func TestDetectManagedActiveAndTools(t *testing.T) {
 	if _, ok := det.Details["javaHome"]; ok {
 		t.Errorf("unexpected javaHome detail when JAVA_HOME is unset: %+v", det.Details)
 	}
+	if det.Details["mavenRepository"] != mavenRepositoryDir(rt) {
+		t.Errorf("Details mavenRepository = %q, want %q", det.Details["mavenRepository"], mavenRepositoryDir(rt))
+	}
 	if len(det.Issues) != 0 {
 		t.Errorf("Issues = %v, want none", det.Issues)
 	}

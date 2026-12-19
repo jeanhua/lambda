@@ -604,6 +604,18 @@ func (p *Provider) detectTools(ctx context.Context, rt *core.Runtime, active, se
 			}
 		}
 	}
+	npmCache := ""
+	if npmPath != "" {
+		if out, ok := probeToolOutput(ctx, rt, npmPath, []string{"config", "get", "cache"}, nodeBin, true, npmPrefixTimeout); ok {
+			npmCache = cleanConfigValue(lastNonEmptyLine(out))
+		}
+	}
+	if npmCache == "" || strings.EqualFold(npmCache, "undefined") {
+		npmCache = defaultNPMPCache(rt)
+	}
+	if npmCache != "" {
+		details["npmCache"] = npmCache
+	}
 
 	others := []struct {
 		id        string

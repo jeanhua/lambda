@@ -450,6 +450,18 @@ export function PlanSetDataDir(req) {
 }
 
 /**
+ * PlanSetUserEnv builds a plan to set or remove one user-level environment
+ * variable (never a system-level variable).
+ * @param {domain$0.UserEnvSetRequest} req
+ * @returns {$CancellablePromise<domain$0.Plan>}
+ */
+export function PlanSetUserEnv(req) {
+    return $Call.ByID(886319236, req).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType13($result);
+    }));
+}
+
+/**
  * PlanUninstall builds an uninstall plan for a managed installation.
  * @param {string} provider
  * @param {string} installationID

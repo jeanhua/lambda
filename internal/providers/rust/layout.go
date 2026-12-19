@@ -151,6 +151,42 @@ func targetCargoHome(rt *core.Runtime) string {
 	return home
 }
 
+// userRustupHome returns the user's own Rustup home from Lambda overrides or
+// the process environment, ignoring any selected installation's overlay.
+func userRustupHome(rt *core.Runtime) string {
+	defaultHome := filepath.Join(rt.Paths.Home, ".rustup")
+	if overrides := rt.Overrides(); overrides != nil {
+		if v, ok := overrides["RUSTUP_HOME"]; ok {
+			if trimmed := strings.TrimSpace(v); trimmed != "" {
+				return trimmed
+			}
+			return defaultHome
+		}
+	}
+	for _, kv := range rt.BaseEnv() {
+		key, val, ok := strings.Cut(kv, "=")
+		if ok && strings.EqualFold(key, "RUSTUP_HOME") {
+			if trimmed := strings.TrimSpace(val); trimmed != "" {
+				return trimmed
+			}
+			return defaultHome
+		}
+	}
+	return defaultHome
+}
+
+// targetRustupHome resolves the default Rustup home used for config and
+// storage targets, ignoring a selected managed installation's env overlay.
+func targetRustupHome(rt *core.Runtime) string {
+	home := systemRustupHome(rt)
+	if core.SamePath(home, managedRustupHome(rt)) {
+		if user := userRustupHome(rt); !core.SamePath(user, managedRustupHome(rt)) {
+			return user
+		}
+	}
+	return home
+}
+
 // mergeEnvOverlay returns the process environment with extra entries overlaid,
 // replacing case-insensitive duplicates so Windows variables do not appear twice.
 func mergeEnvOverlay(rt *core.Runtime, extra map[string]string) []string {

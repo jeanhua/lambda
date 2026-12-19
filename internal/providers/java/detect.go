@@ -138,6 +138,7 @@ func (p *Provider) Detect(ctx context.Context, rt *core.Runtime) (domain.Detecti
 		det.ActiveID = activeInst.ID
 		det.Details["activeVersion"] = activeInst.Version
 	}
+	det.Details["mavenRepository"] = mavenRepositoryDir(rt)
 
 	baseJDK := ""
 	if activeInst != nil {

@@ -337,6 +337,12 @@ func (s *Service) PlanRelocate(ctx context.Context, req domain.RelocateRequest) 
 	return s.app.Engine.PlanRelocate(ctx, req)
 }
 
+// PlanSetUserEnv builds a plan to set or remove one user-level environment
+// variable (never a system-level variable).
+func (s *Service) PlanSetUserEnv(ctx context.Context, req domain.UserEnvSetRequest) (domain.Plan, error) {
+	return s.app.Engine.PlanSetUserEnv(ctx, req)
+}
+
 // PlanPackageUninstall builds a plan to remove a global package.
 func (s *Service) PlanPackageUninstall(ctx context.Context, req domain.PackageActionRequest) (domain.Plan, error) {
 	return s.app.Engine.PlanPackageUninstall(ctx, req)

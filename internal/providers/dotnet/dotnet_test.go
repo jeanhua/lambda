@@ -211,6 +211,12 @@ func TestDetectManagedPathAndScanDirWithoutEnv(t *testing.T) {
 	if det.Details["pathDotnet"] != resolveCanonicalPath(pathExe) {
 		t.Errorf("Details[pathDotnet] = %q", det.Details["pathDotnet"])
 	}
+	if det.Details["nugetPackages"] != nugetPackagesDir(rt) || det.Details["nugetPackages"] == "" {
+		t.Errorf("Details[nugetPackages] = %q, want %q", det.Details["nugetPackages"], nugetPackagesDir(rt))
+	}
+	if det.Details["nugetHTTPCache"] != nugetHTTPCacheDir(rt) || det.Details["nugetHTTPCache"] == "" {
+		t.Errorf("Details[nugetHTTPCache] = %q, want %q", det.Details["nugetHTTPCache"], nugetHTTPCacheDir(rt))
+	}
 
 	// Without PATH, DOTNET_ROOT or managed installs, a scan directory is enough.
 	exec2 := &fakeExecutor{look: map[string]string{}}

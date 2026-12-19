@@ -89,8 +89,8 @@ func isEnvKeyToken(s string) bool {
 
 func parseRelocateLocation(arg string) (locationID, provider, envKey string) {
 	locationID = strings.TrimSpace(arg)
-	// <provider>:<ENV_KEY>（如 go:GOPATH、go:GOBIN）可直接按 Go 环境变量
-	// 定位迁移目录，无需先扫描 storage location ID。
+	// <provider>:<KEY>（如 go:GOPATH、rust:CARGO_HOME、node:NPM_CONFIG_PREFIX）
+	// 可直接按环境变量或配置键定位迁移目录，无需先扫描 storage location ID。
 	if p, k, ok := strings.Cut(locationID, ":"); ok && p != "" && isEnvKeyToken(k) {
 		return "", p, k
 	}
@@ -101,7 +101,7 @@ func newDepsRelocateCommand(env *cliEnv) *cobra.Command {
 	var removeOld bool
 	cmd := &cobra.Command{
 		Use:   "relocate <location-id> <destination>",
-		Short: "迁移可重定位缓存与目录（Go GOPATH/GOBIN/GOCACHE/GOMODCACHE、npm 缓存）并更新工具配置",
+		Short: "迁移可重定位缓存与目录（Go、Rust、Node.js、Java、Python、.NET）并更新配置或用户环境变量",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a, err := env.getApp()

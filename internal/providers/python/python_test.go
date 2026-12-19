@@ -239,6 +239,9 @@ func TestDetectManagedPathAndScanDirWithoutEnv(t *testing.T) {
 	if !hasPip {
 		t.Errorf("Tools = %+v, want active pip", det.Tools)
 	}
+	if det.Details["pipCache"] != pipCacheDir(rt) {
+		t.Errorf("Details[pipCache] = %q, want %q", det.Details["pipCache"], pipCacheDir(rt))
+	}
 
 	// Without PATH, PYTHONHOME or managed installs, a manual scan directory is still enough.
 	exec2 := &fakeExecutor{look: map[string]string{}}

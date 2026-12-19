@@ -29,13 +29,15 @@ func TestDetectManagedAndPath(t *testing.T) {
 	extRoot := filepath.Join(base, "external", "nodejs")
 	extExe, extNpm := createNodeRoot(t, extRoot, goos, true)
 	prefix := filepath.Join(base, "npm-prefix")
+	cacheDir := filepath.Join(base, "npm-cache")
 
 	exec.lookPaths = map[string]string{"node": extExe}
 	outputs := map[string]string{
-		commandKey(managedExe, "--version"): "v24.16.0\n",
-		commandKey(extExe, "--version"):     "v22.14.0\n",
-		commandKey(extNpm, "--version"):     "10.9.2\n",
-		commandKey(extNpm, "prefix", "-g"):  prefix + "\n",
+		commandKey(managedExe, "--version"):          "v24.16.0\n",
+		commandKey(extExe, "--version"):              "v22.14.0\n",
+		commandKey(extNpm, "--version"):              "10.9.2\n",
+		commandKey(extNpm, "prefix", "-g"):           prefix + "\n",
+		commandKey(extNpm, "config", "get", "cache"): cacheDir + "\n",
 	}
 	exec.runFunc = func(ctx context.Context, req core.ExecRequest) (core.ExecResult, error) {
 		if out, ok := outputs[commandKey(req.Command, req.Args...)]; ok {
@@ -114,6 +116,9 @@ func TestDetectManagedAndPath(t *testing.T) {
 	}
 	if det.Details["npmPrefix"] != prefix {
 		t.Errorf("Details[npmPrefix] = %q, want %q", det.Details["npmPrefix"], prefix)
+	}
+	if det.Details["npmCache"] != cacheDir {
+		t.Errorf("Details[npmCache] = %q, want %q", det.Details["npmCache"], cacheDir)
 	}
 	if len(det.Issues) != 0 {
 		t.Errorf("Issues = %v, want none", det.Issues)

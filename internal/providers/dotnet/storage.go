@@ -10,6 +10,48 @@ import (
 	"github.com/jeanhua/lambda/internal/domain"
 )
 
+func nugetPackagesLocation(rt *core.Runtime) (domain.StorageLocation, bool) {
+	path := filepath.Clean(nugetPackagesDir(rt))
+	if path == "" || path == "." {
+		return domain.StorageLocation{}, false
+	}
+	_, statErr := os.Stat(path)
+	return domain.StorageLocation{
+		ID:           core.LocationID(providerID, "cache", core.CanonicalPath(path)),
+		Provider:     providerID,
+		Kind:         "cache",
+		Name:         "NuGet 全局包缓存",
+		Description:  "NuGet 还原下载的全局包缓存（默认 ~/.nuget/packages，可由 NUGET_PACKAGES 覆盖）；清理后下次还原会重新下载，也可迁移到其他目录。",
+		Path:         path,
+		Cleanable:    true,
+		Relocatable:  true,
+		RelocateKind: "env:NUGET_PACKAGES",
+		Risk:         "medium",
+		Exists:       statErr == nil,
+	}, true
+}
+
+func nugetHTTPCacheLocation(rt *core.Runtime) (domain.StorageLocation, bool) {
+	path := filepath.Clean(nugetHTTPCacheDir(rt))
+	if path == "" || path == "." {
+		return domain.StorageLocation{}, false
+	}
+	_, statErr := os.Stat(path)
+	return domain.StorageLocation{
+		ID:           core.LocationID(providerID, "cache", core.CanonicalPath(path)),
+		Provider:     providerID,
+		Kind:         "cache",
+		Name:         "NuGet HTTP 缓存",
+		Description:  "NuGet 客户端 HTTP 响应缓存（可由 NUGET_HTTP_CACHE_PATH 覆盖）；可安全清理，清理后下次还原会重新请求源，也可迁移到其他目录。",
+		Path:         path,
+		Cleanable:    true,
+		Relocatable:  true,
+		RelocateKind: "env:NUGET_HTTP_CACHE_PATH",
+		Risk:         "low",
+		Exists:       statErr == nil,
+	}, true
+}
+
 // StorageLocations reports NuGet caches associated with .NET development.
 // Sizes and existence are measured by the engine's storage scanner.
 func (p *Provider) StorageLocations(ctx context.Context, rt *core.Runtime) ([]domain.StorageLocation, error) {
@@ -19,49 +61,19 @@ func (p *Provider) StorageLocations(ctx context.Context, rt *core.Runtime) ([]do
 	if rt == nil {
 		return nil, errNoRuntime
 	}
-	specs := []struct {
-		path        string
-		name        string
-		description string
-		risk        string
-	}{
-		{
-			path:        nugetPackagesDir(rt),
-			name:        "NuGet 全局包缓存",
-			description: "NuGet 还原下载的全局包缓存（默认 ~/.nuget/packages，可由 NUGET_PACKAGES 覆盖）；清理后下次还原会重新下载。",
-			risk:        "medium",
-		},
-		{
-			path:        nugetHTTPCacheDir(rt),
-			name:        "NuGet HTTP 缓存",
-			description: "NuGet 客户端 HTTP 响应缓存，可安全清理；清理后下次还原会重新请求源。",
-			risk:        "low",
-		},
-	}
+	locations := make([]domain.StorageLocation, 0, 2)
 	seen := map[string]bool{}
-	locations := make([]domain.StorageLocation, 0, len(specs))
-	for _, spec := range specs {
-		path := filepath.Clean(spec.path)
-		if path == "" || path == "." {
+	for _, build := range []func(*core.Runtime) (domain.StorageLocation, bool){nugetPackagesLocation, nugetHTTPCacheLocation} {
+		loc, ok := build(rt)
+		if !ok {
 			continue
 		}
-		key := core.CanonicalPath(path)
+		key := core.CanonicalPath(loc.Path)
 		if seen[key] {
 			continue
 		}
 		seen[key] = true
-		_, statErr := os.Stat(path)
-		locations = append(locations, domain.StorageLocation{
-			ID:          core.LocationID(providerID, "cache", key),
-			Provider:    providerID,
-			Kind:        "cache",
-			Name:        spec.name,
-			Description: spec.description,
-			Path:        path,
-			Cleanable:   true,
-			Risk:        spec.risk,
-			Exists:      statErr == nil,
-		})
+		locations = append(locations, loc)
 	}
 	return locations, nil
 }
@@ -78,6 +90,9 @@ func nugetPackagesDir(rt *core.Runtime) string {
 }
 
 func nugetHTTPCacheDir(rt *core.Runtime) string {
+	if override := strings.TrimSpace(rt.Getenv("NUGET_HTTP_CACHE_PATH")); override != "" {
+		return cleanAbs(override)
+	}
 	home := strings.TrimSpace(rt.Paths.Home)
 	switch effectiveGOOS(rt) {
 	case "windows":

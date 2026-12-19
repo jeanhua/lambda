@@ -183,6 +183,12 @@ func (p *Provider) Detect(ctx context.Context, rt *core.Runtime) (domain.Detecti
 		det.ActiveID = activeInst.ID
 		det.Details["activeVersion"] = activeInst.Version
 	}
+	if dir := nugetPackagesDir(rt); dir != "" {
+		det.Details["nugetPackages"] = dir
+	}
+	if dir := nugetHTTPCacheDir(rt); dir != "" {
+		det.Details["nugetHTTPCache"] = dir
+	}
 	return det, nil
 }
 

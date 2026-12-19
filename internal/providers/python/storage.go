@@ -10,6 +10,25 @@ import (
 	"github.com/jeanhua/lambda/internal/domain"
 )
 
+// pipCacheLocation describes pip's cache directory, honoring PIP_CACHE_DIR.
+func pipCacheLocation(rt *core.Runtime) domain.StorageLocation {
+	path := pipCacheDir(rt)
+	_, statErr := os.Stat(path)
+	return domain.StorageLocation{
+		ID:           core.LocationID(providerID, "cache", core.CanonicalPath(path)),
+		Provider:     providerID,
+		Kind:         "cache",
+		Name:         "pip 缓存",
+		Description:  "pip 下载的 wheel 与 HTTP 缓存（可通过 PIP_CACHE_DIR 配置）；清理后下次安装会重新下载，也可迁移到其他目录。",
+		Path:         path,
+		Cleanable:    true,
+		Relocatable:  true,
+		RelocateKind: "env:PIP_CACHE_DIR",
+		Risk:         "low",
+		Exists:       statErr == nil,
+	}
+}
+
 // StorageLocations reports the pip cache directory. Sizes and existence are
 // measured by the engine's storage scanner.
 func (p *Provider) StorageLocations(ctx context.Context, rt *core.Runtime) ([]domain.StorageLocation, error) {
@@ -19,22 +38,13 @@ func (p *Provider) StorageLocations(ctx context.Context, rt *core.Runtime) ([]do
 	if rt == nil {
 		return nil, errNoRuntime
 	}
-	path := pipCacheDir(rt)
-	_, statErr := os.Stat(path)
-	return []domain.StorageLocation{{
-		ID:          core.LocationID(providerID, "cache", core.CanonicalPath(path)),
-		Provider:    providerID,
-		Kind:        "cache",
-		Name:        "pip 缓存",
-		Description: "pip 下载的 wheel 与 HTTP 缓存，可安全清理；清理后下次安装会重新下载。",
-		Path:        path,
-		Cleanable:   true,
-		Risk:        "low",
-		Exists:      statErr == nil,
-	}}, nil
+	return []domain.StorageLocation{pipCacheLocation(rt)}, nil
 }
 
 func pipCacheDir(rt *core.Runtime) string {
+	if v := strings.TrimSpace(rt.Getenv("PIP_CACHE_DIR")); v != "" {
+		return cleanAbs(v)
+	}
 	goos := effectiveGOOS(rt)
 	home := strings.TrimSpace(rt.Paths.Home)
 	switch goos {

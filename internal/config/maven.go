@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -25,8 +26,9 @@ var mavenPresets = []domain.ConfigPreset{
 }
 
 type mavenSettingsXML struct {
-	XMLName xml.Name      `xml:"settings"`
-	Mirrors []mavenMirror `xml:"mirrors>mirror"`
+	XMLName         xml.Name      `xml:"settings"`
+	LocalRepository string        `xml:"localRepository"`
+	Mirrors         []mavenMirror `xml:"mirrors>mirror"`
 }
 
 type mavenMirror struct {
@@ -37,8 +39,10 @@ type mavenMirror struct {
 }
 
 var (
-	mavenMirrorBlockRe = regexp.MustCompile(`(?s)<mirror(?:\s[^>]*)?>.*?</mirror>`)
-	mavenIDRe          = regexp.MustCompile(`(?s)<id>\s*([^<]*?)\s*</id>`)
+	mavenMirrorBlockRe       = regexp.MustCompile(`(?s)<mirror(?:\s[^>]*)?>.*?</mirror>`)
+	mavenIDRe                = regexp.MustCompile(`(?s)<id>\s*([^<]*?)\s*</id>`)
+	mavenLocalRepositoryRe   = regexp.MustCompile(`(?s)<localRepository(?:\s[^>]*)?>(.*?)</localRepository>`)
+	mavenLocalRepositorySelf = regexp.MustCompile(`<localRepository\s*/>`)
 )
 
 func parseMavenSettings(content string) ([]mavenMirror, error) {
@@ -207,6 +211,150 @@ func editMavenMirror(content, mirrorURL string) (string, error) {
 	return result, nil
 }
 
+func parseMavenLocalRepository(content string) (string, error) {
+	if strings.TrimSpace(content) == "" {
+		return "", nil
+	}
+	var doc mavenSettingsXML
+	if err := xml.Unmarshal([]byte(content), &doc); err != nil {
+		return "", fmt.Errorf("解析 Maven settings.xml 失败: %w", err)
+	}
+	return strings.TrimSpace(doc.LocalRepository), nil
+}
+
+func validateMavenLocalRepository(repo string) (string, error) {
+	repo = strings.TrimSpace(repo)
+	if repo == "" {
+		return "", nil
+	}
+	if strings.ContainsAny(repo, "\r\n\x00") {
+		return "", fmt.Errorf("本地仓库路径不能包含换行或空字符")
+	}
+	if !filepath.IsAbs(repo) {
+		return "", fmt.Errorf("localRepository 必须是绝对路径")
+	}
+	return filepath.Clean(repo), nil
+}
+
+func editMavenLocalRepository(content, repo string) (string, error) {
+	repo, err := validateMavenLocalRepository(repo)
+	if err != nil {
+		return "", err
+	}
+	nl := "\n"
+	if strings.Contains(content, "\r\n") {
+		nl = "\r\n"
+	}
+	if strings.TrimSpace(content) == "" {
+		if repo == "" {
+			return content, nil
+		}
+		content = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + nl +
+			"<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\">" + nl +
+			"</settings>" + nl
+	}
+	result := content
+	replaced := false
+	// Replace an existing element (preserving indentation on its line).
+	if loc := mavenLocalRepositoryRe.FindStringIndex(result); loc != nil {
+		if repo != "" {
+			result = result[:loc[0]] + "<localRepository>" + xmlEscape(repo) + "</localRepository>" + result[loc[1]:]
+		} else {
+			lineStart := loc[0]
+			for lineStart > 0 && result[lineStart-1] != '\n' {
+				lineStart--
+			}
+			lineEnd := loc[1]
+			if lineEnd < len(result) && result[lineEnd] == '\r' {
+				lineEnd++
+			}
+			if lineEnd < len(result) && result[lineEnd] == '\n' {
+				lineEnd++
+			}
+			if strings.TrimSpace(result[lineStart:loc[0]]) == "" && (lineEnd < len(result) || lineEnd == len(result)) {
+				result = result[:lineStart] + result[lineEnd:]
+			} else {
+				result = result[:loc[0]] + result[loc[1]:]
+			}
+		}
+		replaced = true
+	} else if loc := mavenLocalRepositorySelf.FindStringIndex(result); loc != nil {
+		if repo != "" {
+			result = result[:loc[0]] + "<localRepository>" + xmlEscape(repo) + "</localRepository>" + result[loc[1]:]
+		} else {
+			lineStart := loc[0]
+			for lineStart > 0 && result[lineStart-1] != '\n' {
+				lineStart--
+			}
+			lineEnd := loc[1]
+			if lineEnd < len(result) && result[lineEnd] == '\r' {
+				lineEnd++
+			}
+			if lineEnd < len(result) && result[lineEnd] == '\n' {
+				lineEnd++
+			}
+			if strings.TrimSpace(result[lineStart:loc[0]]) == "" {
+				result = result[:lineStart] + result[lineEnd:]
+			} else {
+				result = result[:loc[0]] + result[loc[1]:]
+			}
+		}
+		replaced = true
+	}
+	if !replaced && repo != "" {
+		endIdx := strings.LastIndex(result, "</settings>")
+		if endIdx < 0 {
+			return "", fmt.Errorf("无法在 settings.xml 中定位 </settings>")
+		}
+		lineStart := endIdx
+		for lineStart > 0 && result[lineStart-1] != '\n' {
+			lineStart--
+		}
+		indent := result[lineStart:endIdx]
+		if strings.TrimSpace(indent) != "" {
+			indent = ""
+		}
+		insert := indent + "  <localRepository>" + xmlEscape(repo) + "</localRepository>" + nl
+		result = result[:lineStart] + insert + result[lineStart:]
+	}
+	got, err := parseMavenLocalRepository(result)
+	if err != nil {
+		return "", fmt.Errorf("生成的 settings.xml 无效: %w", err)
+	}
+	if got != repo {
+		return "", fmt.Errorf("settings.xml 校验失败：localRepository 未被正确写入")
+	}
+	return result, nil
+}
+
+// MavenLocalRepository resolves the effective Maven local repository path from
+// settings.xml content, falling back to <home>/.m2/repository when the element
+// is empty. Invalid paths are returned as errors.
+func MavenLocalRepository(home, content string) (string, error) {
+	repo, err := parseMavenLocalRepository(content)
+	if err != nil {
+		return "", err
+	}
+	cleaned, err := validateMavenLocalRepository(repo)
+	if err != nil {
+		return "", err
+	}
+	if cleaned != "" {
+		return cleaned, nil
+	}
+	if strings.TrimSpace(home) == "" {
+		return "", nil
+	}
+	return filepath.Join(home, ".m2", "repository"), nil
+}
+
+// SetMavenLocalRepository returns Maven settings.xml content with its
+// localRepository element set to repo (or removed when repo is empty),
+// preserving mirrors, servers, profiles and comments.
+func SetMavenLocalRepository(content, repo string) (string, error) {
+	return editMavenLocalRepository(content, repo)
+}
+
 // NewMavenTarget creates the Maven user settings.xml mirror target.
 func NewMavenTarget(settingsPath string, client *http.Client) *Target {
 	t := &Target{}
@@ -214,14 +362,15 @@ func NewMavenTarget(settingsPath string, client *http.Client) *Target {
 		ID:          TargetMavenSettings,
 		Provider:    domain.ProviderJava,
 		Name:        "Maven 镜像配置",
-		Description: "在用户 settings.xml 中维护 lambda-mirror 镜像条目，用于加速 Maven Central 依赖下载。",
+		Description: "在用户 settings.xml 中维护 lambda-mirror 镜像条目与 Maven 本地仓库目录，用于加速依赖下载并管理存储位置。",
 		Path:        settingsPath,
 		Fields: []domain.ConfigField{
 			{Key: "url", Label: "镜像地址", Type: "url", Placeholder: "https://maven.aliyun.com/repository/public", Description: "留空表示移除 Lambda 托管镜像，恢复直连 Maven Central"},
+			{Key: "localRepository", Label: "本地仓库目录", Type: "text", Placeholder: "/home/user/.m2/repository", Description: "Maven 本地仓库绝对路径；留空使用默认 ~/.m2/repository"},
 		},
 		Presets: mavenPresets,
 		Notes: []string{
-			"只修改 id 为 lambda-mirror 的镜像条目，其他镜像、服务器和 profile 配置保持不变。",
+			"只修改 id 为 lambda-mirror 的镜像条目与 localRepository，其他镜像、服务器和 profile 配置保持不变。",
 			"settings.xml 中若存在 mirrorOf 为 * 的其他镜像，Maven 的匹配优先级可能与预期不同。",
 		},
 	}
@@ -229,7 +378,7 @@ func NewMavenTarget(settingsPath string, client *http.Client) *Target {
 		b, err := os.ReadFile(settingsPath)
 		if err != nil {
 			if os.IsNotExist(err) {
-				return RawState{Values: map[string]string{"url": ""}, Origins: map[string]string{"url": "默认值（尚未创建 settings.xml）"}, Exists: false}, nil
+				return RawState{Values: map[string]string{"url": "", "localRepository": ""}, Origins: map[string]string{"url": "默认值（尚未创建 settings.xml）", "localRepository": "默认值（~/.m2/repository）"}, Exists: false}, nil
 			}
 			return RawState{}, fmt.Errorf("读取 %s 失败: %w", settingsPath, err)
 		}
@@ -237,10 +386,17 @@ func NewMavenTarget(settingsPath string, client *http.Client) *Target {
 		if err != nil {
 			return RawState{}, err
 		}
+		localRepo, err := parseMavenLocalRepository(string(b))
+		if err != nil {
+			return RawState{}, err
+		}
 		raw := RawState{
-			Values:  map[string]string{"url": ""},
-			Origins: map[string]string{"url": "Maven Central（未配置 lambda-mirror）"},
+			Values:  map[string]string{"url": "", "localRepository": localRepo},
+			Origins: map[string]string{"url": "Maven Central（未配置 lambda-mirror）", "localRepository": "默认值（~/.m2/repository）"},
 			Exists:  true,
+		}
+		if localRepo != "" {
+			raw.Origins["localRepository"] = settingsPath
 		}
 		for _, m := range mirrors {
 			if strings.TrimSpace(m.ID) == mavenMirrorID {
@@ -256,25 +412,73 @@ func NewMavenTarget(settingsPath string, client *http.Client) *Target {
 		return raw, nil
 	}
 	t.PlanWrite = func(ctx context.Context, desired map[string]string) (*planner.Plan, error) {
-		url := strings.TrimSpace(desired["url"])
-		oldContent := ""
-		if b, err := os.ReadFile(settingsPath); err == nil {
-			oldContent = string(b)
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
-		newContent, err := editMavenMirror(oldContent, url)
+		current, err := t.Read(ctx)
 		if err != nil {
 			return nil, err
 		}
-		if newContent == oldContent {
+		url, urlProvided := desired["url"]
+		url = strings.TrimSpace(url)
+		if !urlProvided {
+			url = strings.TrimSpace(current.Values["url"])
+		}
+		if url != "" && !ValidHTTPURL(url) {
+			return nil, fmt.Errorf("Maven 镜像地址必须是 http(s) URL")
+		}
+		localRepo, repoProvided := desired["localRepository"]
+		localRepo = strings.TrimSpace(localRepo)
+		if !repoProvided {
+			localRepo = strings.TrimSpace(current.Values["localRepository"])
+		}
+		localRepo, err = validateMavenLocalRepository(localRepo)
+		if err != nil {
+			return nil, err
+		}
+		oldContent := ""
+		if b, err := os.ReadFile(settingsPath); err == nil {
+			oldContent = string(b)
+		} else if !os.IsNotExist(err) {
+			return nil, fmt.Errorf("读取 %s 失败: %w", settingsPath, err)
+		}
+		newContent := oldContent
+		var steps []domain.PlanStep
+		if url != strings.TrimSpace(current.Values["url"]) {
+			newContent, err = editMavenMirror(newContent, url)
+			if err != nil {
+				return nil, err
+			}
+			stepDesc := "移除 lambda-mirror 镜像条目，恢复直连 Maven Central。"
+			if url != "" {
+				stepDesc = "写入 lambda-mirror 镜像地址：" + url
+			}
+			steps = append(steps, planner.Step("更新 Maven 镜像条目", "config", settingsPath, "low", stepDesc))
+		}
+		if localRepo != strings.TrimSpace(current.Values["localRepository"]) {
+			newContent, err = editMavenLocalRepository(newContent, localRepo)
+			if err != nil {
+				return nil, err
+			}
+			stepDesc := "移除 localRepository，恢复默认本地仓库 ~/.m2/repository。"
+			if localRepo != "" {
+				stepDesc = "将 localRepository 设置为：" + localRepo
+			}
+			steps = append(steps, planner.Step("更新 Maven 本地仓库目录", "config", settingsPath, "low", stepDesc))
+		}
+		if len(steps) == 0 || newContent == oldContent {
 			return nil, fmt.Errorf("配置没有变化")
 		}
-		stepDesc := "移除 lambda-mirror 镜像条目，恢复直连 Maven Central。"
-		if url != "" {
-			stepDesc = "写入 lambda-mirror 镜像地址：" + url
+		title := "应用 Maven 镜像配置"
+		summary := "更新 settings.xml 中的 lambda-mirror"
+		if localRepo != strings.TrimSpace(current.Values["localRepository"]) && url == strings.TrimSpace(current.Values["url"]) {
+			title = "应用 Maven 本地仓库配置"
+			summary = "更新 settings.xml 中的 localRepository"
+		} else if localRepo != strings.TrimSpace(current.Values["localRepository"]) {
+			title = "应用 Maven 配置"
+			summary = "更新 settings.xml 中的 lambda-mirror 与 localRepository"
 		}
-		return fileEditPlan(domain.ProviderJava, settingsPath, "应用 Maven 镜像配置", "更新 settings.xml 中的 lambda-mirror", []byte(newContent), nil, []domain.PlanStep{
-			planner.Step("更新 Maven 镜像条目", "config", settingsPath, "low", stepDesc),
-		}), nil
+		return fileEditPlan(domain.ProviderJava, settingsPath, title, summary, []byte(newContent), nil, steps), nil
 	}
 	t.Test = func(ctx context.Context, values map[string]string) domain.ConnectivityResult {
 		url := strings.TrimSpace(values["url"])

@@ -13,7 +13,7 @@ type StorageLocation struct {
 	Path         string    `json:"path"`
 	Cleanable    bool      `json:"cleanable"`
 	Relocatable  bool      `json:"relocatable,omitempty"`
-	RelocateKind string    `json:"relocateKind,omitempty"` // go.modcache, go.cache, go.gobin, go.gopath, npm.cache, cargo.home
+	RelocateKind string    `json:"relocateKind,omitempty"` // go.modcache, go.cache, go.gobin, go.gopath, npm.cache, npm.prefix, cargo.home, maven.repository, or env:<ENV_KEY>
 	Risk         string    `json:"risk,omitempty"`         // low, medium, high
 	Exists       bool      `json:"exists"`
 	SizeBytes    int64     `json:"sizeBytes,omitempty"`
@@ -88,6 +88,14 @@ type RelocateRequest struct {
 	EnvKey      string `json:"envKey,omitempty"`
 	Destination string `json:"destination"`
 	RemoveOld   bool   `json:"removeOld,omitempty"`
+}
+
+// UserEnvSetRequest asks Lambda to set or clear one user-level environment
+// variable (never a system-level variable). An empty Value removes the key.
+type UserEnvSetRequest struct {
+	Key    string `json:"key"`
+	Value  string `json:"value"`
+	Reason string `json:"reason,omitempty"`
 }
 
 // PackageActionRequest identifies a global package for removal or upgrade.

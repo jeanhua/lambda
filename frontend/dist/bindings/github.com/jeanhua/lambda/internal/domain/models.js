@@ -2481,7 +2481,7 @@ export class StorageLocation {
         }
         if (/** @type {any} */(false)) {
             /**
-             * go.modcache, go.cache, npm.cache, cargo.home
+             * go.modcache, go.cache, go.gobin, go.gopath, npm.cache, cargo.home
              * @member
              * @type {string | undefined}
              */
@@ -3075,6 +3075,52 @@ export class UpdateReport {
             $$parsedSource["items"] = $$createField1_0($$parsedSource["items"]);
         }
         return new UpdateReport(/** @type {Partial<UpdateReport>} */($$parsedSource));
+    }
+}
+
+/**
+ * UserEnvSetRequest asks Lambda to set or clear one user-level environment
+ * variable (never a system-level variable). An empty Value removes the key.
+ */
+export class UserEnvSetRequest {
+    /**
+     * Creates a new UserEnvSetRequest instance.
+     * @param {Partial<UserEnvSetRequest>} [$$source = {}] - The source object to create the UserEnvSetRequest.
+     */
+    constructor($$source = {}) {
+        if (!("key" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["key"] = "";
+        }
+        if (!("value" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["value"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["reason"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new UserEnvSetRequest instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {UserEnvSetRequest}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new UserEnvSetRequest(/** @type {Partial<UserEnvSetRequest>} */($$parsedSource));
     }
 }
 

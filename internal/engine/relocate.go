@@ -25,19 +25,24 @@ type goRelocateUpdate struct {
 }
 
 type relocateSpec struct {
-	location    domain.StorageLocation
-	src         string
-	dest        string
-	size        int64
-	removeOld   bool
-	configKind  string
-	goBinary    string
-	goUpdates   []goRelocateUpdate
-	goEnvPath   string
-	npmrcPath   string
-	oldNPMRC    string
-	npmrcExists bool
-	newNPMRC    string
+	location            domain.StorageLocation
+	src                 string
+	dest                string
+	size                int64
+	removeOld           bool
+	configKind          string
+	envKey              string
+	goBinary            string
+	goUpdates           []goRelocateUpdate
+	goEnvPath           string
+	npmrcPath           string
+	oldNPMRC            string
+	npmrcExists         bool
+	newNPMRC            string
+	mavenSettingsPath   string
+	oldMavenSettings    string
+	mavenSettingsExists bool
+	newMavenSettings    string
 }
 
 func (e *Engine) runCommand(ctx context.Context, timeout time.Duration, name string, args ...string) (core.ExecResult, error) {
@@ -342,11 +347,22 @@ func (e *Engine) PlanRelocate(ctx context.Context, req domain.RelocateRequest) (
 			"low",
 			detail,
 		)
-	case "npm.cache":
+	case "npm.cache", "npm.prefix":
 		spec.configKind = loc.RelocateKind
-		for _, key := range []string{"npm_config_cache", "NPM_CONFIG_CACHE"} {
+		configKey := "cache"
+		envKeys := []string{"npm_config_cache", "NPM_CONFIG_CACHE"}
+		stepDetailFmt := "在 .npmrc 中设置 cache=%s，保留其他配置项（包括认证信息）；写入前校验文件未被其他程序修改。"
+		snapshotReasonText := "迁移 npm 缓存前自动备份 .npmrc"
+		if loc.RelocateKind == "npm.prefix" {
+			configKey = "prefix"
+			envKeys = []string{"npm_config_prefix", "NPM_CONFIG_PREFIX"}
+			stepDetailFmt = "在 .npmrc 中设置 prefix=%s，保留其他配置项（包括认证信息）；写入前校验文件未被其他程序修改。"
+			snapshotReasonText = "迁移 npm 全局工具目录前自动备份 .npmrc"
+			extraWarnings = append(extraWarnings, "如 PATH 中手动包含旧 npm 全局工具目录，请在迁移后同步更新 PATH；Lambda 管理的 PATH 项不受影响。")
+		}
+		for _, key := range envKeys {
 			if v := strings.TrimSpace(e.Runtime.Getenv(key)); v != "" {
-				return domain.Plan{}, fmt.Errorf("环境变量 %s 已设置为 %s，会覆盖 .npmrc 中的 cache 配置；请先移除该环境变量后再迁移", key, v)
+				return domain.Plan{}, fmt.Errorf("环境变量 %s 已设置为 %s，会覆盖 .npmrc 中的 %s 配置；请先移除该环境变量后再迁移", key, v, configKey)
 			}
 		}
 		npmrc := strings.TrimSpace(e.Runtime.Getenv("NPM_CONFIG_USERCONFIG"))
@@ -367,19 +383,73 @@ func (e *Engine) PlanRelocate(ctx context.Context, req domain.RelocateRequest) (
 			spec.oldNPMRC = string(oldBytes)
 		}
 		destValue := dest
-		spec.newNPMRC = config.UpdateKeyValueLines(spec.oldNPMRC, []config.KeyUpdate{{Key: "cache", Value: &destValue}})
+		spec.newNPMRC = config.UpdateKeyValueLines(spec.oldNPMRC, []config.KeyUpdate{{Key: configKey, Value: &destValue}})
 		configStep = planner.Step(
 			"更新 npm 用户配置",
 			"config",
 			spec.npmrcPath,
 			"low",
-			fmt.Sprintf("在 .npmrc 中设置 cache=%s，保留其他配置项（包括认证信息）；写入前校验文件未被其他程序修改。", dest),
+			fmt.Sprintf(stepDetailFmt, dest),
 		)
 		snapshotPaths = []string{spec.npmrcPath}
 		snapshotTargetID = config.TargetNPMUser
-		snapshotReason = "迁移 npm 缓存前自动备份 .npmrc"
+		snapshotReason = snapshotReasonText
+	case "maven.repository":
+		spec.configKind = loc.RelocateKind
+		settingsPath := filepath.Join(e.Runtime.Paths.Home, ".m2", "settings.xml")
+		absSettings, err := filepath.Abs(settingsPath)
+		if err != nil {
+			return domain.Plan{}, fmt.Errorf("无效的 Maven 配置路径 %q: %w", settingsPath, err)
+		}
+		spec.mavenSettingsPath = filepath.Clean(absSettings)
+		oldBytes, err := os.ReadFile(spec.mavenSettingsPath)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return domain.Plan{}, fmt.Errorf("读取 %s 失败: %w", spec.mavenSettingsPath, err)
+		}
+		if err == nil {
+			spec.mavenSettingsExists = true
+			spec.oldMavenSettings = string(oldBytes)
+		}
+		newContent, err := config.SetMavenLocalRepository(spec.oldMavenSettings, dest)
+		if err != nil {
+			return domain.Plan{}, err
+		}
+		spec.newMavenSettings = newContent
+		configStep = planner.Step(
+			"更新 Maven 用户配置",
+			"config",
+			spec.mavenSettingsPath,
+			"low",
+			fmt.Sprintf("在 settings.xml 中设置 localRepository=%s，保留镜像与其他配置；写入前校验文件未被其他程序修改。", dest),
+		)
+		snapshotPaths = []string{spec.mavenSettingsPath}
+		snapshotTargetID = config.TargetMavenSettings
+		snapshotReason = "迁移 Maven 本地仓库前自动备份 settings.xml"
 	default:
-		return domain.Plan{}, fmt.Errorf("存储位置「%s」的迁移类型 %q 暂不支持自动迁移", loc.Name, loc.RelocateKind)
+		if strings.HasPrefix(loc.RelocateKind, "env:") {
+			envKey := strings.TrimSpace(strings.TrimPrefix(loc.RelocateKind, "env:"))
+			if !isValidUserEnvKey(envKey) || strings.EqualFold(envKey, "PATH") {
+				return domain.Plan{}, fmt.Errorf("存储位置「%s」的迁移类型 %q 无效", loc.Name, loc.RelocateKind)
+			}
+			spec.configKind = loc.RelocateKind
+			spec.envKey = envKey
+			snap := e.Store.Snapshot()
+			if owner, val, ok := e.selectionEnvOwner(snap.Selections, envKey); ok {
+				if strings.TrimSpace(val) != "" && !core.SamePath(val, src) && !core.IsWithin(src, val) {
+					return domain.Plan{}, fmt.Errorf("环境变量 %s 由已激活的工具链 %s 管理（%s），与要迁移的目录 %s 不一致；请先移除该激活或迁移对应目录", envKey, owner, val, src)
+				}
+			}
+			configStep = planner.Step(
+				"更新用户环境变量",
+				"env",
+				envKey,
+				"low",
+				fmt.Sprintf("将当前用户环境变量 %s 设置为 %s，并同步更新已激活工具链中位于旧目录的路径；不修改系统级配置；失败时回滚环境变量并清理新位置副本。", envKey, dest),
+			)
+			extraWarnings = append(extraWarnings, fmt.Sprintf("将更新当前用户环境变量 %s（不修改系统级配置）；已打开的终端需要重新启动才能生效。", envKey))
+		} else {
+			return domain.Plan{}, fmt.Errorf("存储位置「%s」的迁移类型 %q 暂不支持自动迁移", loc.Name, loc.RelocateKind)
+		}
 	}
 
 	steps := []domain.PlanStep{
@@ -422,6 +492,9 @@ func (e *Engine) PlanRelocate(ctx context.Context, req domain.RelocateRequest) (
 	}, func(ctx context.Context, rep planner.Reporter) (domain.PlanResult, error) {
 		return e.applyRelocate(ctx, spec, rep)
 	})
+	if strings.HasPrefix(loc.RelocateKind, "env:") {
+		plan.RequiresRestart = true
+	}
 	plan.SnapshotPaths = snapshotPaths
 	plan.SnapshotTargetID = snapshotTargetID
 	plan.SnapshotReason = snapshotReason
@@ -688,7 +761,7 @@ func (e *Engine) applyRelocate(ctx context.Context, spec relocateSpec, rep plann
 				changed = append(changed, p)
 			}
 		}
-	case "npm.cache":
+	case "npm.cache", "npm.prefix":
 		rep.Progress(74, "正在更新 npm 用户配置...")
 		curBytes, readErr := os.ReadFile(spec.npmrcPath)
 		curExists := readErr == nil
@@ -733,7 +806,106 @@ func (e *Engine) applyRelocate(ctx context.Context, spec relocateSpec, rep plann
 		}
 		configPath = spec.npmrcPath
 		changed = append(changed, configPath)
+	case "maven.repository":
+		rep.Progress(74, "正在更新 Maven 用户配置...")
+		curBytes, readErr := os.ReadFile(spec.mavenSettingsPath)
+		curExists := readErr == nil
+		if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+			rbErr := e.cleanupRelocateCopy(spec.dest)
+			if rbErr != nil {
+				return domain.PlanResult{}, fmt.Errorf("读取 %s 失败: %v；同时%v", spec.mavenSettingsPath, readErr, rbErr)
+			}
+			return domain.PlanResult{}, fmt.Errorf("读取 %s 失败: %w（新位置副本已清理）", spec.mavenSettingsPath, readErr)
+		}
+		cur := ""
+		if curExists {
+			cur = string(curBytes)
+		}
+		if cur != spec.oldMavenSettings || curExists != spec.mavenSettingsExists {
+			rbErr := e.cleanupRelocateCopy(spec.dest)
+			if rbErr != nil {
+				return domain.PlanResult{}, fmt.Errorf("配置文件 %s 在生成迁移方案后已被修改，请重新生成方案；同时%v", spec.mavenSettingsPath, rbErr)
+			}
+			return domain.PlanResult{}, fmt.Errorf("配置文件 %s 在生成迁移方案后已被修改，请重新生成方案（新位置副本已清理）", spec.mavenSettingsPath)
+		}
+		perm := os.FileMode(0o644)
+		if curExists {
+			if fi, err := os.Stat(spec.mavenSettingsPath); err == nil {
+				perm = fi.Mode().Perm()
+			}
+		}
+		if err := fsutil.AtomicWriteFile(spec.mavenSettingsPath, []byte(spec.newMavenSettings), perm); err != nil {
+			rbErr := e.cleanupRelocateCopy(spec.dest)
+			if rbErr != nil {
+				return domain.PlanResult{}, fmt.Errorf("写入 %s 失败: %v；同时%v", spec.mavenSettingsPath, err, rbErr)
+			}
+			return domain.PlanResult{}, fmt.Errorf("写入 %s 失败: %w（新位置副本已清理）", spec.mavenSettingsPath, err)
+		}
+		gotBytes, err := os.ReadFile(spec.mavenSettingsPath)
+		if err != nil || string(gotBytes) != spec.newMavenSettings {
+			detail := "内容不一致"
+			if err != nil {
+				detail = err.Error()
+			}
+			restoreErr := error(nil)
+			if spec.mavenSettingsExists {
+				restoreErr = fsutil.AtomicWriteFile(spec.mavenSettingsPath, []byte(spec.oldMavenSettings), perm)
+			} else if rmErr := os.Remove(spec.mavenSettingsPath); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+				restoreErr = rmErr
+			}
+			cleanErr := e.cleanupRelocateCopy(spec.dest)
+			parts := []string{fmt.Sprintf("Maven 配置校验失败（%s）", detail)}
+			if restoreErr != nil {
+				parts = append(parts, fmt.Sprintf("恢复原配置失败: %v", restoreErr))
+			} else {
+				parts = append(parts, "已恢复原配置")
+			}
+			if cleanErr != nil {
+				parts = append(parts, cleanErr.Error())
+			} else {
+				parts = append(parts, "已清理新位置副本")
+			}
+			return domain.PlanResult{}, fmt.Errorf("%s", strings.Join(parts, "；"))
+		}
+		changed = append(changed, spec.mavenSettingsPath)
 	default:
+		if strings.HasPrefix(spec.configKind, "env:") {
+			rep.Progress(80, "正在更新用户环境变量...")
+			envPaths, rollback, err := e.applyRelocatedEnv(ctx, spec.location.Provider, spec.envKey, spec.src, spec.dest, "迁移 "+spec.location.Name)
+			if err != nil {
+				cleanErr := e.cleanupRelocateCopy(spec.dest)
+				msg := err.Error()
+				if cleanErr != nil {
+					msg += "；" + cleanErr.Error()
+				} else {
+					msg += "（新位置副本已清理）"
+				}
+				return domain.PlanResult{}, fmt.Errorf("%s", msg)
+			}
+			got := strings.TrimSpace(e.Runtime.Getenv(spec.envKey))
+			if !core.SamePath(got, spec.dest) && !strings.EqualFold(got, spec.dest) {
+				msg := fmt.Sprintf("环境变量 %s 校验失败（期望 %s，实际 %s）", spec.envKey, spec.dest, got)
+				if rollback != nil {
+					if rbErr := rollback(context.Background()); rbErr != nil {
+						msg += "；回滚失败：" + rbErr.Error()
+					} else {
+						msg += "；已恢复原环境变量与工具链选择"
+					}
+				}
+				if cleanErr := e.cleanupRelocateCopy(spec.dest); cleanErr != nil {
+					msg += "；" + cleanErr.Error()
+				} else {
+					msg += "并清理新位置副本"
+				}
+				return domain.PlanResult{}, fmt.Errorf("%s", msg)
+			}
+			for _, p := range envPaths {
+				if strings.TrimSpace(p) != "" {
+					changed = append(changed, p)
+				}
+			}
+			break
+		}
 		rbErr := e.cleanupRelocateCopy(spec.dest)
 		if rbErr != nil {
 			return domain.PlanResult{}, fmt.Errorf("不支持的迁移类型 %q；同时%v", spec.configKind, rbErr)

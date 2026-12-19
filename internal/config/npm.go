@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -29,19 +30,21 @@ var npmPresets = []domain.ConfigPreset{
 	{ID: "huawei", Name: "华为云镜像", Description: "华为云 npm 镜像", Values: map[string]string{"registry": "https://repo.huaweicloud.com/repository/npm/"}},
 }
 
-// NewNPMTarget creates the ~/.npmrc registry configuration target.
+// NewNPMTarget creates the ~/.npmrc target for registry, proxy, prefix and cache configuration.
 func NewNPMTarget(npmrcPath string, client *http.Client) *Target {
 	t := &Target{}
 	t.Info = domain.ConfigTargetInfo{
 		ID:          TargetNPMUser,
 		Provider:    domain.ProviderNode,
 		Name:        "npm 用户配置",
-		Description: "管理 npm registry 与代理设置，保留文件中其他配置（包括认证信息）。",
+		Description: "管理 npm registry、代理、全局安装目录与缓存目录，保留文件中其他配置（包括认证信息）。",
 		Path:        npmrcPath,
 		Fields: []domain.ConfigField{
 			{Key: "registry", Label: "Registry 镜像地址", Type: "url", Placeholder: DefaultNPMRegistry, Required: true, Description: "npm install 使用的包注册表地址"},
 			{Key: "proxy", Label: "HTTP 代理", Type: "text", Placeholder: "http://127.0.0.1:7890", Description: "可选；留空表示移除该配置"},
 			{Key: "https-proxy", Label: "HTTPS 代理", Type: "text", Placeholder: "http://127.0.0.1:7890", Description: "可选；留空表示移除该配置"},
+			{Key: "prefix", Label: "全局安装目录（prefix）", Type: "text", Placeholder: "例如 /home/user/.npm-global", Description: "npm install -g 安装工具的目标目录；留空使用 npm 默认值"},
+			{Key: "cache", Label: "缓存目录（cache）", Type: "text", Placeholder: "例如 /home/user/.npm-cache", Description: "npm 下载缓存目录；留空使用 npm 默认值"},
 		},
 		Presets: npmPresets,
 		Notes: []string{
@@ -54,14 +57,14 @@ func NewNPMTarget(npmrcPath string, client *http.Client) *Target {
 		if err != nil {
 			if os.IsNotExist(err) {
 				return RawState{
-					Values:  map[string]string{"registry": DefaultNPMRegistry, "proxy": "", "https-proxy": ""},
+					Values:  map[string]string{"registry": DefaultNPMRegistry, "proxy": "", "https-proxy": "", "prefix": "", "cache": ""},
 					Origins: map[string]string{"registry": "默认值（尚未创建 .npmrc）"},
 					Exists:  false,
 				}, nil
 			}
 			return RawState{}, fmt.Errorf("读取 %s 失败: %w", npmrcPath, err)
 		}
-		vals := map[string]string{"registry": DefaultNPMRegistry, "proxy": "", "https-proxy": ""}
+		vals := map[string]string{"registry": DefaultNPMRegistry, "proxy": "", "https-proxy": "", "prefix": "", "cache": ""}
 		origins := map[string]string{"registry": "默认值"}
 		for _, line := range splitLinesKeepEnds(string(b)) {
 			key, value, ok := parseKeyValueLine(stripLineEnding(line), "=")
@@ -109,6 +112,32 @@ func NewNPMTarget(npmrcPath string, client *http.Client) *Target {
 				updates = append(updates, KeyUpdate{Key: key, Value: strPtr(want)})
 			}
 		}
+		for _, key := range []string{"prefix", "cache"} {
+			raw, provided := desired[key]
+			if !provided {
+				continue
+			}
+			want := strings.TrimSpace(raw)
+			if want != "" {
+				if strings.ContainsAny(want, "\r\n\x00") {
+					return nil, fmt.Errorf("%s 不能包含换行或空字符", key)
+				}
+				if !filepath.IsAbs(want) {
+					return nil, fmt.Errorf("%s 必须是绝对路径或留空", key)
+				}
+				want = filepath.Clean(want)
+			}
+			have := strings.TrimSpace(current.Values[key])
+			if want == have {
+				continue
+			}
+			changed = append(changed, key)
+			if want == "" {
+				updates = append(updates, KeyUpdate{Key: key, Value: nil})
+			} else {
+				updates = append(updates, KeyUpdate{Key: key, Value: strPtr(want)})
+			}
+		}
 		if len(changed) == 0 {
 			return nil, fmt.Errorf("配置没有变化")
 		}
@@ -124,8 +153,23 @@ func NewNPMTarget(npmrcPath string, client *http.Client) *Target {
 				fmt.Sprintf("%s: %q → %q", key, current.Values[key], strings.TrimSpace(desired[key])),
 			))
 		}
+		hasMirror := false
+		hasDir := false
+		for _, key := range changed {
+			if key == "prefix" || key == "cache" {
+				hasDir = true
+			} else {
+				hasMirror = true
+			}
+		}
+		title := "修改 npm 配置"
+		if hasMirror && !hasDir {
+			title = "应用 npm 镜像配置"
+		} else if hasDir && !hasMirror {
+			title = "应用 npm 目录配置"
+		}
 		return fileEditPlan(domain.ProviderNode, npmrcPath,
-			"应用 npm 镜像配置",
+			title,
 			fmt.Sprintf("更新 %s 中的 %s", npmrcPath, strings.Join(changed, "、")),
 			[]byte(newContent), nil, steps), nil
 	}

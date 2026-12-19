@@ -44,5 +44,6 @@ export {
     Tool,
     UpdateInfo,
     UpdateReport,
+    UserEnvSetRequest,
     VersionOption
 } from "./models.js";
