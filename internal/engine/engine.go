@@ -44,6 +44,7 @@ type Engine struct {
 	planOrder    []string
 	listeners    []func(domain.TaskEvent)
 	activationMu sync.Mutex
+	envMask      map[string]bool
 	quarantineMu sync.Mutex
 }
 

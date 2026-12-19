@@ -43,6 +43,26 @@ func (p *Provider) Diagnose(ctx context.Context, rt *core.Runtime, detection dom
 	}
 	envGOROOT := strings.Trim(strings.TrimSpace(rt.Getenv("GOROOT")), `"`)
 	if envGOROOT != "" && activeGOROOT != "" && !core.SamePath(envGOROOT, activeGOROOT) {
+		fix := &domain.FindingFix{
+			Label:     "修正 GOROOT",
+			Summary:   fmt.Sprintf("将用户环境变量 GOROOT 设置为 %s", activeGOROOT),
+			Automatic: true,
+			Kind:      domain.FixKindEnv,
+			Risk:      "low",
+			EnvSet:    map[string]string{"GOROOT": activeGOROOT},
+		}
+		if sel, ok := rt.Selected(providerID); ok && strings.TrimSpace(sel.ID) != "" {
+			target := displayName(sel)
+			fix = &domain.FindingFix{
+				Label:          "重新激活 " + target,
+				Summary:        fmt.Sprintf("重新应用 Lambda 中已选中的 %s 环境配置", target),
+				Automatic:      true,
+				Kind:           domain.FixKindActivate,
+				Risk:           "low",
+				Provider:       providerID,
+				InstallationID: sel.ID,
+			}
+		}
 		findings = append(findings, domain.Finding{
 			ID:       "go.goroot-mismatch",
 			Severity: "warning",
@@ -53,6 +73,7 @@ func (p *Provider) Diagnose(ctx context.Context, rt *core.Runtime, detection dom
 				envGOROOT, activeGOROOT,
 			),
 			Suggestion: "移除或修正 GOROOT 环境变量，使其与当前 Go 安装目录一致；也可以在 Lambda 中重新激活目标版本以更新环境。",
+			Fix:        fix,
 		})
 	}
 
@@ -83,6 +104,14 @@ func (p *Provider) Diagnose(ctx context.Context, rt *core.Runtime, detection dom
 					binDir,
 				),
 				Suggestion: fmt.Sprintf("将 %s 加入 PATH 环境变量，或重新打开终端使配置生效。", binDir),
+				Fix: &domain.FindingFix{
+					Label:     "加入 PATH",
+					Summary:   fmt.Sprintf("将 %s 加入用户 PATH 环境变量", binDir),
+					Automatic: true,
+					Kind:      domain.FixKindEnv,
+					Risk:      "low",
+					PathAdd:   []string{binDir},
+				},
 			})
 		}
 	}
@@ -103,6 +132,17 @@ func findActiveInstallation(detection domain.Detection) *domain.Installation {
 		}
 	}
 	return nil
+}
+
+func displayName(inst domain.Installation) string {
+	name := strings.TrimSpace(inst.Name)
+	if name == "" {
+		name = "Go"
+	}
+	if v := strings.TrimSpace(inst.Version); v != "" {
+		return name + " " + v
+	}
+	return name
 }
 
 func dirHasFiles(dir string) bool {

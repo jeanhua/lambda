@@ -115,6 +115,14 @@ func (e *Engine) Doctor(ctx context.Context) (domain.DoctorReport, error) {
 				Title:      "已激活的安装未检测到",
 				Detail:     detail,
 				Suggestion: "重新扫描；如果安装已被移动或删除，请激活其他安装或取消激活该工具链。",
+				Fix: &domain.FindingFix{
+					Label:     "取消激活",
+					Summary:   fmt.Sprintf("移除 Lambda 中已失效的激活记录（%s）并清理对应的 PATH 与环境变量", sel.Path),
+					Automatic: true,
+					Kind:      domain.FixKindDeactivate,
+					Risk:      "medium",
+					Provider:  pid,
+				},
 			})
 			continue
 		}
@@ -127,6 +135,15 @@ func (e *Engine) Doctor(ctx context.Context) (domain.DoctorReport, error) {
 				Detail: fmt.Sprintf("Lambda 当前选择: %s；当前 PATH 生效: %s。",
 					displayInstallation(*found), displayInstallation(*active)),
 				Suggestion: "新开终端或重启应用；如果仍然不一致，请重新应用激活方案。",
+				Fix: &domain.FindingFix{
+					Label:          "重新应用激活",
+					Summary:        fmt.Sprintf("重新应用 %s 的环境配置", displayInstallation(*found)),
+					Automatic:      true,
+					Kind:           domain.FixKindActivate,
+					Risk:           "low",
+					Provider:       pid,
+					InstallationID: found.ID,
+				},
 			})
 		} else if active == nil && sel.Source == "managed" {
 			add(domain.Finding{
@@ -137,6 +154,15 @@ func (e *Engine) Doctor(ctx context.Context) (domain.DoctorReport, error) {
 				Detail: fmt.Sprintf("Lambda 已选择 %s（%s），但当前进程的 PATH 尚未包含它。",
 					displayInstallation(*found), found.Path),
 				Suggestion: "重启终端或应用以加载更新后的用户 PATH；Unix 上可以在当前 shell source 环境文件。",
+				Fix: &domain.FindingFix{
+					Label:          "重新应用激活",
+					Summary:        fmt.Sprintf("重新应用 %s 的环境配置", displayInstallation(*found)),
+					Automatic:      true,
+					Kind:           domain.FixKindActivate,
+					Risk:           "low",
+					Provider:       pid,
+					InstallationID: found.ID,
+				},
 			})
 		}
 	}
@@ -156,6 +182,14 @@ func (e *Engine) Doctor(ctx context.Context) (domain.DoctorReport, error) {
 				Title:      "工作区目录不可用",
 				Detail:     detail,
 				Suggestion: "在设置中移除或更新该工作区路径。",
+				Fix: &domain.FindingFix{
+					Label:         "移除该工作区",
+					Summary:       fmt.Sprintf("从设置中移除不可用的工作区目录 %s", root),
+					Automatic:     true,
+					Kind:          domain.FixKindWorkspaceRemove,
+					Risk:          "low",
+					WorkspaceRoot: root,
+				},
 			})
 		}
 	}

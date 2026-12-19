@@ -25,10 +25,13 @@ type EnvUpdate struct {
 }
 
 // EnvApplyResult reports what was written and where the backup lives.
+// AppliedPath is the effective PATH value after applying the update; the
+// engine uses it to refresh the in-process environment overlay.
 type EnvApplyResult struct {
 	BackupPath  string   `json:"backupPath,omitempty"`
 	ShellRCPath string   `json:"shellRcPath,omitempty"`
 	EnvFile     string   `json:"envFile,omitempty"`
+	AppliedPath string   `json:"appliedPath,omitempty"`
 	Notes       []string `json:"notes,omitempty"`
 }
 

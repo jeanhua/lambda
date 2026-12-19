@@ -1425,10 +1425,66 @@ input[type="radio"] {
   display: inline-block;
 }
 
+.version-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.version-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.version-search-icon {
+  position: absolute;
+  left: 10px;
+  display: inline-flex;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.version-search-input {
+  padding-left: 32px;
+  padding-right: 34px;
+}
+
+.version-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.version-search-clear {
+  position: absolute;
+  right: 2px;
+}
+
+.version-meta-line {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .version-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.version-list-scroll {
+  max-height: 340px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.version-empty {
+  padding: 28px 16px;
+}
+
+.version-more {
+  display: flex;
+  justify-content: flex-start;
 }
 
 .version-row {
@@ -1660,6 +1716,8 @@ input[type="radio"] {
 .finding-detail { font-size: 13px; color: var(--text-2); margin-top: 5px; word-break: break-word; line-height: 1.6; }
 .finding-suggestion { font-size: 12.5px; color: var(--muted); margin-top: 4px; line-height: 1.55; }
 .finding-commands { margin-top: 9px; display: flex; flex-direction: column; gap: 6px; }
+.finding-actions { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-top: 10px; }
+.finding-fix-kind { font-size: 11.5px; color: var(--muted); }
 
 .command-list { display: flex; flex-direction: column; gap: 6px; }
 

@@ -51,12 +51,17 @@ func (p Paths) AppPaths() domain.AppPaths {
 }
 
 // ExecRequest asks an Executor to run a child process without a shell.
+// RawCommandLine is an optional Windows-only escape hatch: when set, the
+// command is started with this exact process command line instead of
+// Command/Args. It exists for invoking cmd.exe batch scripts whose nested
+// quoting cannot survive Go's standard argument escaping.
 type ExecRequest struct {
-	Command string
-	Args    []string
-	Dir     string
-	Env     []string
-	Timeout time.Duration
+	Command        string
+	Args           []string
+	Dir            string
+	Env            []string
+	Timeout        time.Duration
+	RawCommandLine string
 }
 
 // ExecResult is the captured output of a child process.

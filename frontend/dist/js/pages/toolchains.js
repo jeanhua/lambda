@@ -22,6 +22,7 @@ import {
   sourceLabel,
 } from '../format.js';
 import { onTaskFinished } from '../taskstore.js';
+import { filterVersions } from '../versionfilter.js';
 import { providerGlyph } from './overview.js';
 
 export async function render(container, ctx) {
@@ -39,6 +40,7 @@ export async function render(container, ctx) {
   let versionsLoading = false;
   let versionsError = '';
   let selectedVersion = '';
+  let versionQuery = '';
   let showAllVersions = false;
   let activateAfter = false;
 
@@ -120,6 +122,7 @@ export async function render(container, ctx) {
     versionsTarget = '';
     versionsError = '';
     selectedVersion = '';
+    versionQuery = '';
     showAllVersions = false;
     try { history.replaceState(null, '', `#/toolchains/${encodeURIComponent(id)}`); } catch { /* ignore */ }
     renderAll();
@@ -131,13 +134,14 @@ export async function render(container, ctx) {
     const provider = current;
     versionsLoading = true;
     versionsError = '';
+    versionQuery = '';
+    showAllVersions = false;
     renderAll();
     try {
       const list = await api.versions(provider);
       if (!alive || provider !== current) return;
       versions = Array.isArray(list) ? list : [];
       versionsTarget = provider;
-      showAllVersions = false;
       if (versions.length === 0) {
         selectedVersion = '';
         versionsError = '没有可用的版本列表';
@@ -150,6 +154,7 @@ export async function render(container, ctx) {
       versions = null;
       versionsTarget = '';
       selectedVersion = '';
+      versionQuery = '';
       versionsError = errorText(err);
     } finally {
       versionsLoading = false;
@@ -333,6 +338,78 @@ export async function render(container, ctx) {
       </section>`;
   }
 
+  const VERSION_LIST_LIMIT = 40;
+
+  function versionRow(v) {
+    return html`
+      <label class="version-row ${selectedVersion === v.version ? 'selected' : ''}" data-version-row="${v.version}">
+        <input type="radio" name="lambda-version" value="${v.version}" data-version-radio ${selectedVersion === v.version ? 'checked' : ''}>
+        <span class="v-main">
+          <span class="v-version">${v.version}</span>
+          ${v.label ? html`<div class="v-label">${v.label}</div>` : ''}
+          <div class="v-meta">
+            ${v.latest ? badge('最新', 'brand') : ''}
+            ${v.lts ? badge('LTS', 'ok') : ''}
+            ${v.prerelease ? badge('预发布', 'warning') : ''}
+            ${v.releaseDate ? html`<span class="muted" style="font-size:11.5px">发布于 ${v.releaseDate}</span>` : ''}
+          </div>
+        </span>
+      </label>`;
+  }
+
+  function versionMetaText(filtered, total) {
+    return versionQuery.trim()
+      ? `匹配 ${filtered.length} / 共 ${total} 个版本`
+      : `共 ${total} 个版本`;
+  }
+
+  function versionNoMatchHtml() {
+    return html`
+      <div class="empty-state version-empty">
+        <div class="empty-icon">${icon('search', 26)}</div>
+        <div class="empty-title">没有匹配的版本</div>
+        <div class="empty-desc">没有找到与“${versionQuery.trim()}”匹配的版本。可尝试版本号、LTS、最新、预发布或发布日期。</div>
+        <button class="btn btn-ghost btn-sm" type="button" data-action="clear-version-search">${icon('close', 14)}<span>清空搜索</span></button>
+      </div>`;
+  }
+
+  function versionRowsHtml(filtered) {
+    if (filtered.length === 0) return versionNoMatchHtml();
+    const limit = showAllVersions ? filtered.length : VERSION_LIST_LIMIT;
+    return html`${filtered.slice(0, limit).map((v) => versionRow(v))}`;
+  }
+
+  function versionMoreHtml(filtered) {
+    if (filtered.length <= VERSION_LIST_LIMIT) return '';
+    const filtering = Boolean(versionQuery.trim());
+    const label = showAllVersions
+      ? '收起版本列表'
+      : `显示全部 ${filtered.length} 个${filtering ? '匹配' : ''}版本`;
+    return html`
+      <div class="version-more">
+        <button class="btn btn-ghost btn-sm" type="button" data-action="toggle-versions">${label}</button>
+      </div>`;
+  }
+
+  function versionListHtml(filtered) {
+    return html`
+      <div class="version-list version-list-scroll" data-version-list>${versionRowsHtml(filtered)}</div>
+      <div data-version-more>${versionMoreHtml(filtered)}</div>`;
+  }
+
+  function updateVersionList() {
+    if (!alive || !versions || versionsTarget !== current) return;
+    const filtered = filterVersions(versions, versionQuery);
+    const listEl = container.querySelector('[data-version-list]');
+    if (listEl) listEl.innerHTML = toHtml(versionRowsHtml(filtered));
+    const metaEl = container.querySelector('[data-version-meta]');
+    if (metaEl) metaEl.textContent = versionMetaText(filtered, versions.length);
+    const moreEl = container.querySelector('[data-version-more]');
+    if (moreEl) moreEl.innerHTML = toHtml(versionMoreHtml(filtered));
+    const clearBtn = container.querySelector('.version-search-clear');
+    if (clearBtn) clearBtn.hidden = versionQuery.length === 0;
+  }
+
   function renderInstallCard() {
     const meta = info();
     const caps = meta.capabilities || [];
@@ -362,31 +439,17 @@ export async function render(container, ctx) {
         if (versions.length === 0) {
           picker = emptyState('没有可用的版本', '请稍后重试，或检查网络连接。', 'download');
         } else {
-          const limit = showAllVersions ? versions.length : 40;
-          const shown = versions.slice(0, limit);
+          const filtered = filterVersions(versions, versionQuery);
           picker = html`
-            <div style="display:flex;flex-direction:column;gap:8px;max-height:340px;overflow-y:auto;padding-right:4px">
-              ${shown.map((v) => html`
-                <label class="version-row ${selectedVersion === v.version ? 'selected' : ''}" data-version-row="${v.version}">
-                  <input type="radio" name="lambda-version" value="${v.version}" data-version-radio ${selectedVersion === v.version ? 'checked' : ''}>
-                  <span class="v-main">
-                    <span class="v-version">${v.version}</span>
-                    ${v.label ? html`<div class="v-label">${v.label}</div>` : ''}
-                    <div class="v-meta">
-                      ${v.latest ? badge('最新', 'brand') : ''}
-                      ${v.lts ? badge('LTS', 'ok') : ''}
-                      ${v.prerelease ? badge('预发布', 'warning') : ''}
-                      ${v.releaseDate ? html`<span class="muted" style="font-size:11.5px">发布于 ${v.releaseDate}</span>` : ''}
-                    </div>
-                  </span>
-                </label>`)}
-            </div>
-            ${versions.length > 40 ? html`
-              <div style="margin-top:10px">
-                <button class="btn btn-ghost btn-sm" type="button" data-action="toggle-versions">
-                  ${showAllVersions ? '收起版本列表' : `显示全部 ${versions.length} 个版本`}
-                </button>
-              </div>` : ''}`;
+            <div class="version-picker">
+              <div class="version-search">
+                <span class="version-search-icon">${icon('search', 15)}</span>
+                <input class="input input-sm version-search-input" type="search" value="${versionQuery}" placeholder="搜索版本（如 21、lts、最新、2024-10）" data-version-search autocomplete="off" spellcheck="false" aria-label="搜索可用版本">
+                <button class="icon-btn btn-sm version-search-clear" type="button" data-action="clear-version-search" title="清空搜索" aria-label="清空搜索" ${versionQuery ? '' : 'hidden'}>${icon('close', 14)}</button>
+              </div>
+              <div class="version-meta-line" data-version-meta>${versionMetaText(filtered, versions.length)}</div>
+              ${versionListHtml(filtered)}
+            </div>`;
         }
       } else {
         picker = html`
@@ -549,8 +612,21 @@ export async function render(container, ctx) {
         break;
       case 'toggle-versions':
         showAllVersions = !showAllVersions;
-        renderAll();
+        updateVersionList();
         break;
+      case 'clear-version-search': {
+        versionQuery = '';
+        showAllVersions = false;
+        const searchInput = container.querySelector('[data-version-search]');
+        if (searchInput instanceof HTMLInputElement) {
+          searchInput.value = '';
+          searchInput.focus();
+        }
+        updateVersionList();
+        const listEl = container.querySelector('[data-version-list]');
+        if (listEl) listEl.scrollTop = 0;
+        break;
+      }
       case 'install': {
         const req = { provider: current, activate: activateAfter && hasCap('activate') };
         if (hasCap('versions')) {
@@ -566,6 +642,17 @@ export async function render(container, ctx) {
       default:
         break;
     }
+  });
+
+  container.addEventListener('input', (ev) => {
+    const target = ev.target;
+    if (!(target instanceof HTMLInputElement)) return;
+    if (!target.matches('[data-version-search]')) return;
+    versionQuery = target.value;
+    showAllVersions = false;
+    updateVersionList();
+    const listEl = container.querySelector('[data-version-list]');
+    if (listEl) listEl.scrollTop = 0;
   });
 
   container.addEventListener('change', (ev) => {

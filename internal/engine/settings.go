@@ -66,6 +66,8 @@ func (e *Engine) SetWorkspaceRoots(ctx context.Context, roots []string) error {
 			return fmt.Errorf("工作区目录数量不能超过 %d 个", maxWorkspaceRoots)
 		}
 	}
+	e.activationMu.Lock()
+	defer e.activationMu.Unlock()
 	return e.Store.Mutate(func(st *store.State) error {
 		st.Settings.WorkspaceRoots = cleaned
 		return nil

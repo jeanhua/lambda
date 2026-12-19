@@ -68,7 +68,14 @@ func (RealExecutor) Run(ctx context.Context, req core.ExecRequest) (core.ExecRes
 		}
 	}
 	start := time.Now()
-	cmd, cleanup, err := newPlatformCommand(ctx, path, req.Args)
+	var cmd *exec.Cmd
+	var cleanup func()
+	var err error
+	if req.RawCommandLine != "" {
+		cmd, cleanup, err = newRawCommand(ctx, req.RawCommandLine)
+	} else {
+		cmd, cleanup, err = newPlatformCommand(ctx, path, req.Args)
+	}
 	if err != nil {
 		return res, err
 	}

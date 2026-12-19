@@ -65,6 +65,28 @@ func (p *Provider) Diagnose(ctx context.Context, rt *core.Runtime, detection dom
 
 	findings := make([]domain.Finding, 0, 3)
 	if javaHome != "" && !javaHomeValid {
+		var fix *domain.FindingFix
+		if !javaEnvManagedBySelection(rt, "JAVA_HOME") {
+			if pathJavaHome != "" {
+				fix = &domain.FindingFix{
+					Label:     "修正 JAVA_HOME",
+					Summary:   fmt.Sprintf("将用户环境变量 JAVA_HOME 设置为 %s", pathJavaHome),
+					Automatic: true,
+					Kind:      domain.FixKindEnv,
+					Risk:      "low",
+					EnvSet:    map[string]string{"JAVA_HOME": pathJavaHome},
+				}
+			} else {
+				fix = &domain.FindingFix{
+					Label:     "移除无效的 JAVA_HOME",
+					Summary:   fmt.Sprintf("从当前用户环境变量中移除无效的 JAVA_HOME（%q）", javaHome),
+					Automatic: true,
+					Kind:      domain.FixKindEnv,
+					Risk:      "medium",
+					EnvUnset:  []string{"JAVA_HOME"},
+				}
+			}
+		}
 		findings = append(findings, domain.Finding{
 			ID:         "java.java_home.invalid",
 			Severity:   "warning",
@@ -72,8 +94,37 @@ func (p *Provider) Diagnose(ctx context.Context, rt *core.Runtime, detection dom
 			Title:      "JAVA_HOME 指向的路径无效",
 			Detail:     fmt.Sprintf("环境变量 JAVA_HOME=\"%s\"，但该路径下未找到可用的 JDK（缺少 bin/java 或无法执行）。", javaHome),
 			Suggestion: "请将 JAVA_HOME 设置为有效的 JDK 根目录，或在 Lambda 中重新激活已安装的 JDK。",
+			Fix:        fix,
 		})
 	} else if javaHome != "" && pathJavaHome != "" && !core.SamePath(javaHome, pathJavaHome) {
+		var fix *domain.FindingFix
+		if rt != nil {
+			if sel, ok := rt.Selected(providerID); ok && strings.TrimSpace(sel.ID) != "" {
+				target := strings.TrimSpace(sel.Name)
+				if target == "" {
+					target = "JDK " + strings.TrimSpace(sel.Version)
+				}
+				fix = &domain.FindingFix{
+					Label:          "重新激活 " + target,
+					Summary:        fmt.Sprintf("重新应用 Lambda 中已选中的 %s 环境配置，使 JAVA_HOME 与 PATH 一致", target),
+					Automatic:      true,
+					Kind:           domain.FixKindActivate,
+					Risk:           "low",
+					Provider:       providerID,
+					InstallationID: sel.ID,
+				}
+			}
+		}
+		if fix == nil {
+			fix = &domain.FindingFix{
+				Label:     "同步 JAVA_HOME",
+				Summary:   fmt.Sprintf("将用户环境变量 JAVA_HOME 设置为 PATH 中的 JDK：%s", pathJavaHome),
+				Automatic: true,
+				Kind:      domain.FixKindEnv,
+				Risk:      "low",
+				EnvSet:    map[string]string{"JAVA_HOME": pathJavaHome},
+			}
+		}
 		findings = append(findings, domain.Finding{
 			ID:         "java.java_home.mismatch",
 			Severity:   "warning",
@@ -81,6 +132,7 @@ func (p *Provider) Diagnose(ctx context.Context, rt *core.Runtime, detection dom
 			Title:      "JAVA_HOME 与 PATH 中的 java 不一致",
 			Detail:     fmt.Sprintf("JAVA_HOME 指向 %s，但 PATH 中的 java 位于 %s。", javaHome, pathJavaHome),
 			Suggestion: "建议在 Lambda 中重新激活目标 JDK，或手动将 JAVA_HOME 调整为与 PATH 中的 java 一致。",
+			Fix:        fix,
 		})
 	}
 	if !detection.Found && len(detection.Installations) == 0 {
@@ -103,4 +155,12 @@ func javaHomeAppearsValid(detection domain.Detection, javaHome string) bool {
 		}
 	}
 	return jdkHomeLooksValid(javaHome)
+}
+
+func javaEnvManagedBySelection(rt *core.Runtime, key string) bool {
+	if rt == nil {
+		return false
+	}
+	sel, ok := rt.Selected(providerID)
+	return ok && sel.Activation != nil && strings.TrimSpace(sel.Activation.Env[key]) != ""
 }

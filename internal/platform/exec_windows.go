@@ -28,6 +28,17 @@ func quoteBatchArg(s string) string {
 	return `"` + s + `"`
 }
 
+// newRawCommand starts a process with an exact Windows command line. The
+// caller is responsible for building a valid line (see ExecRequest).
+func newRawCommand(ctx context.Context, line string) (*exec.Cmd, func(), error) {
+	cmd := exec.CommandContext(ctx, "cmd.exe")
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow: true,
+		CmdLine:    line,
+	}
+	return cmd, nil, nil
+}
+
 func newPlatformCommand(ctx context.Context, path string, args []string) (*exec.Cmd, func(), error) {
 	if isBatchFile(path) {
 		parts := make([]string, 0, len(args)+1)

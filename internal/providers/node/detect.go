@@ -713,7 +713,7 @@ func (p *Provider) Diagnose(ctx context.Context, rt *core.Runtime, detection dom
 	if rt != nil {
 		if selected, ok := rt.Selected(providerID); ok && strings.TrimSpace(selected.Path) != "" {
 			selectedManaged := selected.Managed || core.IsWithin(rt.Paths.ManagedDir, selected.Path)
-			if selectedManaged && active != nil && !sameInstallation(active, &selected) {
+			if selectedManaged && active != nil && !sameInstallation(active, &selected) && !runtimePathLeadsWithNode(rt, selected) {
 				findings = append(findings, domain.Finding{
 					ID:         "node.path-mismatch",
 					Severity:   "info",
@@ -721,9 +721,52 @@ func (p *Provider) Diagnose(ctx context.Context, rt *core.Runtime, detection dom
 					Title:      "PATH 中的 Node.js 与 Lambda 选中的托管版本不一致",
 					Detail:     fmt.Sprintf("PATH 当前解析到 Node.js v%s（%s），但 Lambda 选中的托管版本为 v%s（%s）。", active.Version, active.Path, selected.Version, selected.Path),
 					Suggestion: "重新激活选中的版本，确保其 bin 目录位于 PATH 最前面。",
+					Fix: &domain.FindingFix{
+						Label:          "重新激活托管版本",
+						Summary:        fmt.Sprintf("重新应用 Lambda 选中的 Node.js %s（%s）到用户 PATH", selected.Version, selected.Path),
+						Automatic:      true,
+						Kind:           domain.FixKindActivate,
+						Risk:           "low",
+						Provider:       providerID,
+						InstallationID: selected.ID,
+					},
 				})
 			}
 		}
 	}
 	return findings, nil
+}
+
+// runtimePathLeadsWithNode reports whether Lambda's in-process PATH overlay
+// already puts the selected Node.js bin directory first, which happens right
+// after the doctor re-applies that selection.
+func runtimePathLeadsWithNode(rt *core.Runtime, inst domain.Installation) bool {
+	if rt == nil {
+		return false
+	}
+	pathValue := ""
+	for k, v := range rt.Overrides() {
+		if strings.EqualFold(k, "PATH") {
+			pathValue = v
+			break
+		}
+	}
+	if strings.TrimSpace(pathValue) == "" {
+		return false
+	}
+	bin := nodeBinDir(inst.Path, rt.GOOS)
+	if strings.TrimSpace(bin) == "" && strings.TrimSpace(inst.Executable) != "" {
+		bin = filepath.Dir(inst.Executable)
+	}
+	if strings.TrimSpace(bin) == "" {
+		return false
+	}
+	for _, entry := range filepath.SplitList(pathValue) {
+		entry = strings.Trim(strings.TrimSpace(entry), `"`)
+		if entry == "" {
+			continue
+		}
+		return core.SamePath(entry, bin)
+	}
+	return false
 }

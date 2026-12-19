@@ -171,6 +171,42 @@ func TestListVersionsErrors(t *testing.T) {
 	})
 }
 
+func TestListVersionsAcceptsReleasesField(t *testing.T) {
+	srv := newAdoptiumServer(t)
+	srv.setReleaseNamesRaw(http.StatusOK, `{"releases":["jdk-27.0.1.1+4","jdk-27.0.1.0.2+1","jdk-25.0.1+8","jdk-25.0.1+8","jdk-21.0.5+11"]}`)
+	p := &Provider{BaseURL: srv.URL()}
+	rt, _, _ := newTestRuntime(t, newFakeExecutor())
+	rt.GOOS = "windows"
+	rt.GOARCH = "amd64"
+	rt.HTTP = srv.srv.Client()
+
+	options, err := p.ListVersions(context.Background(), rt)
+	if err != nil {
+		t.Fatalf("ListVersions error: %v", err)
+	}
+	want := []string{"27.0.1.1+4", "27.0.1.0.2+1", "25.0.1+8", "21.0.5+11"}
+	if len(options) != len(want) {
+		t.Fatalf("options = %+v, want %v", options, want)
+	}
+	for i, version := range want {
+		if options[i].Version != version {
+			t.Errorf("options[%d].Version = %q, want %q", i, options[i].Version, version)
+		}
+		if options[i].Latest != (i == 0) {
+			t.Errorf("options[%d].Latest = %v, want %v", i, options[i].Latest, i == 0)
+		}
+		if !strings.Contains(options[i].Label, version) {
+			t.Errorf("options[%d].Label = %q, want it to mention %q", i, options[i].Label, version)
+		}
+	}
+	wantLTS := []bool{false, false, true, true}
+	for i, wantFlag := range wantLTS {
+		if options[i].LTS != wantFlag {
+			t.Errorf("options[%d].LTS = %v, want %v", i, options[i].LTS, wantFlag)
+		}
+	}
+}
+
 func TestReleaseNamesDeduplicatesAndNormalizes(t *testing.T) {
 	srv := newAdoptiumServer(t)
 	srv.setReleaseNames("jdk-21.0.5+11", "21.0.5+11", "jdk-17.0.13+11", "v21.0.4+7")

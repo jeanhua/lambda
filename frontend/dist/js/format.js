@@ -151,6 +151,7 @@ const OPERATION_LABELS = {
   'deps.package.upgrade': '升级全局包',
   'package.uninstall': '卸载全局包',
   'package.upgrade': '升级全局包',
+  'doctor.optimize': '优化诊断问题',
 };
 
 export function operationLabel(op) {

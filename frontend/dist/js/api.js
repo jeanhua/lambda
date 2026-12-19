@@ -46,6 +46,7 @@ export const api = {
   planPackageUpgrade: (packageId) => Service.PlanPackageUpgrade({ packageId }),
 
   doctor: () => Service.Doctor(),
+  planDoctorFix: (findingIDs) => Service.PlanDoctorFix(findingIDs),
 
   pickDirectory: (title) => Service.PickDirectory(title),
   pickFile: (title) => Service.PickFile(title),

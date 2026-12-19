@@ -11,7 +11,7 @@ import (
 )
 
 func newDoctorCommand(env *cliEnv) *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "doctor",
 		Short: "执行环境健康诊断并输出建议",
 		Args:  cobra.NoArgs,
@@ -31,6 +31,24 @@ func newDoctorCommand(env *cliEnv) *cobra.Command {
 			return nil
 		},
 	}
+	cmd.AddCommand(&cobra.Command{
+		Use:   "optimize [finding-id...]",
+		Short: "为诊断问题生成优化方案（不指定 ID 时优化全部可自动处理项）",
+		Long:  "根据健康诊断结果生成可预览的优化方案。不指定诊断项 ID 时自动纳入所有可自动处理的优化项；手动项会生成只读命令方案。",
+		Args:  cobra.ArbitraryArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			a, err := env.getApp()
+			if err != nil {
+				return err
+			}
+			plan, err := a.Engine.PlanDoctorFix(cmd.Context(), args)
+			if err != nil {
+				return err
+			}
+			return env.runPlan(cmd.Context(), plan, "诊断优化")
+		},
+	})
+	return cmd
 }
 
 func newTasksCommand(env *cliEnv) *cobra.Command {

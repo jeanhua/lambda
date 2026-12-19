@@ -21,6 +21,8 @@ const StateSchemaVersion = 1
 type ActivationState struct {
 	PathPrefix  []string          `json:"pathPrefix,omitempty"`
 	Env         map[string]string `json:"env,omitempty"`
+	ExtraPath   []string          `json:"extraPath,omitempty"`
+	ExtraEnv    map[string]string `json:"extraEnv,omitempty"`
 	UpdatedAt   time.Time         `json:"updatedAt,omitempty"`
 	ShellRCPath string            `json:"shellRcPath,omitempty"`
 	EnvFile     string            `json:"envFile,omitempty"`
@@ -44,6 +46,8 @@ func defaultState() State {
 		Activation: ActivationState{
 			PathPrefix: []string{},
 			Env:        map[string]string{},
+			ExtraPath:  []string{},
+			ExtraEnv:   map[string]string{},
 		},
 		EnvOverrides: map[string]string{},
 	}
@@ -92,6 +96,12 @@ func Open(path string) (*Store, error) {
 	if st.Activation.Env == nil {
 		st.Activation.Env = map[string]string{}
 	}
+	if st.Activation.ExtraPath == nil {
+		st.Activation.ExtraPath = []string{}
+	}
+	if st.Activation.ExtraEnv == nil {
+		st.Activation.ExtraEnv = map[string]string{}
+	}
 	if st.EnvOverrides == nil {
 		st.EnvOverrides = map[string]string{}
 	}
@@ -119,6 +129,12 @@ func cloneState(st State) State {
 	}
 	if out.Activation.Env == nil {
 		out.Activation.Env = map[string]string{}
+	}
+	if out.Activation.ExtraPath == nil {
+		out.Activation.ExtraPath = []string{}
+	}
+	if out.Activation.ExtraEnv == nil {
+		out.Activation.ExtraEnv = map[string]string{}
 	}
 	if out.EnvOverrides == nil {
 		out.EnvOverrides = map[string]string{}

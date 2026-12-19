@@ -184,12 +184,26 @@ func printDoctorReport(w io.Writer, rep domain.DoctorReport) {
 		if f.Provider != "" {
 			fmt.Fprintf(w, " (%s)", f.Provider)
 		}
+		if f.ID != "" {
+			fmt.Fprintf(w, "  %s", f.ID)
+		}
 		fmt.Fprintln(w)
 		if f.Detail != "" {
 			fmt.Fprintf(w, "  详情: %s\n", f.Detail)
 		}
 		if f.Suggestion != "" {
 			fmt.Fprintf(w, "  建议: %s\n", f.Suggestion)
+		}
+		if f.Fix != nil {
+			mode := "手动"
+			if f.Fix.Automatic {
+				mode = "自动"
+			}
+			fmt.Fprintf(w, "  优化 [%s]: %s", mode, f.Fix.Label)
+			if f.Fix.Summary != "" {
+				fmt.Fprintf(w, " — %s", f.Fix.Summary)
+			}
+			fmt.Fprintln(w)
 		}
 		for _, c := range f.Commands {
 			fmt.Fprintf(w, "  命令: %s\n", c)

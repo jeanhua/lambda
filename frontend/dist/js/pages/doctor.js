@@ -1,5 +1,6 @@
-// Doctor page: read-only diagnostics with severity summary, filtering and
-// copyable remediation commands.
+// Doctor page: health diagnostics with severity summary, filtering, per-item
+// optimization and one-click optimization. Diagnosis stays read-only; every
+// optimization opens a previewable plan before anything is modified.
 
 import { html, toHtml } from '../html.js';
 import { icon } from '../icons.js';
@@ -10,8 +11,11 @@ import {
   emptyState,
   errorBanner,
   loadingBlock,
+  runAction,
   toastError,
 } from '../ui.js';
+import { showPlan } from '../plans.js';
+import { onTaskFinished } from '../taskstore.js';
 import {
   formatTime,
   providerName,
@@ -20,6 +24,15 @@ import {
 
 const SEV_TONE = { error: 'danger', warning: 'warning', info: 'info' };
 const SEV_ICON = { error: 'alert', warning: 'alert', info: 'info' };
+
+function isManualFix(fix) {
+  return !fix || !fix.automatic || fix.kind === 'manual';
+}
+
+function hasOptimizeAction(finding) {
+  if (finding.fix) return true;
+  return Array.isArray(finding.commands) && finding.commands.length > 0;
+}
 
 export async function render(container, ctx) {
   let report = null;
@@ -61,6 +74,22 @@ export async function render(container, ctx) {
       </div>`;
   }
 
+  function findingAction(f) {
+    if (!hasOptimizeAction(f)) return '';
+    const fix = f.fix || null;
+    const manual = isManualFix(fix);
+    const label = (fix && fix.label) || (manual ? '查看命令' : '立即优化');
+    const summary = (fix && fix.summary) || (manual ? '生成手动执行命令的方案' : '生成可预览的优化方案');
+    return html`
+      <div class="finding-actions">
+        <button class="btn ${manual ? 'btn-ghost' : 'btn-soft'} btn-sm" type="button"
+          data-action="optimize-finding" data-finding-id="${f.id}" title="${summary}">
+          ${icon(manual ? 'terminal' : 'play', 13)}<span>${label}</span>
+        </button>
+        <span class="finding-fix-kind">${manual ? '手动优化 · 仅提供参考命令' : '自动优化 · 先预览后应用'}</span>
+      </div>`;
+  }
+
   function findingsList(findings) {
     if (findings.length === 0) {
       return emptyState(
@@ -91,6 +120,7 @@ export async function render(container, ctx) {
                       <button class="icon-btn" type="button" title="复制命令" data-copy-command="${cmd}">${icon('copy', 15)}</button>
                     </div>`)}
                 </div>` : ''}
+              ${findingAction(f)}
             </div>
           </div>`)}
       </div>`;
@@ -114,13 +144,21 @@ export async function render(container, ctx) {
     const healthy = summary.errors === 0 && summary.warnings === 0;
     const filtered = filter === 'all' ? findings : findings.filter((f) => f.severity === filter);
     const counts = { all: findings.length, error: summary.errors, warning: summary.warnings, info: summary.infos };
+    const autoFixCount = findings.filter((f) => hasOptimizeAction(f) && !isManualFix(f.fix)).length;
 
     container.innerHTML = toHtml(html`
-      <div class="row-between">
+      <div class="row-between" style="flex-wrap:wrap;gap:10px">
         <div class="row muted" style="font-size:12.5px">${icon('clock', 14)}<span>诊断时间：${report?.generatedAt ? formatTime(report.generatedAt, true) : '—'}</span></div>
-        <button class="btn btn-primary" type="button" data-action="run" ${loading ? 'disabled' : ''}>
-          ${loading ? html`<span class="spinner spinner-sm on-primary" aria-hidden="true"></span><span>诊断中…</span>` : html`${icon('doctor', 15)}<span>重新运行诊断</span>`}
-        </button>
+        <div class="row" style="gap:8px;flex-wrap:wrap;justify-content:flex-end">
+          ${autoFixCount > 0 ? html`
+            <button class="btn btn-primary" type="button" data-action="optimize-all" ${loading ? 'disabled' : ''}
+              title="为所有可自动处理的诊断项生成优化方案（先预览后应用）">
+              ${icon('play', 15)}<span>一键优化 (${autoFixCount})</span>
+            </button>` : ''}
+          <button class="btn ${autoFixCount > 0 ? 'btn-ghost' : 'btn-primary'}" type="button" data-action="run" ${loading ? 'disabled' : ''}>
+            ${loading ? html`<span class="spinner spinner-sm ${autoFixCount > 0 ? '' : 'on-primary'}" aria-hidden="true"></span><span>诊断中…</span>` : html`${icon('doctor', 15)}<span>重新运行诊断</span>`}
+          </button>
+        </div>
       </div>
 
       ${error ? errorBanner(error, '最近一次诊断失败，显示的是上次结果') : ''}
@@ -140,7 +178,7 @@ export async function render(container, ctx) {
         <div class="card-head">
           <div>
             <div class="card-title">${icon('doctor', 17)}<span>诊断结果</span><span class="count-pill">${findings.length}</span></div>
-            <div class="card-sub">诊断仅读取环境与配置，不会修改任何文件或环境变量。</div>
+            <div class="card-sub">诊断仅读取环境与配置；优化操作会先生成可预览方案，确认后才会修改用户环境或 Lambda 设置。</div>
           </div>
           <div class="row" style="gap:4px">
             <button class="tab-pill ${filter === 'all' ? 'active' : ''}" type="button" data-filter="all">全部 ${counts.all}</button>
@@ -151,6 +189,13 @@ export async function render(container, ctx) {
         </div>
         <div class="card-body flush">${findingsList(filtered)}</div>
       </section>`);
+  }
+
+  async function optimize(button, findingIDs) {
+    await runAction(button, '生成优化方案…', async () => {
+      const plan = await api.planDoctorFix(findingIDs);
+      showPlan(plan);
+    }, { errorPrefix: '生成优化方案失败' });
   }
 
   container.addEventListener('click', async (ev) => {
@@ -167,11 +212,29 @@ export async function render(container, ctx) {
       renderAll();
       return;
     }
-    const actionBtn = target.closest('[data-action="run"]');
-    if (actionBtn) await load(true);
+    const fixBtn = target.closest('[data-action="optimize-finding"]');
+    if (fixBtn) {
+      const id = fixBtn.getAttribute('data-finding-id') || '';
+      if (id) await optimize(fixBtn, [id]);
+      return;
+    }
+    const optimizeAllBtn = target.closest('[data-action="optimize-all"]');
+    if (optimizeAllBtn) {
+      await optimize(optimizeAllBtn, []);
+      return;
+    }
+    const runBtn = target.closest('[data-action="run"]');
+    if (runBtn) await load(true);
+  });
+
+  const offFinish = onTaskFinished((task) => {
+    if (alive && task && task.kind === 'doctor.optimize') load(false);
   });
 
   await load(false);
 
-  return () => { alive = false; };
+  return () => {
+    alive = false;
+    offFinish();
+  };
 }

@@ -165,7 +165,8 @@ func (UserEnvApplier) Apply(ctx context.Context, paths core.Paths, update EnvUpd
 	}
 	broadcastEnvironmentChange()
 	return EnvApplyResult{
-		BackupPath: backupPath,
+		BackupPath:  backupPath,
+		AppliedPath: newPath,
 		Notes: []string{
 			"用户环境变量已更新；已经打开的终端和应用需要重新启动才能读取新值。",
 			"原始 PATH 与变量值已保存到环境备份 JSON 文件。",

@@ -257,6 +257,13 @@ func (s *Service) Doctor(ctx context.Context) (domain.DoctorReport, error) {
 	return s.app.Engine.Doctor(ctx)
 }
 
+// PlanDoctorFix builds a previewable optimization plan for the given doctor
+// findings. An empty findingIDs slice plans every automatic fix (one-click
+// optimization); manual findings produce a command-only plan.
+func (s *Service) PlanDoctorFix(ctx context.Context, findingIDs []string) (domain.Plan, error) {
+	return s.app.Engine.PlanDoctorFix(ctx, findingIDs)
+}
+
 // ---- Native dialogs --------------------------------------------------------
 
 // PickDirectory opens the native directory chooser and returns the chosen path.

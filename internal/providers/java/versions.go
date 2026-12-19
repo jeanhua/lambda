@@ -20,7 +20,10 @@ const (
 // Adoptium API document shapes (only the fields Lambda needs).
 
 type adoptiumReleaseNamesResponse struct {
+	// The live Adoptium v3 endpoint returns {"releases": [...]}; older
+	// documentation and mock servers use {"release_names": [...]}. Accept both.
 	ReleaseNames []string `json:"release_names"`
+	Releases     []string `json:"releases"`
 }
 
 type adoptiumVersion struct {
@@ -145,9 +148,16 @@ func (p *Provider) fetchReleaseNames(ctx context.Context, rt *core.Runtime) ([]s
 	if err := json.Unmarshal(data, &resp); err != nil {
 		return nil, fmt.Errorf("解析 Adoptium 版本列表失败: %w", err)
 	}
-	names := make([]string, 0, len(resp.ReleaseNames))
-	seen := make(map[string]bool, len(resp.ReleaseNames))
-	for _, raw := range resp.ReleaseNames {
+	rawNames := make([]string, 0, len(resp.Releases)+len(resp.ReleaseNames))
+	if len(resp.Releases) > 0 {
+		// Newer API shape: keep its API order (newest first) ahead of any
+		// legacy list.
+		rawNames = append(rawNames, resp.Releases...)
+	}
+	rawNames = append(rawNames, resp.ReleaseNames...)
+	names := make([]string, 0, len(rawNames))
+	seen := make(map[string]bool, len(rawNames))
+	for _, raw := range rawNames {
 		v := normalizeVersion(raw)
 		if v == "" || seen[v] {
 			continue

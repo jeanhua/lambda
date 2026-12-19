@@ -96,15 +96,45 @@ type SettingsView struct {
 	Platform       string   `json:"platform"`
 }
 
+// Finding fix kinds shared by providers and the doctor optimizer.
+const (
+	FixKindEnv             = "env"
+	FixKindActivate        = "activate"
+	FixKindDeactivate      = "deactivate"
+	FixKindMsvcEnv         = "msvc-env"
+	FixKindWorkspaceRemove = "workspace.remove"
+	FixKindManual          = "manual"
+)
+
+// FindingFix describes the remediation offered for a diagnostic finding. The
+// engine turns fixes into an executable plan (or a manual command plan) that
+// is previewed and applied like every other mutation in Lambda.
+type FindingFix struct {
+	Label          string            `json:"label"`
+	Summary        string            `json:"summary,omitempty"`
+	Automatic      bool              `json:"automatic"`
+	Kind           string            `json:"kind"`
+	Risk           string            `json:"risk,omitempty"`
+	PathAdd        []string          `json:"pathAdd,omitempty"`
+	EnvSet         map[string]string `json:"envSet,omitempty"`
+	EnvUnset       []string          `json:"envUnset,omitempty"`
+	Provider       string            `json:"provider,omitempty"`
+	InstallationID string            `json:"installationId,omitempty"`
+	WorkspaceRoot  string            `json:"workspaceRoot,omitempty"`
+	Vcvars         string            `json:"vcvars,omitempty"`
+	Commands       []string          `json:"commands,omitempty"`
+}
+
 // Finding is one diagnostic result produced by the doctor.
 type Finding struct {
-	ID         string   `json:"id"`
-	Severity   string   `json:"severity"` // error, warning, info
-	Provider   string   `json:"provider,omitempty"`
-	Title      string   `json:"title"`
-	Detail     string   `json:"detail,omitempty"`
-	Suggestion string   `json:"suggestion,omitempty"`
-	Commands   []string `json:"commands,omitempty"`
+	ID         string      `json:"id"`
+	Severity   string      `json:"severity"` // error, warning, info
+	Provider   string      `json:"provider,omitempty"`
+	Title      string      `json:"title"`
+	Detail     string      `json:"detail,omitempty"`
+	Suggestion string      `json:"suggestion,omitempty"`
+	Commands   []string    `json:"commands,omitempty"`
+	Fix        *FindingFix `json:"fix,omitempty"`
 }
 
 // DoctorSummary counts findings by severity.

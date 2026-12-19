@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -13,6 +14,32 @@ import (
 	"github.com/jeanhua/lambda/internal/platform"
 	"github.com/jeanhua/lambda/internal/store"
 )
+
+// activationExtras are user-level PATH/env entries managed by Lambda that are
+// not owned by a selected installation (for example doctor optimizations).
+type activationExtras struct {
+	Path []string
+	Env  map[string]string
+}
+
+func extrasFromState(st store.State) activationExtras {
+	return activationExtras{
+		Path: append([]string{}, st.Activation.ExtraPath...),
+		Env:  cloneStringMap(st.Activation.ExtraEnv),
+	}
+}
+
+func stringMapsEqual(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if bv, ok := b[k]; !ok || bv != v {
+			return false
+		}
+	}
+	return true
+}
 
 func activationUsable(a *domain.Activation) bool {
 	if a == nil {
@@ -94,12 +121,34 @@ func displayInstallation(inst domain.Installation) string {
 }
 
 // computeEnvUpdate derives the complete user environment overlay from the
-// desired selections: PATH entries are ordered by provider registration order,
-// Lambda's previous entries are removed and stale environment keys are unset.
+// desired selections and doctor-managed extras: PATH entries are ordered by
+// provider registration order followed by extras, Lambda's previous entries
+// are removed and stale environment keys are unset.
 func (e *Engine) computeEnvUpdate(state store.State, selections map[string]domain.Installation) platform.EnvUpdate {
+	windows := strings.EqualFold(e.Runtime.GOOS, "windows")
 	var paths []string
 	seenPath := map[string]bool{}
+	addPath := func(raw string) {
+		d := strings.TrimSpace(raw)
+		if d == "" {
+			return
+		}
+		key := core.CanonicalPath(d)
+		if seenPath[key] {
+			return
+		}
+		seenPath[key] = true
+		paths = append(paths, d)
+	}
 	set := map[string]string{}
+	// Extras are applied first so a selected installation always wins when
+	// both manage the same environment key.
+	for k, v := range state.Activation.ExtraEnv {
+		if strings.TrimSpace(k) == "" {
+			continue
+		}
+		envMapSet(set, k, v, windows)
+	}
 	for _, pid := range e.sortedProviderIDs(selections) {
 		inst, ok := selections[pid]
 		if !ok {
@@ -110,16 +159,7 @@ func (e *Engine) computeEnvUpdate(state store.State, selections map[string]domai
 			continue
 		}
 		for _, d := range act.PathDirs {
-			d = strings.TrimSpace(d)
-			if d == "" {
-				continue
-			}
-			key := core.CanonicalPath(d)
-			if seenPath[key] {
-				continue
-			}
-			seenPath[key] = true
-			paths = append(paths, d)
+			addPath(d)
 		}
 		keys := make([]string, 0, len(act.Env))
 		for k := range act.Env {
@@ -130,12 +170,15 @@ func (e *Engine) computeEnvUpdate(state store.State, selections map[string]domai
 			if strings.TrimSpace(k) == "" {
 				continue
 			}
-			set[k] = act.Env[k]
+			envMapSet(set, k, act.Env[k], windows)
 		}
+	}
+	for _, d := range state.Activation.ExtraPath {
+		addPath(d)
 	}
 	var unset []string
 	for k := range state.Activation.Env {
-		if _, stillSet := set[k]; !stillSet {
+		if _, _, stillSet := envMapGet(set, k, windows); !stillSet {
 			unset = append(unset, k)
 		}
 	}
@@ -146,6 +189,162 @@ func (e *Engine) computeEnvUpdate(state store.State, selections map[string]domai
 		Set:          set,
 		Unset:        unset,
 	}
+}
+
+// envMapGet resolves key in m, honoring the case-insensitive environment key
+// semantics of Windows when windows is true.
+func envMapGet(m map[string]string, key string, windows bool) (string, string, bool) {
+	if m == nil {
+		return "", "", false
+	}
+	if v, ok := m[key]; ok {
+		return key, v, true
+	}
+	if !windows {
+		return "", "", false
+	}
+	for k, v := range m {
+		if strings.EqualFold(k, key) {
+			return k, v, true
+		}
+	}
+	return "", "", false
+}
+
+// envMapSet stores key in m, replacing differently-cased variants on Windows.
+func envMapSet(m map[string]string, key, value string, windows bool) {
+	if m == nil {
+		return
+	}
+	if windows {
+		for k := range m {
+			if k != key && strings.EqualFold(k, key) {
+				delete(m, k)
+			}
+		}
+	}
+	m[key] = value
+}
+
+// envMapDelete removes key from m and reports whether anything was removed.
+func envMapDelete(m map[string]string, key string, windows bool) bool {
+	if m == nil {
+		return false
+	}
+	removed := false
+	if windows {
+		for k := range m {
+			if strings.EqualFold(k, key) {
+				delete(m, k)
+				removed = true
+			}
+		}
+		return removed
+	}
+	if _, ok := m[key]; ok {
+		delete(m, key)
+		return true
+	}
+	return false
+}
+
+// mergeRuntimePath applies the same ordering rules as the platform env
+// applier to the current process PATH so providers immediately observe the
+// environment Lambda just wrote.
+func mergeRuntimePath(base string, previousManaged, newManaged []string) string {
+	prev := map[string]bool{}
+	for _, p := range previousManaged {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			prev[core.CanonicalPath(p)] = true
+		}
+	}
+	var rest []string
+	seen := map[string]bool{}
+	for _, p := range filepath.SplitList(base) {
+		p = strings.Trim(strings.TrimSpace(p), `"`)
+		if p == "" {
+			continue
+		}
+		key := core.CanonicalPath(p)
+		if prev[key] || seen[key] {
+			continue
+		}
+		seen[key] = true
+		rest = append(rest, p)
+	}
+	var out []string
+	added := map[string]bool{}
+	for _, p := range newManaged {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		key := core.CanonicalPath(p)
+		if added[key] || seen[key] {
+			continue
+		}
+		added[key] = true
+		out = append(out, p)
+	}
+	return strings.Join(append(out, rest...), string(os.PathListSeparator))
+}
+
+// applyRuntimeEnvLocked refreshes Runtime's in-memory env overlay after the
+// user environment was updated. Unset keys are masked transiently for the
+// lifetime of this process; values come from the state overlay, managed
+// selection env and the applied update.
+func (e *Engine) applyRuntimeEnvLocked(state store.State, update platform.EnvUpdate, appliedPath string) {
+	if e.envMask == nil {
+		e.envMask = map[string]bool{}
+	}
+	for _, k := range update.Unset {
+		if strings.TrimSpace(k) == "" {
+			continue
+		}
+		if _, stillSet := update.Set[k]; !stillSet {
+			e.envMask[k] = true
+		}
+	}
+	for k := range update.Set {
+		delete(e.envMask, k)
+	}
+	ov := cloneStringMap(state.EnvOverrides)
+	for k := range e.envMask {
+		if _, exists := ov[k]; exists {
+			continue
+		}
+		if _, set := update.Set[k]; set {
+			continue
+		}
+		ov[k] = ""
+	}
+	for k, v := range update.Set {
+		if _, exists := ov[k]; exists {
+			continue
+		}
+		ov[k] = v
+	}
+	if len(update.PathPrepend) > 0 || len(update.PreviousPath) > 0 || appliedPath != "" {
+		pathValue := appliedPath
+		if pathValue == "" {
+			base := e.Runtime.Getenv("PATH")
+			if base == "" {
+				base = e.Runtime.Getenv("Path")
+			}
+			pathValue = mergeRuntimePath(base, update.PreviousPath, update.PathPrepend)
+		}
+		for k := range ov {
+			if strings.EqualFold(k, "PATH") {
+				delete(ov, k)
+			}
+		}
+		if pathValue != "" {
+			ov["PATH"] = pathValue
+		}
+	}
+	e.Runtime.SetSelections(state.Selections)
+	e.Runtime.SetOverrides(ov)
 }
 
 func stringSlicesEqual(a, b []string) bool {
@@ -160,7 +359,7 @@ func stringSlicesEqual(a, b []string) bool {
 	return true
 }
 
-func (e *Engine) commitActivationLocked(ctx context.Context, selections map[string]domain.Installation, update platform.EnvUpdate, rep planner.Reporter, message string) (domain.PlanResult, error) {
+func (e *Engine) commitActivationLocked(ctx context.Context, selections map[string]domain.Installation, extras activationExtras, update platform.EnvUpdate, rep planner.Reporter, message string) (domain.PlanResult, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.PlanResult{}, err
 	}
@@ -175,6 +374,8 @@ func (e *Engine) commitActivationLocked(ctx context.Context, selections map[stri
 		st.Selections = cloneSelections(selections)
 		st.Activation.PathPrefix = append([]string{}, update.PathPrepend...)
 		st.Activation.Env = cloneStringMap(update.Set)
+		st.Activation.ExtraPath = append([]string{}, extras.Path...)
+		st.Activation.ExtraEnv = cloneStringMap(extras.Env)
 		st.Activation.UpdatedAt = now
 		st.Activation.BackupPath = applyRes.BackupPath
 		st.Activation.ShellRCPath = applyRes.ShellRCPath
@@ -185,8 +386,7 @@ func (e *Engine) commitActivationLocked(ctx context.Context, selections map[stri
 		return domain.PlanResult{}, fmt.Errorf("用户环境已更新，但保存激活状态失败（原始环境备份: %s）: %w", applyRes.BackupPath, err)
 	}
 	snap := e.Store.Snapshot()
-	e.Runtime.SetSelections(snap.Selections)
-	e.Runtime.SetOverrides(snap.EnvOverrides)
+	e.applyRuntimeEnvLocked(snap, update, applyRes.AppliedPath)
 
 	changed := []string{}
 	for _, p := range []string{applyRes.BackupPath, applyRes.EnvFile, applyRes.ShellRCPath} {
@@ -248,6 +448,7 @@ func (e *Engine) PlanActivate(ctx context.Context, provider, installationID stri
 
 	update := e.computeEnvUpdate(state, selections)
 	update.Reason = "激活 " + displayInstallation(instCopy)
+	extras := extrasFromState(state)
 	expectedPrev := append([]string{}, state.Activation.PathPrefix...)
 	old, hadOld := state.Selections[provider]
 	oldID := ""
@@ -299,7 +500,9 @@ func (e *Engine) PlanActivate(ctx context.Context, provider, installationID stri
 		e.activationMu.Lock()
 		defer e.activationMu.Unlock()
 		cur := e.Store.Snapshot()
-		if !stringSlicesEqual(cur.Activation.PathPrefix, expectedPrev) {
+		if !stringSlicesEqual(cur.Activation.PathPrefix, expectedPrev) ||
+			!stringSlicesEqual(cur.Activation.ExtraPath, extras.Path) ||
+			!stringMapsEqual(cur.Activation.ExtraEnv, extras.Env) {
 			return domain.PlanResult{}, fmt.Errorf("Lambda 的环境激活状态已发生变化，请重新生成激活方案")
 		}
 		curID := ""
@@ -309,7 +512,7 @@ func (e *Engine) PlanActivate(ctx context.Context, provider, installationID stri
 		if curID != oldID {
 			return domain.PlanResult{}, fmt.Errorf("工具链 %s 的当前选择已变化，请重新生成激活方案", provider)
 		}
-		return e.commitActivationLocked(ctx, selections, update, rep, "已激活 "+displayInstallation(instCopy))
+		return e.commitActivationLocked(ctx, selections, extras, update, rep, "已激活 "+displayInstallation(instCopy))
 	})
 	return e.registerPlan(plan), nil
 }
@@ -329,6 +532,7 @@ func (e *Engine) PlanDeactivate(ctx context.Context, provider string) (domain.Pl
 	delete(selections, provider)
 	update := e.computeEnvUpdate(state, selections)
 	update.Reason = "取消激活 " + displayInstallation(old)
+	extras := extrasFromState(state)
 	expectedPrev := append([]string{}, state.Activation.PathPrefix...)
 
 	var steps []domain.PlanStep
@@ -357,14 +561,16 @@ func (e *Engine) PlanDeactivate(ctx context.Context, provider string) (domain.Pl
 		e.activationMu.Lock()
 		defer e.activationMu.Unlock()
 		cur := e.Store.Snapshot()
-		if !stringSlicesEqual(cur.Activation.PathPrefix, expectedPrev) {
+		if !stringSlicesEqual(cur.Activation.PathPrefix, expectedPrev) ||
+			!stringSlicesEqual(cur.Activation.ExtraPath, extras.Path) ||
+			!stringMapsEqual(cur.Activation.ExtraEnv, extras.Env) {
 			return domain.PlanResult{}, fmt.Errorf("Lambda 的环境激活状态已发生变化，请重新生成取消激活方案")
 		}
 		curSel, exists := cur.Selections[provider]
 		if !exists || curSel.ID != old.ID {
 			return domain.PlanResult{}, fmt.Errorf("工具链 %s 的当前选择已变化，请重新生成取消激活方案", provider)
 		}
-		return e.commitActivationLocked(ctx, selections, update, rep, "已取消激活 "+displayInstallation(old))
+		return e.commitActivationLocked(ctx, selections, extras, update, rep, "已取消激活 "+displayInstallation(old))
 	})
 	return e.registerPlan(plan), nil
 }
@@ -393,7 +599,8 @@ func (e *Engine) activateInstallation(ctx context.Context, inst domain.Installat
 	selections[instCopy.Provider] = instCopy
 	update := e.computeEnvUpdate(state, selections)
 	update.Reason = "激活 " + displayInstallation(instCopy)
-	_, err := e.commitActivationLocked(ctx, selections, update, rep, "已激活 "+displayInstallation(instCopy))
+	extras := extrasFromState(state)
+	_, err := e.commitActivationLocked(ctx, selections, extras, update, rep, "已激活 "+displayInstallation(instCopy))
 	if err != nil {
 		return err
 	}

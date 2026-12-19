@@ -134,6 +134,19 @@ export function Doctor() {
 }
 
 /**
+ * PlanDoctorFix builds a previewable optimization plan for the given doctor
+ * findings. An empty findingIDs slice plans every automatic fix (one-click
+ * optimization); manual findings produce a command-only plan.
+ * @param {string[]} findingIDs
+ * @returns {$CancellablePromise<domain$0.Plan>}
+ */
+export function PlanDoctorFix(findingIDs) {
+    return $Call.ByID(610728040, findingIDs).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType12($result);
+    }));
+}
+
+/**
  * GetInfo returns application and host metadata.
  * @returns {$CancellablePromise<domain$0.AppInfo>}
  */
