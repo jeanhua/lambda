@@ -89,6 +89,9 @@ func (p *Provider) PlanInstall(ctx context.Context, rt *core.Runtime, req domain
 	if err := ensureRuntime(rt); err != nil {
 		return nil, err
 	}
+	if strings.TrimSpace(req.InstallRoot) != "" {
+		return nil, fmt.Errorf("C / C++ 工具链通过系统包管理器安装，不支持自定义安装目录")
+	}
 	choice := normalizeChoice(req.Version)
 	if !validChoice(choice) {
 		return nil, fmt.Errorf("不支持的安装选项 %q；可选值：%s", req.Version, strings.Join(choiceOrder, "、"))

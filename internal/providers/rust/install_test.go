@@ -208,6 +208,37 @@ func envLookupMust(t *testing.T, env []string, key string) string {
 	return v
 }
 
+func TestPlanInstallCustomRoot(t *testing.T) {
+	env := newTestRuntime(t, "linux", "amd64")
+	rt := env.rt
+	customRoot := filepath.Join(t.TempDir(), "custom-rust")
+	plan, err := (&provider{}).PlanInstall(testContext(t), rt, domain.InstallRequest{Version: "1.85.0", InstallRoot: customRoot})
+	if err != nil {
+		t.Fatalf("PlanInstall error: %v", err)
+	}
+	wantRustup := filepath.Join(customRoot, "rustup")
+	wantDir := filepath.Join(wantRustup, "toolchains", "1.85.0-x86_64-unknown-linux-gnu")
+	if plan.Target == nil || plan.Target.Path != wantDir {
+		t.Fatalf("Target = %+v, want path %s", plan.Target, wantDir)
+	}
+	if plan.Target.Managed {
+		t.Errorf("Target.Managed = true, want false for custom root")
+	}
+	if plan.Target.Activation == nil || plan.Target.Activation.Env["RUSTUP_HOME"] != wantRustup ||
+		plan.Target.Activation.Env["CARGO_HOME"] != filepath.Join(customRoot, "cargo") {
+		t.Errorf("Activation = %+v", plan.Target.Activation)
+	}
+	if plan.RegisterScanDir != wantRustup {
+		t.Errorf("RegisterScanDir = %q, want %q", plan.RegisterScanDir, wantRustup)
+	}
+	if !strings.Contains(strings.Join(plan.Warnings, "\n"), customRoot) {
+		t.Errorf("Warnings missing custom root note: %v", plan.Warnings)
+	}
+	if _, err := os.Stat(customRoot); !os.IsNotExist(err) {
+		t.Fatalf("planning must not create custom root: %v", err)
+	}
+}
+
 func TestPlanInstallBootstrapWindows(t *testing.T) {
 	env := newTestRuntime(t, "windows", "amd64")
 	rt := env.rt

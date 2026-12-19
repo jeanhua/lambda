@@ -28,6 +28,8 @@ type installPlanOptions struct {
 	Title         string
 	Summary       string
 	ActivateAfter bool
+	InstallRoot   string
+	CustomRoot    bool
 	Warnings      []string
 }
 
@@ -40,16 +42,22 @@ func (p *Provider) PlanInstall(ctx context.Context, rt *core.Runtime, req domain
 	if rt == nil {
 		return nil, errors.New("缺少运行时")
 	}
+	root, custom, err := core.ResolveInstallRoot(rt, req.InstallRoot, managedRoot(rt))
+	if err != nil {
+		return nil, err
+	}
 	res, err := p.resolveInstallRelease(ctx, rt, req.Version)
 	if err != nil {
 		return nil, err
 	}
-	target := managedInstallPath(rt, res.Version)
+	target := filepath.Join(root, res.Version)
 	return p.planInstall(ctx, rt, res, installPlanOptions{
 		Operation:     "install",
 		Title:         fmt.Sprintf("安装 Go %s", res.Version),
 		Summary:       fmt.Sprintf("下载 Go %s（%s）并安装到 %s。", res.Version, res.RawVersion, target),
 		ActivateAfter: req.Activate,
+		InstallRoot:   root,
+		CustomRoot:    custom,
 	})
 }
 
@@ -93,8 +101,11 @@ func (p *Provider) planInstall(ctx context.Context, rt *core.Runtime, res resolv
 	if err := ValidateVersion(res.Version); err != nil {
 		return nil, fmt.Errorf("无效的 Go 版本号 %q: %w", res.Version, err)
 	}
-	target := managedInstallPath(rt, res.Version)
-	providerRoot := managedRoot(rt)
+	providerRoot := opts.InstallRoot
+	if strings.TrimSpace(providerRoot) == "" {
+		providerRoot = managedRoot(rt)
+	}
+	target := filepath.Join(providerRoot, res.Version)
 	if !isDirectChild(providerRoot, target) {
 		return nil, fmt.Errorf("安装目录不在 Go 托管根目录内: %s", target)
 	}
@@ -103,7 +114,7 @@ func (p *Provider) planInstall(ctx context.Context, rt *core.Runtime, res resolv
 	}
 	goos, goarch := effectiveGOOS(rt), effectiveGOARCH(rt)
 	exePath := goExePath(target, goos)
-	managed := core.IsWithin(rt.Paths.ManagedDir, target)
+	managed := !opts.CustomRoot
 
 	installation := &domain.Installation{
 		ID:         core.InstallationID(providerID, core.CanonicalPath(target)),
@@ -118,8 +129,11 @@ func (p *Provider) planInstall(ctx context.Context, rt *core.Runtime, res resolv
 		Activation: managedActivation(target),
 	}
 
-	warnings := make([]string, 0, len(opts.Warnings)+1)
+	warnings := make([]string, 0, len(opts.Warnings)+2)
 	warnings = append(warnings, opts.Warnings...)
+	if opts.CustomRoot {
+		warnings = append(warnings, core.CustomInstallRootWarning(providerRoot))
+	}
 	if strings.TrimSpace(res.File.SHA256) == "" {
 		warnings = append(warnings, "官方发布信息未提供 SHA-256 校验值，无法校验安装包完整性。")
 	}
@@ -178,14 +192,17 @@ func (p *Provider) planInstall(ctx context.Context, rt *core.Runtime, res resolv
 		TargetDescription:      fmt.Sprintf("Go %s（%s/%s）", res.Version, goos, goarch),
 		CreatedAt:              rt.NowTime(),
 	}, func(ctx context.Context, rep planner.Reporter) (domain.PlanResult, error) {
-		return p.applyInstall(ctx, rt, res, target, exePath, rep)
+		return p.applyInstall(ctx, rt, res, providerRoot, target, exePath, rep)
 	})
 	plan.Target = installation
 	plan.ActivateAfter = opts.ActivateAfter
+	if opts.CustomRoot {
+		plan.RegisterScanDir = providerRoot
+	}
 	return plan, nil
 }
 
-func (p *Provider) applyInstall(ctx context.Context, rt *core.Runtime, res resolvedRelease, target, exePath string, rep planner.Reporter) (domain.PlanResult, error) {
+func (p *Provider) applyInstall(ctx context.Context, rt *core.Runtime, res resolvedRelease, providerRoot, target, exePath string, rep planner.Reporter) (domain.PlanResult, error) {
 	if rep == nil {
 		rep = planner.NopReporter{}
 	}
@@ -199,9 +216,8 @@ func (p *Provider) applyInstall(ctx context.Context, rt *core.Runtime, res resol
 	if err := ensureTargetAbsent(target); err != nil {
 		return domain.PlanResult{}, err
 	}
-	providerRoot := managedRoot(rt)
 	if err := os.MkdirAll(providerRoot, 0o755); err != nil {
-		return domain.PlanResult{}, fmt.Errorf("创建 Go 托管目录失败: %w", err)
+		return domain.PlanResult{}, fmt.Errorf("创建 Go 安装目录失败: %w", err)
 	}
 
 	// Hold the per-archive lock for the whole install so concurrent installs of

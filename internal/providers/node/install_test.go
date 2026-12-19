@@ -162,6 +162,63 @@ func TestPlanInstallWindowsZip(t *testing.T) {
 	}
 }
 
+func TestPlanInstallCustomRoot(t *testing.T) {
+	rt, _ := newTestRuntime(t, &fakeExecutor{})
+	rt.GOOS = "windows"
+	rt.GOARCH = "amd64"
+	version := "24.16.0"
+	filename := "node-v24.16.0-win-x64.zip"
+	archive := makeZipBytes(t, map[string]string{
+		"node-v24.16.0-win-x64/node.exe": "fake-node-binary",
+		"node-v24.16.0-win-x64/npm.cmd":  "fake-npm",
+	})
+	sum := sha256Hex(archive)
+	index := `[{"version":"v24.16.0","date":"2025-05-20","lts":"Krypton","npm":"11.3.0"}]`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/dist/index.json":
+			_, _ = w.Write([]byte(index))
+		case "/dist/v24.16.0/SHASUMS256.txt":
+			_, _ = fmt.Fprintf(w, "%s  %s\n", sum, filename)
+		case "/dist/v24.16.0/" + filename:
+			_, _ = w.Write(archive)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	rt.HTTP = srv.Client()
+	p := newWithBase(srv.URL + "/dist/")
+	customRoot := filepath.Join(t.TempDir(), "custom-node")
+	targetDir := filepath.Join(customRoot, version)
+
+	plan, err := p.PlanInstall(context.Background(), rt, domain.InstallRequest{Provider: "node", Version: "lts", InstallRoot: customRoot})
+	if err != nil {
+		t.Fatalf("PlanInstall: %v", err)
+	}
+	if plan.Target == nil || plan.Target.Path != targetDir || plan.Target.Managed {
+		t.Fatalf("Target = %+v", plan.Target)
+	}
+	if plan.RegisterScanDir != customRoot {
+		t.Errorf("RegisterScanDir = %q, want %q", plan.RegisterScanDir, customRoot)
+	}
+	if !strings.Contains(strings.Join(plan.Warnings, "\n"), customRoot) {
+		t.Errorf("Warnings missing custom root note: %v", plan.Warnings)
+	}
+	if _, err := os.Stat(customRoot); !os.IsNotExist(err) {
+		t.Fatalf("planning must not create custom root: %v", err)
+	}
+	if _, err := plan.Apply(context.Background(), planner.NopReporter{}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if data, err := os.ReadFile(nodeExecutable(targetDir, rt.GOOS)); err != nil || string(data) != "fake-node-binary" {
+		t.Errorf("installed node.exe = (%q, %v)", string(data), err)
+	}
+	if _, err := os.Stat(filepath.Join(rt.Paths.ManagedDir, "node")); !os.IsNotExist(err) {
+		t.Errorf("managed root should not be created for custom install: %v", err)
+	}
+}
+
 func TestPlanInstallLinuxTarGz(t *testing.T) {
 	rt, _ := newTestRuntime(t, &fakeExecutor{})
 	rt.GOOS = "linux"

@@ -155,3 +155,45 @@ func (e *Engine) SetScanDirs(ctx context.Context, provider string, dirs []string
 	e.Runtime.SetScanDirs(e.Store.Snapshot().Settings.ScanDirs)
 	return cleaned, nil
 }
+
+// addScanDir persists a single detection directory for a provider without
+// failing when it already exists. It is used after installing into a custom
+// root so subsequent scans discover the installation.
+func (e *Engine) addScanDir(provider, dir string) error {
+	provider = strings.TrimSpace(provider)
+	dir = strings.TrimSpace(dir)
+	if provider == "" || dir == "" {
+		return nil
+	}
+	if _, err := e.requireProvider(provider); err != nil {
+		return err
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return fmt.Errorf("无效的检测目录 %q: %w", dir, err)
+	}
+	abs = filepath.Clean(abs)
+	e.activationMu.Lock()
+	defer e.activationMu.Unlock()
+	err = e.Store.Mutate(func(st *store.State) error {
+		if st.Settings.ScanDirs == nil {
+			st.Settings.ScanDirs = map[string][]string{}
+		}
+		dirs := st.Settings.ScanDirs[provider]
+		for _, existing := range dirs {
+			if core.SamePath(existing, abs) {
+				return nil
+			}
+		}
+		if len(dirs) >= maxScanDirs {
+			return fmt.Errorf("单个工具链的检测目录数量不能超过 %d 个", maxScanDirs)
+		}
+		st.Settings.ScanDirs[provider] = append(dirs, abs)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	e.Runtime.SetScanDirs(e.Store.Snapshot().Settings.ScanDirs)
+	return nil
+}

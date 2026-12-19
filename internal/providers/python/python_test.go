@@ -481,6 +481,54 @@ func TestPlanInstallApplyAndChecksumFailure(t *testing.T) {
 	}
 }
 
+func TestPlanInstallCustomRoot(t *testing.T) {
+	archive := makeTarGz(t, map[string]string{"python/python.exe": "stub-python"})
+	sha := sha256Hex(archive)
+	relFn := func(base string) []githubRelease {
+		return []githubRelease{{
+			TagName:     "20241016",
+			PublishedAt: "2024-10-16T00:00:00Z",
+			Assets: []githubAsset{{
+				Name:               "cpython-3.12.7+20241016-x86_64-pc-windows-msvc-install_only.tar.gz",
+				BrowserDownloadURL: base + "/files/good.tar.gz",
+				Digest:             "sha256:" + sha,
+				Size:               int64(len(archive)),
+			}},
+		}}
+	}
+	srv := newReleaseServer(t, relFn, map[string][]byte{"/files/good.tar.gz": archive})
+	rt, _ := newTestRuntime(t, &fakeExecutor{look: map[string]string{}}, srv.Client())
+	p := &Provider{ReleasesURL: srv.URL + "/releases"}
+	customRoot := filepath.Join(t.TempDir(), "custom-python")
+	target := filepath.Join(customRoot, "3.12.7")
+
+	plan, err := p.PlanInstall(context.Background(), rt, domain.InstallRequest{Version: "3.12.7", InstallRoot: customRoot})
+	if err != nil {
+		t.Fatalf("PlanInstall: %v", err)
+	}
+	if plan.Target == nil || plan.Target.Path != target || plan.Target.Managed {
+		t.Fatalf("Target = %+v", plan.Target)
+	}
+	if plan.RegisterScanDir != customRoot {
+		t.Errorf("RegisterScanDir = %q, want %q", plan.RegisterScanDir, customRoot)
+	}
+	if !strings.Contains(strings.Join(plan.Warnings, "\n"), customRoot) {
+		t.Errorf("Warnings missing custom root note: %v", plan.Warnings)
+	}
+	if _, err := os.Stat(customRoot); !os.IsNotExist(err) {
+		t.Fatalf("planning must not create custom root: %v", err)
+	}
+	if _, err := plan.Apply(context.Background(), planner.NopReporter{}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if !isRegularFile(filepath.Join(target, "python.exe")) {
+		t.Fatalf("installed executable missing under %s", target)
+	}
+	if _, err := os.Stat(filepath.Join(rt.Paths.ManagedDir, "python")); !os.IsNotExist(err) {
+		t.Errorf("managed provider root should not be created for custom install: %v", err)
+	}
+}
+
 func TestUpgradeAndUninstall(t *testing.T) {
 	archive := makeTarGz(t, map[string]string{"python/python.exe": "stub"})
 	sha := sha256Hex(archive)

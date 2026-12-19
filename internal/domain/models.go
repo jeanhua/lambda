@@ -138,6 +138,9 @@ type InstallRequest struct {
 	Provider string `json:"provider"`
 	Version  string `json:"version,omitempty"`
 	Activate bool   `json:"activate,omitempty"`
+	// InstallRoot optionally overrides the provider installation root
+	// directory. Empty uses the default directory under Lambda's managed tree.
+	InstallRoot string `json:"installRoot,omitempty"`
 }
 
 // UpdateInfo is the result of an update check for one provider.

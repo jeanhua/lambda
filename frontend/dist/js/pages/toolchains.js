@@ -83,6 +83,7 @@ export async function render(container, ctx) {
   let versionQuery = '';
   let showAllVersions = false;
   let activateAfter = false;
+  let installRoot = '';
 
   let alive = true;
   let refreshTimer = 0;
@@ -90,6 +91,13 @@ export async function render(container, ctx) {
 
   const info = () => providers.find((p) => p.id === current) || { id: current, name: providerName(current), description: '', capabilities: [] };
   const hasCap = (cap) => (info().capabilities || []).includes(cap);
+  const setInstallRootInput = (value) => {
+    installRoot = value;
+    const input = container.querySelector('[data-install-root]');
+    if (input instanceof HTMLInputElement) input.value = value;
+    const clear = container.querySelector('[data-action="clear-install-root"]');
+    if (clear) clear.hidden = !value.trim();
+  };
 
   // ---- Search & sidebar state ---------------------------------------------
 
@@ -294,6 +302,7 @@ export async function render(container, ctx) {
     selectedVersion = '';
     versionQuery = '';
     showAllVersions = false;
+    installRoot = '';
     try { history.replaceState(null, '', `#/toolchains/${encodeURIComponent(id)}`); } catch { /* ignore */ }
     const view = container.closest('.view');
     if (view) view.scrollTop = 0;
@@ -659,6 +668,15 @@ export async function render(container, ctx) {
     const caps = meta.capabilities || [];
     const canVersions = caps.includes('versions');
     const canInstall = caps.includes('install');
+    const platform = String(ctx.state.info?.os || '').toLowerCase();
+    const supportsCustomRoot = canInstall && current !== 'cpp' && !(current === 'git' && platform !== 'windows');
+    const defaultInstallRoot = () => {
+      const managed = String(ctx.state.info?.paths?.managedDir || '').trim();
+      if (!managed) return '';
+      const trimmed = managed.replace(/[\\/]+$/, '');
+      const sep = managed.includes('\\') ? '\\' : '/';
+      return `${trimmed}${sep}${current}`;
+    };
     if (!canVersions && !canInstall) {
       return html`
         <section class="card">
@@ -718,13 +736,23 @@ export async function render(container, ctx) {
             <div class="card-title">${icon('download', 17)}<span>${t('安装新版本')}</span></div>
             <div class="card-sub">
               ${canVersions
-                ? t('下载并校验官方发行包，安装到 Lambda 受管目录。')
+                ? t('下载并校验官方发行包，安装到指定或 Lambda 受管目录。')
                 : t('Lambda 将为该系统工具链生成由系统包管理器执行的安装指导命令。')}
             </div>
           </div>
         </div>
         <div class="card-body stack" style="gap:14px">
           ${picker}
+          ${supportsCustomRoot ? html`
+            <div class="stack" style="gap:8px">
+              <label class="field-label" for="install-root-input">${t('安装位置')}</label>
+              <div class="input-group">
+                <input id="install-root-input" class="input" data-install-root type="text" value="${installRoot}" placeholder="${t('留空使用默认目录：{path}', { path: defaultInstallRoot() })}" autocomplete="off" spellcheck="false">
+                <button class="btn btn-ghost" type="button" data-action="browse-install-root">${icon('folder', 15)}<span>${t('选择目录…')}</span></button>
+                <button class="btn btn-ghost" type="button" data-action="clear-install-root" title="${t('重置')}" aria-label="${t('重置')}" ${installRoot ? '' : 'hidden'}>${icon('close', 15)}<span>${t('重置')}</span></button>
+              </div>
+              <div class="field-desc">${t('可选：指定安装根目录，版本会安装在该目录下的子目录中；留空则安装到 Lambda 托管目录。')}</div>
+            </div>` : ''}
           <div class="row-between">
             <div class="row">
               ${canInstall ? html`
@@ -962,8 +990,24 @@ export async function render(container, ctx) {
         if (listEl) listEl.scrollTop = 0;
         break;
       }
+      case 'browse-install-root':
+        await runAction(actionBtn, t('选择中…'), async () => {
+          const dir = await api.pickDirectory(t('选择安装目录'));
+          if (!dir) return;
+          setInstallRootInput(dir);
+          const input = container.querySelector('[data-install-root]');
+          if (input instanceof HTMLInputElement) input.focus();
+        }, { errorPrefix: t('选择目录失败') });
+        break;
+      case 'clear-install-root':
+        setInstallRootInput('');
+        container.querySelector('[data-install-root]')?.focus();
+        break;
       case 'install': {
         const req = { provider: current, activate: activateAfter && hasCap('activate') };
+        const rootInput = container.querySelector('[data-install-root]');
+        const installRootValue = (rootInput instanceof HTMLInputElement ? rootInput.value : installRoot).trim();
+        if (installRootValue) req.installRoot = installRootValue;
         if (hasCap('versions')) {
           if (!selectedVersion) {
             toast(t('请先选择要安装的版本'), 'warning');
@@ -985,6 +1029,12 @@ export async function render(container, ctx) {
     if (target.matches('[data-provider-search]')) {
       providerQuery = target.value;
       updateProviderNav();
+      return;
+    }
+    if (target.matches('[data-install-root]')) {
+      installRoot = target.value;
+      const clear = container.querySelector('[data-action="clear-install-root"]');
+      if (clear) clear.hidden = !installRoot.trim();
       return;
     }
     if (!target.matches('[data-version-search]')) return;

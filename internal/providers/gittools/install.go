@@ -43,6 +43,7 @@ type archivePlanOptions struct {
 	operation     string
 	activateAfter bool
 	oldVersion    string
+	installRoot   string
 	warnings      []string
 }
 
@@ -58,6 +59,9 @@ func (p *Provider) PlanInstall(ctx context.Context, rt *core.Runtime, req domain
 		return nil, fmt.Errorf("不支持的提供方 %q", req.Provider)
 	}
 	if p.spec.id == domain.ProviderGit && !isWindows(goosOf(rt)) {
+		if strings.TrimSpace(req.InstallRoot) != "" {
+			return nil, fmt.Errorf("当前平台的 Git 通过系统包管理器安装，不支持自定义安装目录")
+		}
 		if wanted := normalizeRequestedVersion(req.Version); wanted != "" && !strings.EqualFold(wanted, "latest") {
 			if err := validateVersion(wanted); err != nil {
 				return nil, fmt.Errorf("无效的 Git 版本号 %q", req.Version)
@@ -68,6 +72,7 @@ func (p *Provider) PlanInstall(ctx context.Context, rt *core.Runtime, req domain
 	return p.planArchiveOperation(ctx, rt, req.Version, archivePlanOptions{
 		operation:     "install",
 		activateAfter: req.Activate,
+		installRoot:   req.InstallRoot,
 	})
 }
 
@@ -241,7 +246,11 @@ func (p *Provider) resolveArchiveAsset(ctx context.Context, rt *core.Runtime, go
 }
 
 func (p *Provider) buildArchivePlan(rt *core.Runtime, goos, version string, asset archiveAsset, gitRel *gitForWindowsRelease, opts archivePlanOptions) (*planner.Plan, error) {
-	managedRoot, err := managedRootFor(rt, p.spec.id)
+	defaultRoot, err := managedRootFor(rt, p.spec.id)
+	if err != nil {
+		return nil, err
+	}
+	managedRoot, customRoot, err := core.ResolveInstallRoot(rt, opts.installRoot, defaultRoot)
 	if err != nil {
 		return nil, err
 	}
@@ -250,8 +259,8 @@ func (p *Provider) buildArchivePlan(rt *core.Runtime, goos, version string, asse
 		return nil, err
 	}
 	targetDir := filepath.Join(managedRoot, version)
-	if !core.IsWithin(rt.Paths.ManagedDir, targetDir) {
-		return nil, fmt.Errorf("安装目录不在 Lambda 托管目录内: %s", targetDir)
+	if !core.SamePath(filepath.Dir(targetDir), managedRoot) || core.SamePath(targetDir, managedRoot) {
+		return nil, fmt.Errorf("安装目录不在目标根目录内: %s", targetDir)
 	}
 	if _, statErr := os.Stat(targetDir); statErr == nil {
 		return nil, fmt.Errorf("%s v%s 已安装在 %s", p.spec.name, version, targetDir)
@@ -283,7 +292,7 @@ func (p *Provider) buildArchivePlan(rt *core.Runtime, goos, version string, asse
 		Path:       targetDir,
 		Executable: exePath,
 		Source:     sourceManaged,
-		Managed:    true,
+		Managed:    !customRoot,
 		Activation: activationFor(p.spec, targetDir, exePath),
 	}
 	if gitRel != nil {
@@ -325,8 +334,11 @@ func (p *Provider) buildArchivePlan(rt *core.Runtime, goos, version string, asse
 		steps = append(steps, planner.Step("激活 "+p.spec.name, "activate", filepath.Dir(exePath), "low", fmt.Sprintf("安装完成后将 %s 加入 PATH。", filepath.Dir(exePath))))
 	}
 
-	warnings := make([]string, 0, len(opts.warnings)+4)
+	warnings := make([]string, 0, len(opts.warnings)+5)
 	warnings = append(warnings, opts.warnings...)
+	if customRoot {
+		warnings = append(warnings, core.CustomInstallRootWarning(managedRoot))
+	}
 	if isPrereleaseVersion(version) {
 		warnings = append(warnings, fmt.Sprintf("v%s 是预发布版本，不建议在生产环境中使用。", version))
 	}
@@ -350,6 +362,9 @@ func (p *Provider) buildArchivePlan(rt *core.Runtime, goos, version string, asse
 	})
 	plan.Target = target
 	plan.ActivateAfter = opts.activateAfter
+	if customRoot {
+		plan.RegisterScanDir = managedRoot
+	}
 	return plan, nil
 }
 

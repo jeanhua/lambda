@@ -50,6 +50,13 @@ func assertManualAction(t *testing.T, plan *planner.Plan, wantCommands []string)
 	}
 }
 
+func TestPlanInstallRejectsCustomInstallRoot(t *testing.T) {
+	rt, _ := newTestRuntime(t, newFakeExecutor(), "windows")
+	if _, err := NewWithGOOS("windows").PlanInstall(context.Background(), rt, domain.InstallRequest{Version: "recommended", InstallRoot: t.TempDir()}); err == nil || !strings.Contains(err.Error(), "不支持自定义安装目录") {
+		t.Fatalf("expected unsupported custom root error, got %v", err)
+	}
+}
+
 func TestPlanInstallUnknownChoice(t *testing.T) {
 	ex := newFakeExecutor()
 	p := NewWithGOOS("windows")

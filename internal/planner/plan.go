@@ -53,6 +53,11 @@ type Plan struct {
 	// ActivateAfter requests activation of Target once Apply succeeds.
 	ActivateAfter bool `json:"-"`
 
+	// RegisterScanDir is an absolute detection directory that the engine adds
+	// to the provider's persisted scan dirs after Apply succeeds. Providers set
+	// it for custom installation roots so later scans find the new install.
+	RegisterScanDir string `json:"-"`
+
 	// SnapshotPaths are files that must be backed up before Apply runs. Used by
 	// configuration and cleanup plans so a failed or regretted change can be
 	// restored from Lambda's snapshot area.

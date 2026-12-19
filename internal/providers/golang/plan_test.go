@@ -190,6 +190,56 @@ func TestPlanInstallAndApplySuccess(t *testing.T) {
 	}
 }
 
+func TestPlanInstallCustomRoot(t *testing.T) {
+	ctx := context.Background()
+	zipData := makeGoZip(t, "1.24.2")
+	filename := "go1.24.2.windows-amd64.zip"
+	release := testWindowsRelease("1.24.2", zipData, true)
+	rs := newReleaseServer(t, []Release{release}, map[string][]byte{filename: zipData})
+	rt := newTestRuntime(t, &fakeExecutor{lookErr: errors.New("go not found")}, rs.server.Client())
+	p := rs.provider()
+	customRoot := filepath.Join(t.TempDir(), "custom-go")
+	target := filepath.Join(customRoot, "1.24.2")
+
+	plan, err := p.PlanInstall(ctx, rt, domain.InstallRequest{Version: "go1.24.2", InstallRoot: customRoot})
+	if err != nil {
+		t.Fatalf("PlanInstall: %v", err)
+	}
+	if plan.Target == nil || plan.Target.Path != target {
+		t.Fatalf("Target = %+v, want path %s", plan.Target, target)
+	}
+	if plan.Target.Managed {
+		t.Errorf("Target.Managed = true, want false for custom root")
+	}
+	if plan.RegisterScanDir != customRoot {
+		t.Errorf("RegisterScanDir = %q, want %q", plan.RegisterScanDir, customRoot)
+	}
+	if !strings.Contains(strings.Join(plan.Warnings, "\n"), customRoot) {
+		t.Errorf("Warnings missing custom root note: %v", plan.Warnings)
+	}
+	if _, err := os.Stat(customRoot); !os.IsNotExist(err) {
+		t.Fatalf("planning must not create custom root: %v", err)
+	}
+	if _, err := plan.Apply(ctx, &recordingReporter{}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if got := string(readAllFile(t, filepath.Join(target, "bin", "go.exe"))); got != "fake-go-1.24.2" {
+		t.Errorf("installed go.exe = %q", got)
+	}
+	if _, err := os.Stat(managedRoot(rt)); !os.IsNotExist(err) {
+		t.Errorf("managed root should not be created for custom install: %v", err)
+	}
+}
+
+func TestPlanInstallCustomRootRejectsProtectedDir(t *testing.T) {
+	rs := newReleaseServer(t, nil, nil)
+	rt := newTestRuntime(t, &fakeExecutor{lookErr: errors.New("go not found")}, rs.server.Client())
+	p := rs.provider()
+	if _, err := p.PlanInstall(context.Background(), rt, domain.InstallRequest{Version: "go1.24.2", InstallRoot: rt.Paths.DataDir}); err == nil || !strings.Contains(err.Error(), "不能是 Lambda") {
+		t.Fatalf("expected protected dir error, got %v", err)
+	}
+}
+
 func TestPlanInstallLatestInvalidAndPlatform(t *testing.T) {
 	ctx := context.Background()
 	zipData := makeGoZip(t, "1.24.2")

@@ -631,6 +631,44 @@ func setupInstallFixture(t *testing.T, archive []byte, checksum, pkgName string)
 	return &Provider{BaseURL: srv.URL()}, rt, paths, srv
 }
 
+func TestPlanInstallCustomRoot(t *testing.T) {
+	archive := testJDKZip(t, "jdk-21.0.5+11", map[string]string{
+		"bin/java.exe": "stub-java-custom",
+		"release":      "JAVA_VERSION=\"21.0.5\"",
+	})
+	archiveName := "jdk-21.0.5+11.zip"
+	p, rt, _, srv := setupInstallFixture(t, archive, sha256Hex(archive), archiveName)
+	srv.setReleaseNames("jdk-21.0.5+11")
+	customRoot := filepath.Join(t.TempDir(), "custom-java")
+	targetDir := filepath.Join(customRoot, "21.0.5+11")
+
+	plan, err := p.PlanInstall(context.Background(), rt, domain.InstallRequest{Provider: "java", Version: "21.0.5+11", InstallRoot: customRoot})
+	if err != nil {
+		t.Fatalf("PlanInstall error: %v", err)
+	}
+	if plan.Target == nil || plan.Target.Path != targetDir || plan.Target.Managed {
+		t.Fatalf("Target = %+v", plan.Target)
+	}
+	if plan.RegisterScanDir != customRoot {
+		t.Errorf("RegisterScanDir = %q, want %q", plan.RegisterScanDir, customRoot)
+	}
+	if !strings.Contains(strings.Join(plan.Warnings, "\n"), customRoot) {
+		t.Errorf("Warnings missing custom root note: %v", plan.Warnings)
+	}
+	if _, err := os.Stat(customRoot); !os.IsNotExist(err) {
+		t.Fatalf("planning must not create custom root: %v", err)
+	}
+	if _, err := plan.Apply(context.Background(), &captureReporter{}); err != nil {
+		t.Fatalf("Apply error: %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(targetDir, "bin", "java.exe")); err != nil || string(data) != "stub-java-custom" {
+		t.Errorf("installed java.exe = (%q, %v)", string(data), err)
+	}
+	if _, err := os.Stat(filepath.Join(rt.Paths.ManagedDir, "java")); !os.IsNotExist(err) {
+		t.Errorf("managed provider root should not be created for custom install: %v", err)
+	}
+}
+
 func TestPlanInstallApplyFailures(t *testing.T) {
 	validArchive := testJDKZip(t, "jdk-21.0.5+11", map[string]string{
 		"bin/java.exe": "stub-java",

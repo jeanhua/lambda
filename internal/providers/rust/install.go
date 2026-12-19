@@ -77,9 +77,12 @@ func (p *provider) PlanInstall(ctx context.Context, rt *core.Runtime, req domain
 		altDirName = arg + "-" + triple
 	}
 
-	managedRoot := managedRootFor(rt)
-	rustupHome := managedRustupHome(rt)
-	cargoHome := managedCargoHome(rt)
+	managedRoot, customRoot, err := core.ResolveInstallRoot(rt, req.InstallRoot, managedRootFor(rt))
+	if err != nil {
+		return nil, err
+	}
+	rustupHome := filepath.Join(managedRoot, "rustup")
+	cargoHome := filepath.Join(managedRoot, "cargo")
 	toolchainsRoot := filepath.Join(rustupHome, "toolchains")
 	toolchainDir := filepath.Join(toolchainsRoot, dirName)
 	if err := ensureInstallTargetsAbsent(toolchainsRoot, dirName, altDirName); err != nil {
@@ -102,7 +105,7 @@ func (p *provider) PlanInstall(ctx context.Context, rt *core.Runtime, req domain
 		Path:       toolchainDir,
 		Executable: rustcPath,
 		Source:     sourceManaged,
-		Managed:    core.IsWithin(rt.Paths.ManagedDir, toolchainDir),
+		Managed:    !customRoot,
 		Activation: &domain.Activation{
 			PathDirs: []string{filepath.Join(cargoHome, "bin")},
 			Env: map[string]string{
@@ -119,7 +122,10 @@ func (p *provider) PlanInstall(ctx context.Context, rt *core.Runtime, req domain
 	}
 
 	warnings := []string{
-		fmt.Sprintf("安装仅写入 Lambda 托管目录（%s），不会修改系统 PATH 或用户环境变量。", managedRoot),
+		fmt.Sprintf("安装仅写入目标目录（%s），不会修改系统 PATH 或用户环境变量。", managedRoot),
+	}
+	if customRoot {
+		warnings = append(warnings, core.CustomInstallRootWarning(managedRoot))
 	}
 	steps := make([]domain.PlanStep, 0, 3)
 	initURL := rustupInitURL(triple, rt.GOOS)
@@ -144,7 +150,7 @@ func (p *provider) PlanInstall(ctx context.Context, rt *core.Runtime, req domain
 
 	summary := fmt.Sprintf("使用 Lambda 托管的 rustup 安装 Rust 工具链 %s（profile: default），安装到 %s。", arg, toolchainDir)
 	if needBootstrap {
-		summary = fmt.Sprintf("下载并校验 rustup-init 后，在 Lambda 托管目录中安装 Rust 工具链 %s（profile: default）。", arg)
+		summary = fmt.Sprintf("下载并校验 rustup-init 后，在 %s 中安装 Rust 工具链 %s（profile: default）。", managedRoot, arg)
 	}
 	planSpec := domain.Plan{
 		Provider:           providerID,
@@ -273,6 +279,9 @@ func (p *provider) PlanInstall(ctx context.Context, rt *core.Runtime, req domain
 	plan := planner.New(planSpec, apply)
 	plan.Target = &target
 	plan.ActivateAfter = req.Activate
+	if customRoot {
+		plan.RegisterScanDir = rustupHome
+	}
 	return plan, nil
 }
 

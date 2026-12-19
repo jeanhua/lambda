@@ -20,6 +20,8 @@ type installPlanOptions struct {
 	Title         string
 	Summary       string
 	ActivateAfter bool
+	InstallRoot   string
+	CustomRoot    bool
 	Warnings      []string
 }
 
@@ -33,11 +35,15 @@ func (p *Provider) PlanInstall(ctx context.Context, rt *core.Runtime, req domain
 	if rt == nil {
 		return nil, errNoRuntime
 	}
+	root, custom, err := core.ResolveInstallRoot(rt, req.InstallRoot, managedRoot(rt))
+	if err != nil {
+		return nil, err
+	}
 	res, err := p.resolveInstallRelease(ctx, rt, req.Version)
 	if err != nil {
 		return nil, err
 	}
-	target := managedInstallPath(rt, res.Version)
+	target := filepath.Join(root, res.Version)
 	warnings := []string{}
 	if req.Activate {
 		warnings = append(warnings, "激活会修改用户级 PATH 环境变量，需要重新打开终端后生效。")
@@ -47,6 +53,8 @@ func (p *Provider) PlanInstall(ctx context.Context, rt *core.Runtime, req domain
 		Title:         fmt.Sprintf("安装 Python %s", res.Version),
 		Summary:       fmt.Sprintf("下载 Python %s（%s）并安装到 %s。", res.Version, res.RawVersion, target),
 		ActivateAfter: req.Activate,
+		InstallRoot:   root,
+		CustomRoot:    custom,
 		Warnings:      warnings,
 	})
 }
@@ -113,8 +121,11 @@ func (p *Provider) planInstall(ctx context.Context, rt *core.Runtime, res releas
 		return nil, fmt.Errorf("Python %s 缺少下载地址", res.Version)
 	}
 	goos := effectiveGOOS(rt)
-	target := managedInstallPath(rt, res.Version)
-	providerRoot := managedRoot(rt)
+	providerRoot := opts.InstallRoot
+	if strings.TrimSpace(providerRoot) == "" {
+		providerRoot = managedRoot(rt)
+	}
+	target := filepath.Join(providerRoot, res.Version)
 	if !core.SamePath(filepath.Dir(target), providerRoot) || core.SamePath(target, providerRoot) {
 		return nil, fmt.Errorf("安装目录不在 Python 托管根目录内: %s", target)
 	}
@@ -134,12 +145,15 @@ func (p *Provider) planInstall(ctx context.Context, rt *core.Runtime, res releas
 		Path:       target,
 		Executable: exePath,
 		Source:     sourceManaged,
-		Managed:    core.IsWithin(rt.Paths.ManagedDir, target),
+		Managed:    !opts.CustomRoot,
 		Activation: pythonActivation(target, exePath),
 		Notes:      []string{"由 python-build-standalone 预编译发行包安装；不设置 PYTHONHOME，避免影响虚拟环境。"},
 	}
 
 	warnings := append([]string(nil), opts.Warnings...)
+	if opts.CustomRoot {
+		warnings = append(warnings, core.CustomInstallRootWarning(providerRoot))
+	}
 	if checksum == "" {
 		warnings = append(warnings, "发布信息未提供 SHA-256 校验值，无法校验安装包完整性。")
 	}
@@ -310,6 +324,9 @@ func (p *Provider) planInstall(ctx context.Context, rt *core.Runtime, res releas
 	})
 	plan.Target = installation
 	plan.ActivateAfter = opts.ActivateAfter
+	if opts.CustomRoot {
+		plan.RegisterScanDir = providerRoot
+	}
 	return plan, nil
 }
 

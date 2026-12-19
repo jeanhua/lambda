@@ -129,6 +129,7 @@ func (p *Provider) PlanInstall(ctx context.Context, rt *core.Runtime, req domain
 	return p.buildInstallPlan(ctx, rt, opt, installPlanOptions{
 		operation:     "install",
 		activateAfter: req.Activate,
+		installRoot:   req.InstallRoot,
 	})
 }
 
@@ -138,6 +139,7 @@ type installPlanOptions struct {
 	title         string
 	summary       string
 	oldVersion    string
+	installRoot   string
 	warnings      []string
 }
 
@@ -158,11 +160,15 @@ func (p *Provider) buildInstallPlan(ctx context.Context, rt *core.Runtime, opt d
 	}
 
 	filename := archiveFilename(version, pt)
-	managedRootDir := managedRoot(rt)
+	defaultRootDir := managedRoot(rt)
+	managedRootDir, customRoot, err := core.ResolveInstallRoot(rt, opts.installRoot, defaultRootDir)
+	if err != nil {
+		return nil, err
+	}
 	targetDir := filepath.Join(managedRootDir, version)
 	exePath := nodeExecutable(targetDir, rt.GOOS)
-	if !core.IsWithin(rt.Paths.ManagedDir, targetDir) {
-		return nil, fmt.Errorf("安装目录不在 Lambda 托管目录内: %s", targetDir)
+	if !core.SamePath(filepath.Dir(targetDir), managedRootDir) || core.SamePath(targetDir, managedRootDir) {
+		return nil, fmt.Errorf("安装目录不在目标根目录内: %s", targetDir)
 	}
 	if _, statErr := os.Stat(targetDir); statErr == nil {
 		return nil, fmt.Errorf("Node.js v%s 已安装在 %s", version, targetDir)
@@ -194,7 +200,7 @@ func (p *Provider) buildInstallPlan(ctx context.Context, rt *core.Runtime, opt d
 		Path:       targetDir,
 		Executable: exePath,
 		Source:     "managed",
-		Managed:    core.IsWithin(rt.Paths.ManagedDir, targetDir),
+		Managed:    !customRoot,
 		Activation: activationFor(targetDir, rt.GOOS),
 	}
 
@@ -229,8 +235,11 @@ func (p *Provider) buildInstallPlan(ctx context.Context, rt *core.Runtime, opt d
 		steps = append(steps, planner.Step("激活 Node.js", "activate", binDir, "low", fmt.Sprintf("安装完成后将 %s 加入 PATH。", binDir)))
 	}
 
-	warnings := make([]string, 0, len(opts.warnings)+2)
+	warnings := make([]string, 0, len(opts.warnings)+3)
 	warnings = append(warnings, opts.warnings...)
+	if customRoot {
+		warnings = append(warnings, core.CustomInstallRootWarning(managedRootDir))
+	}
 	if strings.Contains(version, "-") {
 		warnings = append(warnings, fmt.Sprintf("v%s 是预发布版本，不建议在生产环境中使用。", version))
 	}
@@ -264,6 +273,9 @@ func (p *Provider) buildInstallPlan(ctx context.Context, rt *core.Runtime, opt d
 	})
 	plan.Target = target
 	plan.ActivateAfter = opts.activateAfter
+	if customRoot {
+		plan.RegisterScanDir = managedRootDir
+	}
 	return plan, nil
 }
 

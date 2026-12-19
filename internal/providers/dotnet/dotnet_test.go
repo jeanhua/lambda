@@ -499,6 +499,64 @@ func TestPlanInstallApplyAndFailure(t *testing.T) {
 	}
 }
 
+func TestPlanInstallCustomRoot(t *testing.T) {
+	archive := makeZip(t, map[string]string{"dotnet.exe": "stub-dotnet"})
+	sha := sha512Hex(archive)
+	name := "dotnet-sdk-9.0.201-win-x64.zip"
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/releases-index.json":
+			_ = json.NewEncoder(w).Encode(releaseIndex{Releases: []channelEntry{
+				{ChannelVersion: "9.0", LatestSDK: "9.0.201", ReleaseType: "sts", SupportPhase: "active", ReleasesJSON: srv.URL + "/releases/9.0.json"},
+			}})
+		case "/releases/9.0.json":
+			_ = json.NewEncoder(w).Encode(channelReleases{
+				ChannelVersion: "9.0", LatestSDK: "9.0.201",
+				Releases: []channelRelease{{ReleaseVersion: "9.0.4", SDK: []sdkEntry{{
+					Version: "9.0.201",
+					Files:   []sdkFile{{Name: name, RID: "win-x64", URL: srv.URL + "/files/good.zip", Hash: "sha512-" + sha}},
+				}}}},
+			})
+		case "/files/good.zip":
+			_, _ = w.Write(archive)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	rt, _ := newTestRuntime(t, &fakeExecutor{look: map[string]string{}}, srv.Client())
+	p := &Provider{ReleasesIndexURL: srv.URL + "/releases-index.json"}
+	customRoot := filepath.Join(t.TempDir(), "custom-dotnet")
+	target := filepath.Join(customRoot, "9.0.201")
+
+	plan, err := p.PlanInstall(context.Background(), rt, domain.InstallRequest{Version: "9.0.201", InstallRoot: customRoot})
+	if err != nil {
+		t.Fatalf("PlanInstall: %v", err)
+	}
+	if plan.Target == nil || plan.Target.Path != target || plan.Target.Managed {
+		t.Fatalf("Target = %+v", plan.Target)
+	}
+	if plan.RegisterScanDir != customRoot {
+		t.Errorf("RegisterScanDir = %q, want %q", plan.RegisterScanDir, customRoot)
+	}
+	if !strings.Contains(strings.Join(plan.Warnings, "\n"), customRoot) {
+		t.Errorf("Warnings missing custom root note: %v", plan.Warnings)
+	}
+	if _, err := os.Stat(customRoot); !os.IsNotExist(err) {
+		t.Fatalf("planning must not create custom root: %v", err)
+	}
+	if _, err := plan.Apply(context.Background(), planner.NopReporter{}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if !isRegularFile(filepath.Join(target, "dotnet.exe")) {
+		t.Fatalf("installed executable missing under %s", target)
+	}
+	if _, err := os.Stat(filepath.Join(rt.Paths.ManagedDir, "dotnet")); !os.IsNotExist(err) {
+		t.Errorf("managed provider root should not be created for custom install: %v", err)
+	}
+}
+
 func TestUpgradeAndUninstall(t *testing.T) {
 	archive := makeZip(t, map[string]string{"dotnet.exe": "stub"})
 	sha := sha512Hex(archive)

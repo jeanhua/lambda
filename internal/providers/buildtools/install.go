@@ -38,6 +38,7 @@ type archivePlanOptions struct {
 	title         string
 	summary       string
 	oldVersion    string
+	installRoot   string
 	warnings      []string
 }
 
@@ -59,6 +60,7 @@ type vcpkgPlanOptions struct {
 	title         string
 	summary       string
 	oldVersion    string
+	installRoot   string
 	warnings      []string
 }
 
@@ -85,6 +87,7 @@ func (p *Provider) PlanInstall(ctx context.Context, rt *core.Runtime, req domain
 		return p.buildVcpkgPlan(ctx, rt, tag, vcpkgPlanOptions{
 			operation:     "install",
 			activateAfter: req.Activate,
+			installRoot:   req.InstallRoot,
 		})
 	}
 	if p.spec.id == domain.ProviderCMake {
@@ -103,6 +106,7 @@ func (p *Provider) PlanInstall(ctx context.Context, rt *core.Runtime, req domain
 	return p.buildArchivePlan(ctx, rt, opt, archivePlanOptions{
 		operation:     "install",
 		activateAfter: req.Activate,
+		installRoot:   req.InstallRoot,
 	})
 }
 
@@ -189,7 +193,11 @@ func (p *Provider) buildArchivePlan(ctx context.Context, rt *core.Runtime, opt d
 		return nil, fmt.Errorf("无效的 %s 版本号 %q", p.spec.name, opt.Version)
 	}
 	goos := goosOf(rt)
-	managedRoot, err := managedRootFor(rt, p.spec.id)
+	defaultRoot, err := managedRootFor(rt, p.spec.id)
+	if err != nil {
+		return nil, err
+	}
+	managedRoot, customRoot, err := core.ResolveInstallRoot(rt, opts.installRoot, defaultRoot)
 	if err != nil {
 		return nil, err
 	}
@@ -198,8 +206,8 @@ func (p *Provider) buildArchivePlan(ctx context.Context, rt *core.Runtime, opt d
 		return nil, err
 	}
 	targetDir := filepath.Join(managedRoot, version)
-	if !core.IsWithin(rt.Paths.ManagedDir, targetDir) {
-		return nil, fmt.Errorf("安装目录不在 Lambda 托管目录内: %s", targetDir)
+	if !core.SamePath(filepath.Dir(targetDir), managedRoot) || core.SamePath(targetDir, managedRoot) {
+		return nil, fmt.Errorf("安装目录不在目标根目录内: %s", targetDir)
 	}
 	if _, statErr := os.Stat(targetDir); statErr == nil {
 		return nil, fmt.Errorf("%s v%s 已安装在 %s", p.spec.name, version, targetDir)
@@ -308,7 +316,7 @@ func (p *Provider) buildArchivePlan(ctx context.Context, rt *core.Runtime, opt d
 		Path:       targetDir,
 		Executable: exePath,
 		Source:     sourceManaged,
-		Managed:    true,
+		Managed:    !customRoot,
 		Activation: activationFor(p.spec, targetDir, exePath),
 	}
 	spec.targetID = target.ID
@@ -347,8 +355,11 @@ func (p *Provider) buildArchivePlan(ctx context.Context, rt *core.Runtime, opt d
 		steps = append(steps, planner.Step("激活 "+p.spec.name, "activate", activatePath, "low", fmt.Sprintf("安装完成后将 %s 加入 PATH。", activatePath)))
 	}
 
-	warnings := make([]string, 0, len(opts.warnings)+3)
+	warnings := make([]string, 0, len(opts.warnings)+4)
 	warnings = append(warnings, opts.warnings...)
+	if customRoot {
+		warnings = append(warnings, core.CustomInstallRootWarning(managedRoot))
+	}
 	if opt.Prerelease || isPrereleaseVersion(version) {
 		warnings = append(warnings, fmt.Sprintf("v%s 是预发布版本，不建议在生产环境中使用。", version))
 	}
@@ -372,6 +383,9 @@ func (p *Provider) buildArchivePlan(ctx context.Context, rt *core.Runtime, opt d
 	})
 	plan.Target = target
 	plan.ActivateAfter = opts.activateAfter
+	if customRoot {
+		plan.RegisterScanDir = managedRoot
+	}
 	return plan, nil
 }
 
@@ -608,13 +622,17 @@ func (p *Provider) buildVcpkgPlan(ctx context.Context, rt *core.Runtime, tag vcp
 	if commit == "" || !isHexString(commit) {
 		return nil, fmt.Errorf("vcpkg 标签 %s 缺少有效的提交哈希", tag.Name)
 	}
-	managedRoot, err := managedRootFor(rt, p.spec.id)
+	defaultRoot, err := managedRootFor(rt, p.spec.id)
+	if err != nil {
+		return nil, err
+	}
+	managedRoot, customRoot, err := core.ResolveInstallRoot(rt, opts.installRoot, defaultRoot)
 	if err != nil {
 		return nil, err
 	}
 	targetDir := filepath.Join(managedRoot, tag.Name)
-	if !core.IsWithin(rt.Paths.ManagedDir, targetDir) {
-		return nil, fmt.Errorf("安装目录不在 Lambda 托管目录内: %s", targetDir)
+	if !core.SamePath(filepath.Dir(targetDir), managedRoot) || core.SamePath(targetDir, managedRoot) {
+		return nil, fmt.Errorf("安装目录不在目标根目录内: %s", targetDir)
 	}
 	if _, statErr := os.Stat(targetDir); statErr == nil {
 		return nil, fmt.Errorf("vcpkg %s 已安装在 %s", tag.Name, targetDir)
@@ -649,7 +667,7 @@ func (p *Provider) buildVcpkgPlan(ctx context.Context, rt *core.Runtime, tag vcp
 		Path:       targetDir,
 		Executable: exePath,
 		Source:     sourceManaged,
-		Managed:    true,
+		Managed:    !customRoot,
 		Activation: activationFor(p.spec, targetDir, exePath),
 		Details:    map[string]string{"tag": tag.Name, "commit": commit},
 	}
@@ -681,8 +699,11 @@ func (p *Provider) buildVcpkgPlan(ctx context.Context, rt *core.Runtime, tag vcp
 	if opts.activateAfter {
 		steps = append(steps, planner.Step("激活 vcpkg", "activate", targetDir, "low", fmt.Sprintf("安装完成后设置 VCPKG_ROOT=%s 并将该目录加入 PATH。", targetDir)))
 	}
-	warnings := make([]string, 0, len(opts.warnings)+2)
+	warnings := make([]string, 0, len(opts.warnings)+3)
 	warnings = append(warnings, opts.warnings...)
+	if customRoot {
+		warnings = append(warnings, core.CustomInstallRootWarning(managedRoot))
+	}
 	warnings = append(warnings, "vcpkg 的 bootstrap 脚本首次运行可能需要联网下载工具二进制，耗时取决于网络状况。")
 	if opts.oldVersion != "" && opts.oldVersion != tag.Name {
 		warnings = append(warnings, fmt.Sprintf("旧版本 %s 不会被自动删除，可在确认新版本可用后手动卸载。", opts.oldVersion))
@@ -701,6 +722,9 @@ func (p *Provider) buildVcpkgPlan(ctx context.Context, rt *core.Runtime, tag vcp
 	})
 	plan.Target = target
 	plan.ActivateAfter = opts.activateAfter
+	if customRoot {
+		plan.RegisterScanDir = managedRoot
+	}
 	return plan, nil
 }
 

@@ -349,6 +349,70 @@ func TestGitHubCLIMissingChecksumEntry(t *testing.T) {
 	}
 }
 
+func TestGitHubCLIInstallCustomRoot(t *testing.T) {
+	rt, _ := newTestRuntime(t, &fakeExecutor{})
+	rt.GOOS = "windows"
+	rt.GOARCH = "amd64"
+	filename := "gh_2.108.0_windows_amd64.zip"
+	archive := makeZipBytes(t, map[string]string{"gh_2.108.0_windows_amd64/bin/gh.exe": "fake-gh.exe"})
+	digest := sha256Hex(archive)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/cli/cli/tags":
+			_, _ = w.Write([]byte(`[{"name":"v2.108.0"}]`))
+		case "/dl/v2.108.0/gh_2.108.0_checksums.txt":
+			_, _ = w.Write([]byte(digest + "  " + filename + "\n"))
+		case "/dl/v2.108.0/" + filename:
+			_, _ = w.Write(archive)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	rt.HTTP = srv.Client()
+	p := NewGitHubCLI()
+	p.APIBaseURL = srv.URL
+	p.DownloadBaseURL = srv.URL + "/dl"
+	customRoot := filepath.Join(t.TempDir(), "custom-gh")
+	targetDir := filepath.Join(customRoot, "2.108.0")
+
+	plan, err := p.PlanInstall(context.Background(), rt, domain.InstallRequest{Provider: "gh", Version: "v2.108.0", InstallRoot: customRoot})
+	if err != nil {
+		t.Fatalf("PlanInstall: %v", err)
+	}
+	if plan.Target == nil || !core.SamePath(plan.Target.Path, targetDir) || plan.Target.Managed {
+		t.Fatalf("target = %+v", plan.Target)
+	}
+	if plan.RegisterScanDir != customRoot {
+		t.Errorf("RegisterScanDir = %q, want %q", plan.RegisterScanDir, customRoot)
+	}
+	if !strings.Contains(strings.Join(plan.Warnings, "\n"), customRoot) {
+		t.Errorf("Warnings missing custom root note: %v", plan.Warnings)
+	}
+	if _, err := os.Stat(customRoot); !os.IsNotExist(err) {
+		t.Fatalf("planning must not create custom root: %v", err)
+	}
+	if _, err := plan.Apply(context.Background(), planner.NopReporter{}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(targetDir, "bin", "gh.exe")); err != nil || string(data) != "fake-gh.exe" {
+		t.Errorf("installed gh.exe = (%q, %v)", string(data), err)
+	}
+	if _, err := os.Stat(filepath.Join(rt.Paths.ManagedDir, "gh")); !os.IsNotExist(err) {
+		t.Errorf("managed provider root should not be created for custom install: %v", err)
+	}
+}
+
+func TestGitUnixRejectsCustomInstallRoot(t *testing.T) {
+	rt, _ := newTestRuntime(t, &fakeExecutor{})
+	rt.GOOS = "linux"
+	rt.GOARCH = "amd64"
+	customRoot := filepath.Join(t.TempDir(), "custom-git")
+	if _, err := NewGit().PlanInstall(context.Background(), rt, domain.InstallRequest{Provider: "git", InstallRoot: customRoot}); err == nil || !strings.Contains(err.Error(), "不支持自定义安装目录") {
+		t.Fatalf("expected unsupported custom root error, got %v", err)
+	}
+}
+
 func TestGitLFSLinuxInstallPlanApply(t *testing.T) {
 	rt, _ := newTestRuntime(t, &fakeExecutor{})
 	rt.GOOS = "linux"

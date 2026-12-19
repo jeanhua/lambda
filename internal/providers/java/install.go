@@ -84,7 +84,11 @@ func (p *Provider) PlanInstall(ctx context.Context, rt *core.Runtime, req domain
 	if err != nil {
 		return nil, fmt.Errorf("无法从版本号 %q 确定主版本号", target)
 	}
-	root, err := managedRootDir(rt)
+	defaultRoot, err := managedRootDir(rt)
+	if err != nil {
+		return nil, err
+	}
+	root, customRoot, err := core.ResolveInstallRoot(rt, req.InstallRoot, defaultRoot)
 	if err != nil {
 		return nil, err
 	}
@@ -128,6 +132,9 @@ func (p *Provider) PlanInstall(ctx context.Context, rt *core.Runtime, req domain
 	if req.Activate {
 		warnings = append(warnings, "激活会修改用户级 JAVA_HOME 与 PATH 环境变量，需要重新打开终端后生效。")
 	}
+	if customRoot {
+		warnings = append(warnings, core.CustomInstallRootWarning(root))
+	}
 	steps := []domain.PlanStep{
 		planner.Step("下载 JDK 归档", "download", link, "low", fmt.Sprintf("下载 %s 到缓存目录 %s", fileName, archivePath)),
 		planner.Step("校验 SHA-256", "verify", archivePath, "medium", "核对 Adoptium 提供的 SHA-256 校验值，防止下载损坏或被篡改。"),
@@ -150,7 +157,7 @@ func (p *Provider) PlanInstall(ctx context.Context, rt *core.Runtime, req domain
 		Path:       targetDir,
 		Executable: exePath,
 		Source:     sourceManaged,
-		Managed:    core.IsWithin(rt.Paths.ManagedDir, targetDir),
+		Managed:    !customRoot,
 		Active:     false,
 		Activation: activationFor(targetDir),
 		Details: map[string]string{
@@ -321,6 +328,9 @@ func (p *Provider) PlanInstall(ctx context.Context, rt *core.Runtime, req domain
 	}, apply)
 	plan.Target = targetInst
 	plan.ActivateAfter = req.Activate
+	if customRoot {
+		plan.RegisterScanDir = root
+	}
 	return plan, nil
 }
 

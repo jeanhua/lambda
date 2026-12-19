@@ -581,6 +581,13 @@ func (e *Engine) executePlan(ctx context.Context, p *planner.Plan, rep planner.R
 	if err != nil {
 		return res, err
 	}
+	if strings.TrimSpace(p.RegisterScanDir) != "" {
+		if err := e.addScanDir(p.Provider, p.RegisterScanDir); err != nil {
+			rep.Log("warn", "记录自定义安装目录失败: "+err.Error())
+		} else {
+			rep.Log("info", "已添加检测目录: "+p.RegisterScanDir)
+		}
+	}
 	if p.ActivateAfter && p.Target != nil {
 		rep.Progress(96, "正在激活安装...")
 		if err := e.activateInstallation(ctx, *p.Target, rep); err != nil {

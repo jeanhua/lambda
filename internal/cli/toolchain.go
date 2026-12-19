@@ -139,6 +139,7 @@ func newVersionsCommand(env *cliEnv) *cobra.Command {
 
 func newInstallCommand(env *cliEnv) *cobra.Command {
 	var activate bool
+	var installRoot string
 	cmd := &cobra.Command{
 		Use:   "install <provider> [version]",
 		Short: "安装指定工具链版本（先生成可预览方案）",
@@ -153,9 +154,10 @@ func newInstallCommand(env *cliEnv) *cobra.Command {
 				version = args[1]
 			}
 			plan, err := a.Engine.PlanInstall(cmd.Context(), domain.InstallRequest{
-				Provider: args[0],
-				Version:  version,
-				Activate: activate,
+				Provider:    args[0],
+				Version:     version,
+				Activate:    activate,
+				InstallRoot: installRoot,
 			})
 			if err != nil {
 				return err
@@ -164,6 +166,7 @@ func newInstallCommand(env *cliEnv) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&activate, "activate", false, "安装成功后立即激活该版本")
+	cmd.Flags().StringVar(&installRoot, "install-root", "", "自定义安装根目录（留空使用 Lambda 托管目录）")
 	return cmd
 }
 

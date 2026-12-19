@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -156,6 +157,62 @@ func TestRuntimeEnvPrecedenceAndSelections(t *testing.T) {
 	rt.SetSelected("b", domain.Installation{ID: "b:1"})
 	if got := rt.Getenv("LAMBDA_TEST_KEY"); got != "os-value" {
 		t.Fatalf("selection without activation should not change env, got %q", got)
+	}
+}
+
+func TestResolveInstallRoot(t *testing.T) {
+	root := t.TempDir()
+	paths := Paths{
+		Home:          filepath.Join(root, "home"),
+		ConfigDir:     filepath.Join(root, "config"),
+		DataDir:       filepath.Join(root, "data"),
+		CacheDir:      filepath.Join(root, "cache"),
+		ManagedDir:    filepath.Join(root, "data", "toolchains"),
+		DownloadsDir:  filepath.Join(root, "cache", "downloads"),
+		SnapshotsDir:  filepath.Join(root, "data", "snapshots"),
+		QuarantineDir: filepath.Join(root, "data", "quarantine"),
+		TasksDir:      filepath.Join(root, "data", "tasks"),
+	}
+	rt := NewRuntime(paths, nil, nil, "test")
+	defaultRoot := filepath.Join(paths.ManagedDir, "go")
+
+	if got, custom, err := ResolveInstallRoot(rt, "", defaultRoot); err != nil || custom || got != filepath.Clean(defaultRoot) {
+		t.Fatalf("blank root = %q custom=%v err=%v", got, custom, err)
+	}
+	if got, custom, err := ResolveInstallRoot(rt, "  "+defaultRoot+string(filepath.Separator)+"  ", defaultRoot); err != nil || custom || got != filepath.Clean(defaultRoot) {
+		t.Fatalf("default root = %q custom=%v err=%v", got, custom, err)
+	}
+
+	customDir := filepath.Join(root, "custom", "go")
+	if got, custom, err := ResolveInstallRoot(rt, customDir, defaultRoot); err != nil || !custom || got != filepath.Clean(customDir) {
+		t.Fatalf("custom root = %q custom=%v err=%v", got, custom, err)
+	}
+
+	filePath := filepath.Join(root, "file.txt")
+	if err := os.WriteFile(filePath, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rootPath := filepath.VolumeName(root) + string(filepath.Separator)
+	cases := []struct {
+		name      string
+		requested string
+	}{
+		{"relative", filepath.Join("relative", "go")},
+		{"volume root", rootPath},
+		{"protected home", paths.Home},
+		{"protected data", paths.DataDir},
+		{"protected managed", paths.ManagedDir},
+		{"protected cache", paths.CacheDir},
+		{"file", filePath},
+		{"nested in default", filepath.Join(defaultRoot, "custom")},
+	}
+	for _, tc := range cases {
+		if _, _, err := ResolveInstallRoot(rt, tc.requested, defaultRoot); err == nil {
+			t.Errorf("%s: expected error for %q", tc.name, tc.requested)
+		}
+	}
+	if warning := CustomInstallRootWarning(customDir); !strings.Contains(warning, customDir) || !strings.Contains(warning, "手动清理") {
+		t.Fatalf("unexpected warning: %s", warning)
 	}
 }
 

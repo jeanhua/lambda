@@ -131,6 +131,62 @@ func TestMavenInstallPlanAndApplySHA512Fallback(t *testing.T) {
 	}
 }
 
+func TestMavenInstallCustomRoot(t *testing.T) {
+	rt, _ := newTestRuntime(t, &fakeExecutor{})
+	rt.GOOS = "windows"
+	rt.GOARCH = "amd64"
+	version := "3.9.9"
+	filename := "apache-maven-3.9.9-bin.zip"
+	archive := makeZipBytes(t, map[string]string{"apache-maven-3.9.9/bin/mvn.cmd": "fake-mvn-cmd"})
+	digest := sha512Hex(archive)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/metadata.xml":
+			_, _ = fmt.Fprintf(w, `<metadata><versioning><versions><version>%s</version></versions></versioning></metadata>`, version)
+		case "/archive/maven/maven-3/3.9.9/binaries/" + filename + ".sha512":
+			_, _ = w.Write([]byte(digest + "\n"))
+		case "/archive/maven/maven-3/3.9.9/binaries/" + filename:
+			_, _ = w.Write(archive)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	rt.HTTP = srv.Client()
+	p := NewMaven()
+	p.BaseURL = srv.URL + "/metadata.xml"
+	p.DistBaseURL = srv.URL + "/dist"
+	p.ArchiveBaseURL = srv.URL + "/archive"
+	customRoot := filepath.Join(t.TempDir(), "custom-maven")
+	targetDir := filepath.Join(customRoot, version)
+
+	plan, err := p.PlanInstall(context.Background(), rt, domain.InstallRequest{Provider: "maven", Version: version, InstallRoot: customRoot})
+	if err != nil {
+		t.Fatalf("PlanInstall: %v", err)
+	}
+	if plan.Target == nil || plan.Target.Path != targetDir || plan.Target.Managed {
+		t.Fatalf("target = %+v", plan.Target)
+	}
+	if plan.RegisterScanDir != customRoot {
+		t.Errorf("RegisterScanDir = %q, want %q", plan.RegisterScanDir, customRoot)
+	}
+	if !strings.Contains(strings.Join(plan.Warnings, "\n"), customRoot) {
+		t.Errorf("Warnings missing custom root note: %v", plan.Warnings)
+	}
+	if _, err := os.Stat(customRoot); !os.IsNotExist(err) {
+		t.Fatalf("planning must not create custom root: %v", err)
+	}
+	if _, err := plan.Apply(context.Background(), planner.NopReporter{}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(targetDir, "bin", "mvn.cmd")); err != nil || string(data) != "fake-mvn-cmd" {
+		t.Errorf("installed mvn.cmd = (%q, %v)", string(data), err)
+	}
+	if _, err := os.Stat(filepath.Join(rt.Paths.ManagedDir, "maven")); !os.IsNotExist(err) {
+		t.Errorf("managed provider root should not be created for custom install: %v", err)
+	}
+}
+
 func TestMavenChecksumMismatchCleansUp(t *testing.T) {
 	exec := &fakeExecutor{}
 	rt, _ := newTestRuntime(t, exec)
