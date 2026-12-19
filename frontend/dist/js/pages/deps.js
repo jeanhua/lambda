@@ -3,7 +3,7 @@
 
 import { html, toHtml } from '../html.js';
 import { icon } from '../icons.js';
-import { api, errorText } from '../api.js';
+import { api, errorText, onDepsEvent } from '../api.js';
 import {
   badge,
   emptyState,
@@ -568,7 +568,7 @@ export async function render(container, ctx) {
     }, 350);
   });
 
-  offDeps = api.onDepsEvent((rep) => {
+  offDeps = onDepsEvent((rep) => {
     if (!alive || !rep || scanning) return;
     report = rep;
     scanError = '';
