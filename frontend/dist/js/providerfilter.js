@@ -3,6 +3,7 @@
 // with `node --test`.
 
 import { providerName } from './format.js';
+import { t } from './i18n.js';
 
 export const PROVIDER_GROUP_LABELS = {
   toolchain: '语言工具链',
@@ -52,7 +53,7 @@ function matchesTokens(haystack, tokens) {
 }
 
 export function categoryLabel(category) {
-  return PROVIDER_GROUP_LABELS[category] || String(category || '其他');
+  return t(PROVIDER_GROUP_LABELS[category] || String(category || '其他'));
 }
 
 /**
@@ -186,7 +187,7 @@ export function groupConfigTargets(targets, query = '') {
   }
   return Array.from(buckets.entries()).map(([key, items]) => ({
     id: key === '__other__' ? '' : key,
-    label: key === '__other__' ? '其他' : (providerName(key) || key),
+    label: key === '__other__' ? t('其他') : (providerName(key) || key),
     targets: items,
   }));
 }

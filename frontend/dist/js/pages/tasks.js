@@ -28,6 +28,7 @@ import {
   snapshotTasks,
   subscribeTasks,
 } from '../taskstore.js';
+import { t } from '../i18n.js';
 
 const ACTIVE = new Set(['pending', 'running']);
 
@@ -62,7 +63,7 @@ export async function render(container, ctx) {
     <div class="split">
       <aside class="card">
         <div class="card-head">
-          <div class="card-title">${icon('tasks', 17)}<span>任务记录</span><span class="count-pill" data-task-count>0</span></div>
+          <div class="card-title">${icon('tasks', 17)}<span>${t('任务记录')}</span><span class="count-pill" data-task-count>0</span></div>
         </div>
         <div class="card-body" style="padding:8px 10px;border-bottom:1px solid var(--border)">
           <div class="row" style="gap:4px" data-task-filters></div>
@@ -99,10 +100,10 @@ export async function render(container, ctx) {
     countEl.textContent = String(all.length);
 
     const pills = [
-      ['all', '全部', counts.all],
-      ['active', '执行中', counts.active],
-      ['done', '成功', counts.done],
-      ['failed', '失败/取消', counts.failed],
+      ['all', t('全部'), counts.all],
+      ['active', t('执行中'), counts.active],
+      ['done', t('成功'), counts.done],
+      ['failed', t('失败/取消'), counts.failed],
     ];
     filtersEl.innerHTML = toHtml(html`
       ${pills.map(([id, label, count]) => html`
@@ -111,8 +112,8 @@ export async function render(container, ctx) {
     const prevScroll = listEl.scrollTop;
     if (entries.length === 0) {
       listEl.innerHTML = toHtml(html`${emptyState(
-        all.length === 0 ? '还没有任务' : '该分类下没有任务',
-        all.length === 0 ? '执行安装、升级、配置修改或清理操作后会在这里留下任务记录与日志。' : '切换上方筛选查看其他任务。',
+        all.length === 0 ? t('还没有任务') : t('该分类下没有任务'),
+        all.length === 0 ? t('执行安装、升级、配置修改或清理操作后会在这里留下任务记录与日志。') : t('切换上方筛选查看其他任务。'),
         'tasks',
       )}`);
     } else {
@@ -122,7 +123,7 @@ export async function render(container, ctx) {
           return html`
             <button class="task-item ${task.id === selectedId ? 'active' : ''}" type="button" data-task-id="${task.id}">
               <div class="task-item-top">
-                <span class="task-item-title">${task.title || '任务'}</span>
+                <span class="task-item-title">${task.title || t('任务')}</span>
                 ${badge(statusLabel(task.status), statusTone(task.status))}
               </div>
               <div class="task-item-sub">
@@ -141,14 +142,14 @@ export async function render(container, ctx) {
     if (!selectedId) {
       return html`
         <section class="card">
-          <div class="card-body">${emptyState('选择一个任务', '从左侧列表选择任务以查看执行进度、步骤详情与日志。', 'tasks')}</div>
+          <div class="card-body">${emptyState(t('选择一个任务'), t('从左侧列表选择任务以查看执行进度、步骤详情与日志。'), 'tasks')}</div>
         </section>`;
     }
     const entry = getTaskEntry(selectedId);
     if (!entry) {
       return html`
         <section class="card">
-          <div class="card-body">${emptyState('未找到该任务', failedDetail.has(selectedId) ? '任务记录可能已被清理或无法读取。' : '正在读取任务详情…', 'tasks')}</div>
+          <div class="card-body">${emptyState(t('未找到该任务'), failedDetail.has(selectedId) ? t('任务记录可能已被清理或无法读取。') : t('正在读取任务详情…'), 'tasks')}</div>
         </section>`;
     }
     const task = entry.task;
@@ -161,50 +162,50 @@ export async function render(container, ctx) {
           <div class="card-head">
             <div>
               <div class="card-title">
-                <span>${task.title || '任务'}</span>
+                <span>${task.title || t('任务')}</span>
                 ${badge(statusLabel(task.status), statusTone(task.status))}
               </div>
               <div class="card-sub">${operationLabel(task.kind)}${task.provider ? ` · ${providerName(task.provider)}` : ''}</div>
             </div>
             <div class="row">
-              ${task.planId ? html`<button class="btn btn-ghost btn-sm" type="button" data-action="view-plan">${icon('tasks', 14)}<span>查看方案</span></button>` : ''}
-              <button class="btn btn-ghost btn-sm" type="button" data-action="refresh-detail" ${loadingDetail ? 'disabled' : ''}>${icon('refresh', 14)}<span>刷新</span></button>
-              ${isActive ? html`<button class="btn btn-danger-ghost btn-sm" type="button" data-action="cancel-task">${icon('close', 14)}<span>取消任务</span></button>` : ''}
+              ${task.planId ? html`<button class="btn btn-ghost btn-sm" type="button" data-action="view-plan">${icon('tasks', 14)}<span>${t('查看方案')}</span></button>` : ''}
+              <button class="btn btn-ghost btn-sm" type="button" data-action="refresh-detail" ${loadingDetail ? 'disabled' : ''}>${icon('refresh', 14)}<span>${t('刷新')}</span></button>
+              ${isActive ? html`<button class="btn btn-danger-ghost btn-sm" type="button" data-action="cancel-task">${icon('close', 14)}<span>${t('取消任务')}</span></button>` : ''}
             </div>
           </div>
           <div class="card-body stack" style="gap:14px">
             <div class="stack" style="gap:6px">
               <div class="row-between" style="font-size:12.5px">
-                <span class="text-2">${task.message || (isActive ? '正在执行…' : statusLabel(task.status))}</span>
+                <span class="text-2">${task.message || (isActive ? t('正在执行…') : statusLabel(task.status))}</span>
                 <strong>${Math.max(0, Math.min(100, Math.round(Number(task.progress) || 0)))}%</strong>
               </div>
               ${progressBar(task.progress, task.status === 'failed' ? 'danger' : task.status === 'succeeded' ? 'ok' : 'brand')}
             </div>
-            ${task.error ? errorBanner(task.error, '任务失败') : ''}
+            ${task.error ? errorBanner(task.error, t('任务失败')) : ''}
             <div class="task-meta-grid">
-              <div class="detail-item"><div class="detail-key">任务 ID</div><div class="detail-val mono">${task.id}</div></div>
-              <div class="detail-item"><div class="detail-key">操作类型</div><div class="detail-val">${operationLabel(task.kind)} <span class="muted mono" style="font-size:11px">${task.kind || ''}</span></div></div>
-              <div class="detail-item"><div class="detail-key">工具链</div><div class="detail-val">${task.provider ? providerName(task.provider) : '—'}</div></div>
-              <div class="detail-item"><div class="detail-key">方案 ID</div><div class="detail-val mono">${task.planId || '—'}</div></div>
-              <div class="detail-item"><div class="detail-key">创建时间</div><div class="detail-val">${formatTime(task.createdAt, true)}</div></div>
-              <div class="detail-item"><div class="detail-key">开始时间</div><div class="detail-val">${task.startedAt ? formatTime(task.startedAt, true) : '—'}</div></div>
-              <div class="detail-item"><div class="detail-key">结束时间</div><div class="detail-val">${task.finishedAt ? formatTime(task.finishedAt, true) : '—'}</div></div>
-              <div class="detail-item"><div class="detail-key">当前状态</div><div class="detail-val">${statusLabel(task.status)}</div></div>
+              <div class="detail-item"><div class="detail-key">${t('任务 ID')}</div><div class="detail-val mono">${task.id}</div></div>
+              <div class="detail-item"><div class="detail-key">${t('操作类型')}</div><div class="detail-val">${operationLabel(task.kind)} <span class="muted mono" style="font-size:11px">${task.kind || ''}</span></div></div>
+              <div class="detail-item"><div class="detail-key">${t('工具链')}</div><div class="detail-val">${task.provider ? providerName(task.provider) : '—'}</div></div>
+              <div class="detail-item"><div class="detail-key">${t('方案 ID')}</div><div class="detail-val mono">${task.planId || '—'}</div></div>
+              <div class="detail-item"><div class="detail-key">${t('创建时间')}</div><div class="detail-val">${formatTime(task.createdAt, true)}</div></div>
+              <div class="detail-item"><div class="detail-key">${t('开始时间')}</div><div class="detail-val">${task.startedAt ? formatTime(task.startedAt, true) : '—'}</div></div>
+              <div class="detail-item"><div class="detail-key">${t('结束时间')}</div><div class="detail-val">${task.finishedAt ? formatTime(task.finishedAt, true) : '—'}</div></div>
+              <div class="detail-item"><div class="detail-key">${t('当前状态')}</div><div class="detail-val">${statusLabel(task.status)}</div></div>
             </div>
           </div>
         </section>
         <section class="card">
           <div class="card-head">
-            <div class="card-title">${icon('terminal', 17)}<span>执行日志</span><span class="count-pill">${logs.length}</span></div>
+            <div class="card-title">${icon('terminal', 17)}<span>${t('执行日志')}</span><span class="count-pill">${logs.length}</span></div>
             <div class="row">
-              ${isActive ? html`<span class="muted row" style="font-size:12px;gap:6px"><span class="spinner spinner-sm" aria-hidden="true"></span>实时更新</span>` : ''}
-              <button class="btn btn-ghost btn-sm" type="button" data-action="copy-logs">${icon('copy', 14)}<span>复制日志</span></button>
+              ${isActive ? html`<span class="muted row" style="font-size:12px;gap:6px"><span class="spinner spinner-sm" aria-hidden="true"></span>${t('实时更新')}</span>` : ''}
+              <button class="btn btn-ghost btn-sm" type="button" data-action="copy-logs">${icon('copy', 14)}<span>${t('复制日志')}</span></button>
             </div>
           </div>
           <div class="card-body" style="padding:12px">
             <div class="log-view" data-log-view>${logs.length > 0
               ? logs.map((line) => logLineHtml(line))
-              : html`<span class="log-empty">${loadingDetail ? '正在加载日志…' : '暂无日志输出'}</span>`}</div>
+              : html`<span class="log-empty">${loadingDetail ? t('正在加载日志…') : t('暂无日志输出')}</span>`}</div>
           </div>
         </section>
       </div>`;
@@ -240,7 +241,7 @@ export async function render(container, ctx) {
         // Avoid repeated error toasts for the same task.
         if (!failedDetail.has(`toast:${id}`)) {
           failedDetail.add(`toast:${id}`);
-          toastError(err, '读取任务详情失败');
+          toastError(err, t('读取任务详情失败'));
         }
       })
       .finally(() => {
@@ -299,10 +300,10 @@ export async function render(container, ctx) {
         actionBtn.disabled = true;
         try {
           const ok = await api.cancelTask(id);
-          if (ok) toast('已请求取消任务，正在等待任务停止…', 'info', 2800);
-          else toast('任务已结束或当前无法取消', 'warning', 2800);
+          if (ok) toast(t('已请求取消任务，正在等待任务停止…'), 'info', 2800);
+          else toast(t('任务已结束或当前无法取消'), 'warning', 2800);
         } catch (err) {
-          toastError(err, '取消任务失败');
+          toastError(err, t('取消任务失败'));
           actionBtn.disabled = false;
         }
         break;
@@ -322,7 +323,7 @@ export async function render(container, ctx) {
         try {
           await loadTaskDetail(id);
         } catch (err) {
-          toastError(err, '刷新任务详情失败');
+          toastError(err, t('刷新任务详情失败'));
         } finally {
           if (loadingDetailFor === id) loadingDetailFor = '';
           if (alive) update();
@@ -333,13 +334,13 @@ export async function render(container, ctx) {
         const entry = getTaskEntry(id);
         const text = (entry?.logs || []).join('\n');
         if (!text) {
-          toast('该任务暂无日志', 'info', 2200);
+          toast(t('该任务暂无日志'), 'info', 2200);
           break;
         }
         try {
-          await copyWithToast(text, '已复制任务日志');
+          await copyWithToast(text, t('已复制任务日志'));
         } catch (err) {
-          toastError(err, '复制日志失败');
+          toastError(err, t('复制日志失败'));
         }
         break;
       }

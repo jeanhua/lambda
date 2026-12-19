@@ -364,12 +364,49 @@ svg.icon {
   margin-top: 10px;
   padding: 12px 6px 2px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   color: var(--muted);
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
+}
+
+.sidebar-foot #sidebar-version {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.update-pill {
+  flex: 0 0 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 6px 9px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--brand-soft);
+  color: var(--brand-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, filter 0.16s ease;
+}
+
+.update-pill:hover {
+  border-color: var(--brand-text);
+  filter: brightness(1.06);
+}
+
+.update-pill:focus-visible {
+  outline: 2px solid var(--brand-text);
+  outline-offset: 1px;
 }
 
 .main-area {
@@ -2425,6 +2462,20 @@ body:has(.task-dock:not([hidden])) .page > .loading-block:only-child {
 .about-logo .brand-mark { width: 46px; height: 46px; }
 .about-logo h3 { font-size: 19px; font-weight: 650; letter-spacing: -0.015em; }
 .about-logo p { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+
+.update-notes {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 220px;
+  overflow: auto;
+}
 
 /* ---- Task dock ---------------------------------------------------------- */
 

@@ -24,6 +24,7 @@ import {
 } from '../format.js';
 import { filterConfigTargets, groupConfigTargets } from '../providerfilter.js';
 import { onTaskFinished } from '../taskstore.js';
+import { t } from '../i18n.js';
 
 export async function render(container, ctx) {
   let targets = [];
@@ -50,7 +51,7 @@ export async function render(container, ctx) {
 
   const currentTargetInfo = () => {
     if (configState?.target) return configState.target;
-    return targets.find((t) => t.id === selectedId) || null;
+    return targets.find((item) => item.id === selectedId) || null;
   };
   const fields = () => currentTargetInfo()?.fields || [];
   const fieldByKey = (key) => fields().find((f) => f.key === key);
@@ -68,8 +69,8 @@ export async function render(container, ctx) {
       const list = await api.configList();
       if (!alive) return;
       targets = Array.isArray(list) ? list : [];
-      if (!selectedId || !targets.some((t) => t.id === selectedId)) {
-        selectedId = ctx.param && targets.some((t) => t.id === ctx.param) ? ctx.param : (targets[0]?.id || '');
+      if (!selectedId || !targets.some((item) => item.id === selectedId)) {
+        selectedId = ctx.param && targets.some((item) => item.id === ctx.param) ? ctx.param : (targets[0]?.id || '');
       }
     } catch (err) {
       if (!alive) return;
@@ -152,19 +153,19 @@ export async function render(container, ctx) {
 
   function openExportModal() {
     const modal = openModal({
-      title: '导出配置',
+      title: t('导出配置'),
       size: 'lg',
       body: html`
         <div class="row-between">
-          <label class="checkbox"><input type="checkbox" data-export-secrets><span>包含敏感字段（令牌、密码等）</span></label>
-          <span class="muted" style="font-size:12px">默认导出会留空所有敏感值，可安全分享或归档。</span>
+          <label class="checkbox"><input type="checkbox" data-export-secrets><span>${t('包含敏感字段（令牌、密码等）')}</span></label>
+          <span class="muted" style="font-size:12px">${t('敏感值默认留空。')}</span>
         </div>
         <div data-export-error></div>
-        <textarea class="textarea" data-export-text readonly style="min-height:260px" placeholder="正在生成导出内容…"></textarea>`,
+        <textarea class="textarea" data-export-text readonly style="min-height:260px" placeholder="${t('正在生成导出内容…')}"></textarea>`,
       footer: html`
-        <button class="btn btn-ghost" type="button" data-modal-close>关闭</button>
-        <button class="btn btn-ghost" type="button" data-export-copy>${icon('copy', 15)}<span>复制 JSON</span></button>
-        <button class="btn btn-primary" type="button" data-export-save>${icon('save', 15)}<span>保存到文件…</span></button>`,
+        <button class="btn btn-ghost" type="button" data-modal-close>${t('关闭')}</button>
+        <button class="btn btn-ghost" type="button" data-export-copy>${icon('copy', 15)}<span>${t('复制 JSON')}</span></button>
+        <button class="btn btn-primary" type="button" data-export-save>${icon('save', 15)}<span>${t('保存到文件…')}</span></button>`,
     });
     const secretsBox = modal.bodyEl.querySelector('[data-export-secrets]');
     const errorEl = modal.bodyEl.querySelector('[data-export-error]');
@@ -178,7 +179,7 @@ export async function render(container, ctx) {
       const mySeq = ++seq;
       errorEl.innerHTML = '';
       textEl.value = '';
-      textEl.placeholder = '正在生成导出内容…';
+      textEl.placeholder = t('正在生成导出内容…');
       try {
         const text = await api.configExportText(includeSecrets);
         if (mySeq !== seq) return;
@@ -186,7 +187,7 @@ export async function render(container, ctx) {
         textEl.placeholder = '';
       } catch (err) {
         if (mySeq !== seq) return;
-        errorEl.innerHTML = toHtml(errorBanner(errorText(err), '导出失败'));
+        errorEl.innerHTML = toHtml(errorBanner(errorText(err), t('导出失败')));
       }
     }
 
@@ -196,22 +197,22 @@ export async function render(container, ctx) {
     });
     copyBtn.addEventListener('click', async () => {
       if (!textEl.value) {
-        toast('暂无可复制的导出内容', 'warning');
+        toast(t('暂无可复制的导出内容'), 'warning');
         return;
       }
-      await copyWithToast(textEl.value, '已复制导出内容');
+      await copyWithToast(textEl.value, t('已复制导出内容'));
     });
     saveBtn.addEventListener('click', async () => {
       if (!textEl.value) {
-        toast('暂无可保存的导出内容', 'warning');
+        toast(t('暂无可保存的导出内容'), 'warning');
         return;
       }
       const content = textEl.value;
-      await runAction(saveBtn, '保存中…', async () => {
+      await runAction(saveBtn, t('保存中…'), async () => {
         const path = await api.saveTextFile(includeSecrets ? 'lambda-config-export-secrets.json' : 'lambda-config-export.json', content);
-        if (path) toast(`已保存到 ${path}`, 'success', 3600);
-        else toast('已取消保存', 'info', 2200);
-      }, { errorPrefix: '保存文件失败' });
+        if (path) toast(t('已保存到 {path}', { path }), 'success', 3600);
+        else toast(t('已取消保存'), 'info', 2200);
+      }, { errorPrefix: t('保存文件失败') });
     });
 
     loadExport();
@@ -219,19 +220,19 @@ export async function render(container, ctx) {
 
   function openImportModal() {
     const modal = openModal({
-      title: '导入配置',
+      title: t('导入配置'),
       size: 'lg',
       body: html`
-        ${infoBanner('粘贴或读取之前导出的 Lambda 配置 JSON。导入只会应用本机已存在的配置目标；未知目标会在方案中提示。', 'info', 'upload')}
+        ${infoBanner(t('粘贴或读取之前导出的配置 JSON，导入前可先预览方案。'), 'info', 'upload')}
         <div class="row-between">
-          <span class="muted" style="font-size:12.5px">支持读取导出的 lambda-config-export.json 文本文件</span>
-          <button class="btn btn-ghost btn-sm" type="button" data-import-file>${icon('folder', 14)}<span>从文件读取…</span></button>
+          <span class="muted" style="font-size:12.5px">${t('支持读取导出的 lambda-config-export.json 文本文件')}</span>
+          <button class="btn btn-ghost btn-sm" type="button" data-import-file>${icon('folder', 14)}<span>${t('从文件读取…')}</span></button>
         </div>
         <textarea class="textarea" data-import-text spellcheck="false" style="min-height:220px" placeholder='{"schemaVersion": 1, "targets": [...]}'></textarea>
         <div data-import-error></div>`,
       footer: html`
-        <button class="btn btn-ghost" type="button" data-modal-close>取消</button>
-        <button class="btn btn-primary" type="button" data-import-plan>${icon('play', 15)}<span>生成导入方案</span></button>`,
+        <button class="btn btn-ghost" type="button" data-modal-close>${t('取消')}</button>
+        <button class="btn btn-primary" type="button" data-import-plan>${icon('play', 15)}<span>${t('生成导入方案')}</span></button>`,
     });
     const textEl = modal.bodyEl.querySelector('[data-import-text]');
     const errorEl = modal.bodyEl.querySelector('[data-import-error]');
@@ -239,30 +240,30 @@ export async function render(container, ctx) {
     const planBtn = modal.footEl.querySelector('[data-import-plan]');
 
     fileBtn.addEventListener('click', async () => {
-      await runAction(fileBtn, '读取中…', async () => {
-        const content = await api.pickTextFile('选择配置导出文件');
+      await runAction(fileBtn, t('读取中…'), async () => {
+        const content = await api.pickTextFile(t('选择配置导出文件'));
         if (content) {
           textEl.value = content;
           errorEl.innerHTML = '';
-          toast('已读取文件内容', 'success', 2000);
+          toast(t('已读取文件内容'), 'success', 2000);
         } else {
-          toast('已取消选择', 'info', 1800);
+          toast(t('已取消选择'), 'info', 1800);
         }
-      }, { errorPrefix: '读取文件失败' });
+      }, { errorPrefix: t('读取文件失败') });
     });
 
     planBtn.addEventListener('click', async () => {
       const text = textEl.value || '';
       if (!text.trim()) {
-        errorEl.innerHTML = toHtml(html`${errorBanner('请先粘贴配置 JSON 或从文件读取。', '缺少导入内容')}`);
+        errorEl.innerHTML = toHtml(html`${errorBanner(t('请先粘贴配置 JSON 或从文件读取。'), t('缺少导入内容'))}`);
         textEl.focus();
         return;
       }
       errorEl.innerHTML = '';
       let plan = null;
-      await runAction(planBtn, '生成方案中…', async () => {
+      await runAction(planBtn, t('生成方案中…'), async () => {
         plan = await api.planConfigImportText(text);
-      }, { errorPrefix: '生成导入方案失败' });
+      }, { errorPrefix: t('生成导入方案失败') });
       if (plan) {
         modal.close('planned');
         showPlan(plan);
@@ -324,22 +325,22 @@ export async function render(container, ctx) {
       return html`
         <div class="target-list-empty">
           <div class="empty-icon">${icon('search', 22)}</div>
-          <div class="empty-title">没有匹配的配置目标</div>
-          <div class="empty-desc">没有找到与“${targetQuery.trim()}”匹配的配置，试试工具名或配置项（如 registry、mirror）。</div>
-          <button class="btn btn-ghost btn-sm" type="button" data-action="clear-config-search">${icon('close', 14)}<span>清空搜索</span></button>
+          <div class="empty-title">${t('没有匹配的配置目标')}</div>
+          <div class="empty-desc">${t('没有找到与“{query}”匹配的配置，试试工具名或配置项（如 registry、mirror）。', { query: targetQuery.trim() })}</div>
+          <button class="btn btn-ghost btn-sm" type="button" data-action="clear-config-search">${icon('close', 14)}<span>${t('清空搜索')}</span></button>
         </div>`;
     }
     return html`${groups.map((group) => html`
       <div class="target-group">
         <div class="target-group-label"><span>${group.label}</span><span class="count-pill">${group.targets.length}</span></div>
-        ${group.targets.map((t) => {
-          const pname = providerName(t.provider) || (t.provider ? String(t.provider) : '');
-          const meta = pname ? `${pname} · ${t.id}` : String(t.id || '');
+        ${group.targets.map((item) => {
+          const pname = providerName(item.provider) || (item.provider ? String(item.provider) : '');
+          const meta = pname ? `${pname} · ${item.id}` : String(item.id || '');
           return html`
-            <button class="target-item ${t.id === selectedId ? 'active' : ''}" type="button" data-target="${t.id}" aria-current="${t.id === selectedId ? 'true' : 'false'}">
-              <span class="target-item-name">${t.name || t.id}${t.id === selectedId ? html` <span class="dot dot-ok"></span>` : ''}</span>
+            <button class="target-item ${item.id === selectedId ? 'active' : ''}" type="button" data-target="${item.id}" aria-current="${item.id === selectedId ? 'true' : 'false'}">
+              <span class="target-item-name">${item.name || item.id}${item.id === selectedId ? html` <span class="dot dot-ok"></span>` : ''}</span>
               <span class="target-item-sub">${meta}</span>
-              ${t.path ? html`<span class="target-item-sub">${t.path}</span>` : ''}
+              ${item.path ? html`<span class="target-item-sub">${item.path}</span>` : ''}
             </button>`;
         })}
       </div>`)}`;
@@ -383,22 +384,22 @@ export async function render(container, ctx) {
     const value = String(formValues[key] ?? '');
     const dirty = value !== String(initialValues[key] ?? '');
     const origin = configState?.origins?.[key] || '';
-    const placeholder = field.placeholder || (field.sensitive ? '未设置（留空保持不变）' : '未设置');
+    const placeholder = field.placeholder || (field.sensitive ? t('未设置（留空保持不变）') : t('未设置'));
     let control;
     if (field.type === 'bool') {
       const known = ['', 'true', 'false'].includes(value);
       control = html`
         <select class="select" data-field="${key}">
-          <option value="" ${value === '' ? 'selected' : ''}>未设置</option>
-          <option value="true" ${value === 'true' ? 'selected' : ''}>启用（true）</option>
-          <option value="false" ${value === 'false' ? 'selected' : ''}>禁用（false）</option>
+          <option value="" ${value === '' ? 'selected' : ''}>${t('未设置')}</option>
+          <option value="true" ${value === 'true' ? 'selected' : ''}>${t('启用（true）')}</option>
+          <option value="false" ${value === 'false' ? 'selected' : ''}>${t('禁用（false）')}</option>
           ${!known ? html`<option value="${value}" selected>${value}</option>` : ''}
         </select>`;
     } else if (field.sensitive) {
       control = html`
         <div class="input-with-btn">
           <input class="input" type="password" data-field="${key}" value="${value}" placeholder="${placeholder}" autocomplete="off" spellcheck="false">
-          <button class="icon-btn" type="button" data-toggle-secret="${key}" title="显示 / 隐藏" aria-label="显示或隐藏敏感字段">${icon('eye', 15)}</button>
+          <button class="icon-btn" type="button" data-toggle-secret="${key}" title="${t('显示 / 隐藏')}" aria-label="${t('显示或隐藏敏感字段')}">${icon('eye', 15)}</button>
         </div>`;
     } else {
       control = html`<input class="input" type="text" data-field="${key}" value="${value}" placeholder="${placeholder}" autocomplete="off" spellcheck="false">`;
@@ -407,10 +408,10 @@ export async function render(container, ctx) {
       <div class="field" data-field-wrap="${key}">
         <div class="field-label">
           <span>${field.label || key}</span>
-          ${field.required ? html`<span class="req" title="必填">*</span>` : ''}
-          ${field.sensitive ? html`<span class="tag tag-muted">敏感</span>` : ''}
-          ${origin ? html`<span class="tag tag-muted" title="当前值来源">${origin}</span>` : ''}
-          <span class="tag tag-warning" data-dirty-for="${key}" ${dirty ? '' : 'hidden'}>已修改</span>
+          ${field.required ? html`<span class="req" title="${t('必填')}">*</span>` : ''}
+          ${field.sensitive ? html`<span class="tag tag-muted">${t('敏感')}</span>` : ''}
+          ${origin ? html`<span class="tag tag-muted" title="${t('当前值来源')}">${origin}</span>` : ''}
+          <span class="tag tag-warning" data-dirty-for="${key}" ${dirty ? '' : 'hidden'}>${t('已修改')}</span>
         </div>
         ${control}
         ${field.description ? html`<div class="field-desc">${field.description}</div>` : ''}
@@ -419,12 +420,12 @@ export async function render(container, ctx) {
   }
 
   function testResultHtml() {
-    if (testError) return errorBanner(testError, '连通性测试失败');
+    if (testError) return errorBanner(testError, t('连通性测试失败'));
     if (!testResult) return '';
     const ok = !!testResult.reachable;
     return html`
       <div class="connectivity-result">
-        ${badge(ok ? '连接正常' : '无法连接', ok ? 'ok' : 'danger', ok ? 'check' : 'alert')}
+        ${badge(ok ? t('连接正常') : t('无法连接'), ok ? 'ok' : 'danger', ok ? 'check' : 'alert')}
         ${testResult.endpoint ? html`<span class="mono break">${testResult.endpoint}</span>` : ''}
         ${testResult.statusCode ? html`<span class="tag tag-muted">HTTP ${testResult.statusCode}</span>` : ''}
         ${testResult.latencyMs > 0 ? html`<span class="tag tag-muted">${testResult.latencyMs} ms</span>` : ''}
@@ -442,8 +443,8 @@ export async function render(container, ctx) {
       <section class="card">
         <div class="card-head">
           <div>
-            <div class="card-title">${icon('config', 17)}<span>镜像预设</span><span class="count-pill">${presets.length}</span></div>
-            <div class="card-sub">点击预设即可预览将要写入的更改；应用前会自动备份当前配置。</div>
+            <div class="card-title">${icon('config', 17)}<span>${t('镜像预设')}</span><span class="count-pill">${presets.length}</span></div>
+            <div class="card-sub">${t('点击预设可预览更改，应用前自动备份。')}</div>
           </div>
         </div>
         <div class="card-body">
@@ -452,8 +453,8 @@ export async function render(container, ctx) {
               <button class="preset-card ${active === p.id ? 'active' : ''}" type="button" data-preset="${p.id}">
                 <span class="preset-card-name">
                   <span>${p.name || p.id}</span>
-                  ${p.recommended ? badge('推荐', 'ok') : ''}
-                  ${active === p.id ? badge('当前生效', 'brand') : ''}
+                  ${p.recommended ? badge(t('推荐'), 'ok') : ''}
+                  ${active === p.id ? badge(t('当前生效'), 'brand') : ''}
                 </span>
                 ${p.description ? html`<span class="preset-card-desc">${p.description}</span>` : ''}
                 <span class="preset-card-desc mono" style="font-size:11px">${Object.entries(p.values || {}).map(([k, v]) => `${k}=${v}`).join(' · ')}</span>
@@ -466,17 +467,17 @@ export async function render(container, ctx) {
   function renderTargetState() {
     if (loadingState) {
       return html`
-        <section class="card"><div class="card-body">${loadingBlock('正在读取配置状态…')}</div></section>`;
+        <section class="card"><div class="card-body">${loadingBlock(t('正在读取配置状态…'))}</div></section>`;
     }
     if (stateError) {
       return html`
         <section class="card">
-          <div class="card-body">${errorBanner(stateError, '读取配置失败')}</div>
-          <div class="card-foot"><span></span><button class="btn btn-ghost btn-sm" type="button" data-action="reload-current">${icon('refresh', 14)}<span>重试</span></button></div>
+          <div class="card-body">${errorBanner(stateError, t('读取配置失败'))}</div>
+          <div class="card-foot"><span></span><button class="btn btn-ghost btn-sm" type="button" data-action="reload-current">${icon('refresh', 14)}<span>${t('重试')}</span></button></div>
         </section>`;
     }
     if (!configState) {
-      return html`<section class="card"><div class="card-body">${emptyState('请选择一个配置目标', '从左侧列表选择要管理的工具链配置。', 'config')}</div></section>`;
+      return html`<section class="card"><div class="card-body">${emptyState(t('请选择一个配置目标'), t('从左侧列表选择要管理的工具链配置。'), 'config')}</div></section>`;
     }
     const state = configState;
     const target = state.target;
@@ -491,17 +492,17 @@ export async function render(container, ctx) {
           <div>
             <div class="card-title">
               <span>${target.name || target.id}</span>
-              ${state.exists ? badge('配置文件已存在', 'ok') : badge('尚未创建', 'muted')}
-              ${state.activePreset ? badge(`当前预设：${presetName}`, 'brand') : ''}
+              ${state.exists ? badge(t('配置文件已存在'), 'ok') : badge(t('尚未创建'), 'muted')}
+              ${state.activePreset ? badge(t('当前预设：{name}', { name: presetName }), 'brand') : ''}
             </div>
             <div class="card-sub">${target.description || ''}</div>
             ${target.path ? html`
               <div class="row" style="margin-top:8px">
                 <code class="path-code">${target.path}</code>
-                <button class="icon-btn btn-sm" type="button" data-copy-text="${target.path}" title="复制路径" aria-label="复制路径">${icon('copy', 14)}</button>
+                <button class="icon-btn btn-sm" type="button" data-copy-text="${target.path}" title="${t('复制路径')}" aria-label="${t('复制路径')}">${icon('copy', 14)}</button>
               </div>` : ''}
           </div>
-          <button class="btn btn-ghost btn-sm" type="button" data-action="reload-current">${icon('refresh', 14)}<span>刷新</span></button>
+          <button class="btn btn-ghost btn-sm" type="button" data-action="reload-current">${icon('refresh', 14)}<span>${t('刷新')}</span></button>
         </div>
         ${(state.warnings || []).length > 0 || (target.notes || []).length > 0 ? html`
           <div class="card-body stack" style="gap:10px;padding-top:0">
@@ -509,7 +510,7 @@ export async function render(container, ctx) {
               <div class="banner banner-warning">
                 <span class="banner-icon">${icon('alert', 18)}</span>
                 <div class="banner-body">
-                  <div class="banner-title">注意事项</div>
+                  <div class="banner-title">${t('注意事项')}</div>
                   <ul class="banner-list">${state.warnings.map((w) => html`<li>${w}</li>`)}</ul>
                 </div>
               </div>` : ''}
@@ -523,28 +524,28 @@ export async function render(container, ctx) {
       <section class="card">
         <div class="card-head">
           <div>
-            <div class="card-title">${icon('config', 17)}<span>自定义参数</span></div>
-            <div class="card-sub">修改字段后生成方案预览；未列出的字段与文件注释会原样保留。</div>
+            <div class="card-title">${icon('config', 17)}<span>${t('自定义参数')}</span></div>
+            <div class="card-sub">${t('未列出的字段与注释会原样保留。')}</div>
           </div>
-          <span class="tag tag-warning" data-dirty-count ${dirtyCount > 0 ? '' : 'hidden'}>${dirtyCount} 项已修改</span>
+          <span class="tag tag-warning" data-dirty-count ${dirtyCount > 0 ? '' : 'hidden'}>${t('{n} 项已修改', { n: dirtyCount })}</span>
         </div>
         <div class="card-body stack" style="gap:14px">
           ${fieldList.length > 0 ? html`
-            <div class="form-grid">${fieldList.map((f) => fieldControl(f))}</div>` : emptyState('该配置目标没有可编辑的字段', '可通过预设或导入功能应用配置。', 'config')}
+            <div class="form-grid">${fieldList.map((f) => fieldControl(f))}</div>` : emptyState(t('该配置目标没有可编辑的字段'), t('可通过预设或导入功能应用配置。'), 'config')}
 
           <div class="row-between">
             <div class="row">
               <button class="btn btn-ghost btn-sm" type="button" data-action="test-config" ${testing ? 'disabled' : ''}>
                 ${testing
-                  ? html`<span class="spinner spinner-sm" aria-hidden="true"></span><span>测试中…</span>`
-                  : html`${icon('doctor', 15)}<span>测试连通性</span>`}
+                  ? html`<span class="spinner spinner-sm" aria-hidden="true"></span><span>${t('测试中…')}</span>`
+                  : html`${icon('doctor', 15)}<span>${t('测试连通性')}</span>`}
               </button>
-              <span class="muted" style="font-size:12px">使用当前表单中的值测试镜像是否可访问</span>
+              <span class="muted" style="font-size:12px">${t('使用当前表单的值测试连通性')}</span>
             </div>
             <div class="row">
-              <button class="btn btn-ghost" type="button" data-action="reset-form" ${dirtyCount === 0 ? 'disabled' : ''}>重置修改</button>
+              <button class="btn btn-ghost" type="button" data-action="reset-form" ${dirtyCount === 0 ? 'disabled' : ''}>${t('重置修改')}</button>
               <button class="btn btn-primary" type="button" data-action="apply-custom" ${dirtyCount === 0 || testing ? 'disabled' : ''}>
-                ${icon('play', 15)}<span>生成修改方案</span>
+                ${icon('play', 15)}<span>${t('生成修改方案')}</span>
               </button>
             </div>
           </div>
@@ -555,24 +556,24 @@ export async function render(container, ctx) {
       <section class="card">
         <div class="card-head">
           <div>
-            <div class="card-title">${icon('clock', 17)}<span>配置快照</span><span class="count-pill">${snapshots.length}</span></div>
-            <div class="card-sub">每次写入前自动保存；可随时恢复到任意历史版本。</div>
+            <div class="card-title">${icon('clock', 17)}<span>${t('配置快照')}</span><span class="count-pill">${snapshots.length}</span></div>
+            <div class="card-sub">${t('每次修改前自动备份，可随时恢复。')}</div>
           </div>
         </div>
         <div class="card-body">
-          ${snapshotsError ? errorBanner(snapshotsError, '读取快照失败') : ''}
+          ${snapshotsError ? errorBanner(snapshotsError, t('读取快照失败')) : ''}
           ${!snapshotsError && snapshots.length === 0
-            ? emptyState('暂无快照', '首次修改该配置时会自动创建备份。', 'clock')
+            ? emptyState(t('暂无快照'), t('首次修改该配置时会自动创建备份。'), 'clock')
             : snapshots.map((s) => html`
               <div class="snapshot-row">
                 <div class="snapshot-main">
                   <div class="row" style="gap:6px">
                     <span class="snapshot-time">${formatTime(s.createdAt, true)}</span>
-                    ${s.missing ? badge('当时文件不存在', 'muted') : badge(formatBytes(s.sizeBytes), 'muted')}
+                    ${s.missing ? badge(t('当时文件不存在'), 'muted') : badge(formatBytes(s.sizeBytes), 'muted')}
                   </div>
-                  <div class="snapshot-sub">${s.reason || '修改前自动备份'} · <span class="mono">${s.id}</span></div>
+                  <div class="snapshot-sub">${s.reason || t('修改前自动备份')} · <span class="mono">${s.id}</span></div>
                 </div>
-                <button class="btn btn-ghost btn-sm" type="button" data-action="restore-snapshot" data-id="${s.id}">${icon('refresh', 13)}<span>恢复</span></button>
+                <button class="btn btn-ghost btn-sm" type="button" data-action="restore-snapshot" data-id="${s.id}">${icon('refresh', 13)}<span>${t('恢复')}</span></button>
               </div>`)}
         </div>
       </section>`;
@@ -581,13 +582,13 @@ export async function render(container, ctx) {
   function renderAll() {
     if (!alive) return;
     if (loadingList) {
-      container.innerHTML = toHtml(html`${loadingBlock('正在加载配置目标…')}`);
+      container.innerHTML = toHtml(html`${loadingBlock(t('正在加载配置目标…'))}`);
       return;
     }
     if (listError) {
       container.innerHTML = toHtml(html`
-        ${errorBanner(listError, '加载配置目标失败')}
-        <div class="row" style="justify-content:center"><button class="btn btn-primary" type="button" data-action="reload-list">重试</button></div>`);
+        ${errorBanner(listError, t('加载配置目标失败'))}
+        <div class="row" style="justify-content:center"><button class="btn btn-primary" type="button" data-action="reload-list">${t('重试')}</button></div>`);
       return;
     }
 
@@ -600,26 +601,26 @@ export async function render(container, ctx) {
 
     container.innerHTML = toHtml(html`
       <div class="row-between">
-        <div class="muted" style="font-size:12.5px">配置修改前自动创建快照，可随时恢复；导出默认不包含敏感字段，可安全用于迁移。</div>
+        <div class="muted" style="font-size:12.5px">${t('修改前自动备份，可随时恢复；导出默认隐藏敏感字段。')}</div>
         <div class="row">
-          <button class="btn btn-ghost" type="button" data-action="export-config">${icon('upload', 15)}<span>导出配置</span></button>
-          <button class="btn btn-ghost" type="button" data-action="import-config">${icon('download', 15)}<span>导入配置</span></button>
+          <button class="btn btn-ghost" type="button" data-action="export-config">${icon('upload', 15)}<span>${t('导出配置')}</span></button>
+          <button class="btn btn-ghost" type="button" data-action="import-config">${icon('download', 15)}<span>${t('导入配置')}</span></button>
         </div>
       </div>
 
       ${targets.length === 0 ? html`
-        <section class="card"><div class="card-body">${emptyState('没有可管理的配置目标', '在“工具链”页或系统中检测到 npm、pnpm、Gradle、Cargo、Go 等工具后，这里会自动列出它们支持的镜像与参数配置。', 'config')}</div></section>` : html`
+        <section class="card"><div class="card-body">${emptyState(t('没有可管理的配置目标'), t('检测到 npm、pnpm、Gradle、Cargo、Go 等工具后，会自动列出可用配置。'), 'config')}</div></section>` : html`
         <div class="split">
-          <aside class="card config-sidebar" aria-label="配置目标">
+          <aside class="card config-sidebar" aria-label="${t('配置目标')}">
             <div class="card-head">
-              <div class="card-title">${icon('config', 17)}<span>配置目标</span><span class="count-pill" data-target-count>${filtering ? `${matchedCount}/${targets.length}` : targets.length}</span></div>
+              <div class="card-title">${icon('config', 17)}<span>${t('配置目标')}</span><span class="count-pill" data-target-count>${filtering ? `${matchedCount}/${targets.length}` : targets.length}</span></div>
             </div>
             <div class="config-sidebar-search">
               <div class="search-field ${hasValue ? 'has-value' : ''}">
                 <span class="search-icon">${icon('search', 15)}</span>
-                <input class="input input-sm search-input" type="search" value="${targetQuery}" placeholder="搜索配置目标…" data-config-search data-page-search autocomplete="off" spellcheck="false" aria-label="搜索配置目标">
+                <input class="input input-sm search-input" type="search" value="${targetQuery}" placeholder="${t('搜索配置目标…')}" data-config-search data-page-search autocomplete="off" spellcheck="false" aria-label="${t('搜索配置目标')}">
                 <kbd class="search-kbd" ${hasValue ? 'hidden' : ''}>Ctrl K</kbd>
-                <button class="icon-btn btn-sm search-clear" type="button" data-action="clear-config-search" data-clear-config-search title="清空搜索" aria-label="清空搜索" ${hasValue ? '' : 'hidden'}>${icon('close', 14)}</button>
+                <button class="icon-btn btn-sm search-clear" type="button" data-action="clear-config-search" data-clear-config-search title="${t('清空搜索')}" aria-label="${t('清空搜索')}" ${hasValue ? '' : 'hidden'}>${icon('close', 14)}</button>
               </div>
             </div>
             <div class="target-list" data-target-list>${targetListHtml()}</div>
@@ -646,7 +647,7 @@ export async function render(container, ctx) {
     const counter = container.querySelector('[data-dirty-count]');
     if (counter) {
       counter.hidden = count === 0;
-      counter.textContent = `${count} 项已修改`;
+      counter.textContent = t('{n} 项已修改', { n: count });
     }
     const applyBtn = container.querySelector('[data-action="apply-custom"]');
     if (applyBtn) applyBtn.disabled = count === 0 || testing;
@@ -673,7 +674,7 @@ export async function render(container, ctx) {
 
     const copyBtn = target.closest('[data-copy-text]');
     if (copyBtn) {
-      await copyWithToast(copyBtn.getAttribute('data-copy-text') || '', '已复制路径');
+      await copyWithToast(copyBtn.getAttribute('data-copy-text') || '', t('已复制路径'));
       return;
     }
 
@@ -685,7 +686,7 @@ export async function render(container, ctx) {
         const show = input.type === 'password';
         input.type = show ? 'text' : 'password';
         toggleSecret.innerHTML = toHtml(html`${icon(show ? 'eyeOff' : 'eye', 15)}`);
-        toggleSecret.title = show ? '隐藏' : '显示';
+        toggleSecret.title = show ? t('隐藏') : t('显示');
       }
       return;
     }
@@ -696,7 +697,7 @@ export async function render(container, ctx) {
       await runAction(presetBtn, '', async () => {
         const plan = await api.planConfigSet({ targetId: selectedId, presetId });
         showPlan(plan);
-      }, { errorPrefix: '生成方案失败' });
+      }, { errorPrefix: t('生成方案失败') });
       return;
     }
 
@@ -750,18 +751,18 @@ export async function render(container, ctx) {
         const values = {};
         for (const f of fields()) values[f.key] = String(formValues[f.key] ?? '');
         const targetId = selectedId;
-        await runAction(actionBtn, '生成方案中…', async () => {
+        await runAction(actionBtn, t('生成方案中…'), async () => {
           const plan = await api.planConfigSet({ targetId, values });
           showPlan(plan);
-        }, { errorPrefix: '生成方案失败' });
+        }, { errorPrefix: t('生成方案失败') });
         break;
       }
       case 'restore-snapshot': {
         const snapId = actionBtn.getAttribute('data-id') || '';
-        await runAction(actionBtn, '生成方案中…', async () => {
+        await runAction(actionBtn, t('生成方案中…'), async () => {
           const plan = await api.planRestoreSnapshot(snapId);
           showPlan(plan);
-        }, { errorPrefix: '生成恢复方案失败' });
+        }, { errorPrefix: t('生成恢复方案失败') });
         break;
       }
       default:

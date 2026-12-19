@@ -41,10 +41,10 @@ cmd/lambda-gui  ───┼─ internal/app (wires Paths, Store, Runtime, Regis
 
 - `internal/app/app.go`: single assembly point (`app.New`); CLI and GUI share it. Tests inject fake `core.Executor`, HTTP client, `platform.EnvApplier`, paths.
 - `internal/core`: `Provider` SPI + optional capability interfaces (`VersionLister`, `Installer`, `ConfigSource`, `StorageSource`, `PackageManager`, `Diagnoser`). Capabilities are derived from which interfaces a provider implements — do not implement empty stubs. `Runtime` carries paths, executor, HTTP client, env lookup (`Getenv` resolves overrides > active installation env > process env), download locks, clock.
-- `internal/providers/{golang,rust,node,java,cpp,buildtools,gittools}`: one package per domain; `internal/providers/all` is the only registration point. `Info().Category`/`Ecosystem` drive frontend sidebar grouping.
+- `internal/providers/{golang,rust,node,java,python,dotnet,cpp,buildtools,gittools}`: one package per domain; `internal/providers/all` is the only registration point. `Info().Category`/`Ecosystem` drive frontend sidebar grouping.
 - `internal/engine`: detection (`Scan`), plan lifecycle, activation, config, deps/storage cleanup, quarantine, cache relocation, doctor, tasks.
 - `internal/planner`: `Plan` (serializable metadata + in-memory `Apply` closure) and `Reporter`. Plan IDs live in engine memory only (bounded to last 100) and are invalid after restart.
-- Supporting packages: `domain` (all serializable DTOs), `config` (Target abstraction, presets, INI/YAML/TOML/XML/Gradle/go-env editors, HTTP test), `fetch` (size-limited HTTP, SHA-256/512 verification, safe archive extraction), `fsutil` (atomic write, safe delete, copy, measure), `platform` (paths via `LAMBDA_HOME`/`LAMBDA_USER_HOME`, exec with Windows `.cmd` handling, proxy discovery, user env modification via registry on Windows / shell rc blocks on Unix), `store` (`state.json`, config snapshots).
+- Supporting packages: `domain` (all serializable DTOs), `config` (Target abstraction, presets, INI/YAML/TOML/XML/Gradle/go-env editors, HTTP test), `fetch` (size-limited HTTP, SHA-256/512 verification, safe archive extraction), `fsutil` (atomic write, safe delete, copy, measure), `platform` (paths via `LAMBDA_HOME`/`LAMBDA_USER_HOME`, exec with Windows `.cmd` handling, proxy discovery, user env modification via registry on Windows / shell rc blocks on Unix), `store` (`state.json`, config snapshots), `update` (desktop self-update: semver compare, GitHub latest-release check, `SHA256SUMS` verification, download/extract/binary replacement/relaunch).
 
 ### Core operational model
 
@@ -59,8 +59,10 @@ cmd/lambda-gui  ───┼─ internal/app (wires Paths, Store, Runtime, Regis
 ### Frontend / GUI
 
 - Pure static HTML/CSS/ES modules in `frontend/dist/`, embedded via `frontend/embed.go` (`//go:embed all:dist`). No npm, bundler, framework, or build step; the only Node usage is optional unit tests in `frontend/tests/`. Do not introduce npm/runtime dependencies.
-- `cmd/lambda-gui/service.go` is the sole Wails-bound service (methods take `ctx context.Context` first, return `(T, error)`). Changing its exported signatures requires regenerating bindings with `make bindings` (requires `wails3`).
-- Escape all dynamic content; avoid unsafe `innerHTML` injection. Pure functions for formatting/filtering live in `format.js`, `versionfilter.js`, `providerfilter.js` so they can be unit-tested.
+- `cmd/lambda-gui/service.go` is the sole Wails-bound service (methods take `ctx context.Context` first, return `(T, error)`). Changing its exported signatures requires regenerating bindings with `make bindings` (requires `wails3`). Events: `lambda:task`, `lambda:deps`, `lambda:update`.
+- Desktop self-update: `GetAppUpdate`/`CheckAppUpdate`/`PlanAppUpdate` on the service; the plan (operation `app.update`) is registered via `Engine.PublishPlan`, and a succeeded `app.update` task makes the service relaunch the new binary and quit. Background check runs at startup (~1.5s) and every 6h. Release contract: asset `lambda-gui-<version>-<goos>-<goarch>.{zip|tar.gz}` containing `lambda-gui(.exe)`, plus `SHA256SUMS` in the release; only non-draft/non-prerelease releases are used. See `docs/RELEASING.md`.
+- Escape all dynamic content; avoid unsafe `innerHTML` injection. Pure functions for formatting/filtering live in `format.js`, `versionfilter.js`, `providerfilter.js`, `i18n.js` so they can be unit-tested.
+- UI i18n (`frontend/dist/js/i18n.js`): Chinese source strings are translation keys via `t('中文', { var })`; English dictionary `EN` is keyed by the same Chinese strings and must stay in sync (placeholder parity). `data-i18n` attributes handle static HTML. Locale mode (`system`/`zh-CN`/`en`) persists in `localStorage` under `lambda.localeMode`.
 - UI forms are schema-driven from `config.Target.Info.Fields`; adding a config target needs no UI change.
 
 ## Conventions
@@ -68,5 +70,5 @@ cmd/lambda-gui  ───┼─ internal/app (wires Paths, Store, Runtime, Regis
 - User-facing text (UI, CLI output, plan titles/steps/warnings, errors, logs) is Chinese-first and should stay clear and consistent.
 - Never leak tokens/passwords/full auth configs in logs, plans, errors, or DTOs.
 - Tests must be hermetic: use `t.TempDir()`, injected fake `core.Executor` / `platform.EnvApplier`, and `httptest.Server`; never access the real network, real user directories, registry, `~/.npmrc`, or PATH. Cover failure paths (conflict detection, rollback, protected-path rejection) when touching engine/core flows.
-- Adding a provider: create `internal/providers/<id>/` implementing `core.Provider` and needed optional interfaces, register in `internal/providers/all/all.go`, add tests, and update `README.md` support matrix and `CHANGELOG.md` `[Unreleased]`. See `docs/PROVIDERS.md` for full interface contracts and checklist; `docs/ARCHITECTURE.md` has deeper engine details.
+- Adding a provider: create `internal/providers/<id>/` implementing `core.Provider` and needed optional interfaces, register in `internal/providers/all/all.go`, add tests, and update `README.md` support matrix and `CHANGELOG.md` `[Unreleased]`. See `docs/PROVIDERS.md` for full interface contracts and checklist; `docs/ARCHITECTURE.md` has deeper engine details, `docs/DEVELOPMENT.md` covers dev setup/build flags.
 - Do not add unnecessary large dependencies; document any new dependency in `NOTICE`.

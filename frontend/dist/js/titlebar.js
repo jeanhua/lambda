@@ -3,6 +3,7 @@
 // the icon and tooltip stay in sync with OS shortcuts and snap gestures.
 
 import { Events } from '/wails/runtime.js';
+import { t } from './i18n.js';
 
 const STATE_EVENTS = [
   'common:WindowMaximise',
@@ -17,7 +18,7 @@ function setMaximised(ui, maximised) {
   const on = !!maximised;
   ui.root.dataset.windowMaximized = on ? 'true' : 'false';
   if (!ui.maxBtn) return;
-  const label = on ? '还原' : '最大化';
+  const label = t(on ? '还原' : '最大化');
   ui.maxBtn.title = label;
   ui.maxBtn.setAttribute('aria-label', label);
 }

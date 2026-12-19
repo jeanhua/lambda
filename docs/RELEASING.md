@@ -43,9 +43,9 @@ git push origin v0.1.0
    - 编译参数：`CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=<tag> -X main.commit=<sha> -X main.buildDate=<iso8601>"`；
    - 每个平台打包为 `.tar.gz`（Windows 为 `.zip`）。
 4. **build-gui**：在 Ubuntu runner 上使用 `CGO_ENABLED=0` 与 purego 纯 Go 后端交叉编译各平台 Wails 桌面端生产产物（`-tags production -trimpath -ldflags="-s -w ..."`；Linux 追加 `purego,gtk3`，macOS 追加 `purego`；Windows 追加 `-H windowsgui` 并自动内嵌仓库中的 `wails_windows_amd64.syso` 图标/清单/版本资源）：
-   - `lambda-gui-windows-amd64.exe`（zip）
-   - `lambda-gui-linux-amd64`（tar.gz；运行需要 GTK3 + WebKit2GTK 4.1 系统库）
-   - `lambda-gui-darwin-arm64`、`lambda-gui-darwin-amd64`（tar.gz）
+   - Windows：`lambda-gui-<version>-windows-amd64.zip`（内含 `lambda-gui.exe`）
+   - Linux：`lambda-gui-<version>-linux-amd64.tar.gz`（内含 `lambda-gui`；运行需要 GTK3 + WebKit2GTK 4.1 系统库）
+   - macOS：`lambda-gui-<version>-darwin-arm64.tar.gz`、`lambda-gui-<version>-darwin-amd64.tar.gz`
    - 产物均未签名、未公证，Windows/macOS 首次运行可能需要在系统设置中允许。
 5. **release**
    - 下载全部产物；
@@ -68,6 +68,16 @@ lambda-gui-0.1.0-darwin-arm64.tar.gz
 lambda-gui-0.1.0-darwin-amd64.tar.gz
 SHA256SUMS
 ```
+
+## 桌面端自动更新的发布契约
+
+桌面端通过 GitHub API `GET /repos/jeanhua/lambda/releases/latest` 获取最新版本，因此发布时需保持以下约定：
+
+- 自动更新只接受**正式 Release**（非 draft、非 prerelease）；预发布版本不会被自动更新选中。
+- 桌面端按 `lambda-gui-<version>-<goos>-<goarch>.zip`（Windows）或 `.tar.gz`（其他平台）选择更新包，其中 `<version>` 为标签去掉前缀 `v`；工作流中的产物命名必须保持不变。
+- 更新包必须包含可执行文件 `lambda-gui.exe`（Windows）或 `lambda-gui`（其他平台），可在压缩包根目录或子目录中。
+- Release 必须附带 `SHA256SUMS`，且其中包含对应更新包的 SHA-256 记录；缺少校验文件或条目时桌面端会拒绝自动更新并提示手动下载。
+- 更新下载复用 `internal/fetch`，自动遵循系统代理与 `LAMBDA_GITHUB_PROXY` 镜像配置。
 
 ## 本地复现构建
 

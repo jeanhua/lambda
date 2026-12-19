@@ -41,6 +41,15 @@ export function CancelTask(taskID) {
 }
 
 /**
+ * CheckAppUpdate queries GitHub Releases for a newer app version and emits the
+ * result through the "lambda:update" event.
+ * @returns {$CancellablePromise<any>}
+ */
+export function CheckAppUpdate() {
+    return $Call.ByID(759704779);
+}
+
+/**
  * CheckUpdates checks all providers with an installation for newer versions.
  * @returns {$CancellablePromise<domain$0.UpdateReport>}
  */
@@ -158,6 +167,14 @@ export function PlanDoctorFix(findingIDs) {
 }
 
 /**
+ * GetAppUpdate returns the latest cached update check result.
+ * @returns {$CancellablePromise<any>}
+ */
+export function GetAppUpdate() {
+    return $Call.ByID(383361787);
+}
+
+/**
  * GetInfo returns application and host metadata.
  * @returns {$CancellablePromise<domain$0.AppInfo>}
  */
@@ -268,6 +285,17 @@ export function PickTextFile(title) {
  */
 export function PlanActivate(provider, installationID) {
     return $Call.ByID(2625404563, provider, installationID).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType12($result);
+    }));
+}
+
+/**
+ * PlanAppUpdate builds a plan to download, verify and replace the running
+ * executable with the latest release. Applying the plan restarts the app.
+ * @returns {$CancellablePromise<domain$0.Plan>}
+ */
+export function PlanAppUpdate() {
+    return $Call.ByID(4139111200).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType12($result);
     }));
 }

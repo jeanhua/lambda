@@ -157,6 +157,21 @@ type UpdateReport struct {
 	Items     []UpdateInfo `json:"items"`
 }
 
+// AppUpdateInfo describes the latest available release of the desktop app
+// compared with the running version.
+type AppUpdateInfo struct {
+	CurrentVersion  string     `json:"currentVersion"`
+	LatestVersion   string     `json:"latestVersion,omitempty"`
+	UpdateAvailable bool       `json:"updateAvailable"`
+	DevBuild        bool       `json:"devBuild,omitempty"`
+	ReleaseNotes    string     `json:"releaseNotes,omitempty"`
+	ReleaseURL      string     `json:"releaseUrl,omitempty"`
+	PublishedAt     *time.Time `json:"publishedAt,omitempty"`
+	CheckedAt       *time.Time `json:"checkedAt,omitempty"`
+	AssetName       string     `json:"assetName,omitempty"`
+	AssetSize       int64      `json:"assetSize,omitempty"`
+}
+
 // AppPaths lists the directories Lambda uses.
 type AppPaths struct {
 	ConfigDir     string `json:"configDir"`

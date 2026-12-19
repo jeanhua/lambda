@@ -21,6 +21,7 @@ import {
   providerName,
   severityLabel,
 } from '../format.js';
+import { t } from '../i18n.js';
 
 const SEV_TONE = { error: 'danger', warning: 'warning', info: 'info' };
 const SEV_ICON = { error: 'alert', warning: 'alert', info: 'info' };
@@ -55,7 +56,7 @@ export async function render(container, ctx) {
     } catch (err) {
       if (!alive) return;
       error = errorText(err);
-      toastError(err, '诊断失败');
+      toastError(err, t('诊断失败'));
     } finally {
       loading = false;
       renderAll();
@@ -78,23 +79,23 @@ export async function render(container, ctx) {
     if (!hasOptimizeAction(f)) return '';
     const fix = f.fix || null;
     const manual = isManualFix(fix);
-    const label = (fix && fix.label) || (manual ? '查看命令' : '立即优化');
-    const summary = (fix && fix.summary) || (manual ? '生成手动执行命令的方案' : '生成可预览的优化方案');
+    const label = (fix && fix.label) || (manual ? t('查看命令') : t('立即优化'));
+    const summary = (fix && fix.summary) || (manual ? t('生成手动执行命令的方案') : t('生成可预览的优化方案'));
     return html`
       <div class="finding-actions">
         <button class="btn ${manual ? 'btn-ghost' : 'btn-soft'} btn-sm" type="button"
           data-action="optimize-finding" data-finding-id="${f.id}" title="${summary}">
           ${icon(manual ? 'terminal' : 'play', 13)}<span>${label}</span>
         </button>
-        <span class="finding-fix-kind">${manual ? '手动优化 · 仅提供参考命令' : '自动优化 · 先预览后应用'}</span>
+        <span class="finding-fix-kind">${manual ? t('手动优化 · 仅提供参考命令') : t('自动优化 · 先预览后应用')}</span>
       </div>`;
   }
 
   function findingsList(findings) {
     if (findings.length === 0) {
       return emptyState(
-        report && report.findings && report.findings.length > 0 ? '该分类下没有问题' : '未发现任何问题',
-        report && report.findings && report.findings.length > 0 ? '切换上方的筛选查看其他诊断结果。' : '当前工具链环境与配置检查正常。',
+        report && report.findings && report.findings.length > 0 ? t('该分类下没有问题') : t('未发现任何问题'),
+        report && report.findings && report.findings.length > 0 ? t('切换上方的筛选查看其他诊断结果。') : t('当前工具链环境与配置检查正常。'),
         'shield',
       );
     }
@@ -105,19 +106,19 @@ export async function render(container, ctx) {
             <div class="finding-icon">${icon(SEV_ICON[f.severity] || 'info', 17)}</div>
             <div class="finding-main">
               <div class="finding-head">
-                <span class="finding-title">${f.title || '诊断结果'}</span>
+                <span class="finding-title">${f.title || t('诊断结果')}</span>
                 ${badge(severityLabel(f.severity), SEV_TONE[f.severity] || 'info')}
                 ${f.provider ? badge(providerName(f.provider), 'muted') : ''}
                 ${f.id ? html`<span class="muted mono" style="font-size:11px">${f.id}</span>` : ''}
               </div>
               ${f.detail ? html`<div class="finding-detail">${f.detail}</div>` : ''}
-              ${f.suggestion ? html`<div class="finding-suggestion">建议：${f.suggestion}</div>` : ''}
+              ${f.suggestion ? html`<div class="finding-suggestion">${t('建议：{text}', { text: f.suggestion })}</div>` : ''}
               ${(f.commands || []).length > 0 ? html`
                 <div class="finding-commands">
                   ${f.commands.map((cmd) => html`
                     <div class="command-row">
                       <code class="command-text">${cmd}</code>
-                      <button class="icon-btn" type="button" title="复制命令" data-copy-command="${cmd}">${icon('copy', 15)}</button>
+                      <button class="icon-btn" type="button" title="${t('复制命令')}" data-copy-command="${cmd}">${icon('copy', 15)}</button>
                     </div>`)}
                 </div>` : ''}
               ${findingAction(f)}
@@ -129,13 +130,13 @@ export async function render(container, ctx) {
   function renderAll() {
     if (!alive) return;
     if (loading && !report) {
-      container.innerHTML = toHtml(html`${loadingBlock('正在运行健康诊断…')}`);
+      container.innerHTML = toHtml(html`${loadingBlock(t('正在运行健康诊断…'))}`);
       return;
     }
     if (error && !report) {
       container.innerHTML = toHtml(html`
-        ${errorBanner(error, '诊断失败')}
-        <div class="row" style="justify-content:center"><button class="btn btn-primary" type="button" data-action="run">${icon('doctor', 15)}<span>重新运行诊断</span></button></div>`);
+        ${errorBanner(error, t('诊断失败'))}
+        <div class="row" style="justify-content:center"><button class="btn btn-primary" type="button" data-action="run">${icon('doctor', 15)}<span>${t('重新运行诊断')}</span></button></div>`);
       return;
     }
 
@@ -148,43 +149,43 @@ export async function render(container, ctx) {
 
     container.innerHTML = toHtml(html`
       <div class="row-between" style="flex-wrap:wrap;gap:10px">
-        <div class="row muted" style="font-size:12.5px">${icon('clock', 14)}<span>诊断时间：${report?.generatedAt ? formatTime(report.generatedAt, true) : '—'}</span></div>
+        <div class="row muted" style="font-size:12.5px">${icon('clock', 14)}<span>${t('诊断时间：{time}', { time: report?.generatedAt ? formatTime(report.generatedAt, true) : '—' })}</span></div>
         <div class="row" style="gap:8px;flex-wrap:wrap;justify-content:flex-end">
           ${autoFixCount > 0 ? html`
             <button class="btn btn-primary" type="button" data-action="optimize-all" ${loading ? 'disabled' : ''}
-              title="为所有可自动处理的诊断项生成优化方案（先预览后应用）">
-              ${icon('play', 15)}<span>一键优化 (${autoFixCount})</span>
+              title="${t('为所有可自动处理的诊断项生成优化方案（先预览后应用）')}">
+              ${icon('play', 15)}<span>${t('一键优化 ({n})', { n: autoFixCount })}</span>
             </button>` : ''}
           <button class="btn ${autoFixCount > 0 ? 'btn-ghost' : 'btn-primary'}" type="button" data-action="run" ${loading ? 'disabled' : ''}>
-            ${loading ? html`<span class="spinner spinner-sm ${autoFixCount > 0 ? '' : 'on-primary'}" aria-hidden="true"></span><span>诊断中…</span>` : html`${icon('doctor', 15)}<span>重新运行诊断</span>`}
+            ${loading ? html`<span class="spinner spinner-sm ${autoFixCount > 0 ? '' : 'on-primary'}" aria-hidden="true"></span><span>${t('诊断中…')}</span>` : html`${icon('doctor', 15)}<span>${t('重新运行诊断')}</span>`}
           </button>
         </div>
       </div>
 
-      ${error ? errorBanner(error, '最近一次诊断失败，显示的是上次结果') : ''}
+      ${error ? errorBanner(error, t('最近一次诊断失败，显示的是上次结果')) : ''}
 
       <div class="grid grid-stats">
         ${healthy
-          ? statCard('shield', 'ok', '健康', '环境状态', '未发现错误或警告')
+          ? statCard('shield', 'ok', t('健康'), t('环境状态'), t('未发现错误或警告'))
           : summary.errors > 0
-            ? statCard('alert', 'danger', '需关注', '环境状态', `发现 ${summary.errors} 个错误、${summary.warnings} 个警告`)
-            : statCard('alert', 'warn', '建议优化', '环境状态', `发现 ${summary.warnings} 个警告`)}
-        ${statCard('alert', 'danger', String(summary.errors || 0), '错误', summary.errors > 0 ? '需要尽快处理' : '没有错误')}
-        ${statCard('info', 'warn', String(summary.warnings || 0), '警告', summary.warnings > 0 ? '建议检查并修复' : '没有警告')}
-        ${statCard('info', 'info', String(summary.infos || 0), '提示', '供参考的环境信息')}
+            ? statCard('alert', 'danger', t('需关注'), t('环境状态'), t('发现 {errors} 个错误、{warnings} 个警告', { errors: summary.errors, warnings: summary.warnings }))
+            : statCard('alert', 'warn', t('建议优化'), t('环境状态'), t('发现 {warnings} 个警告', { warnings: summary.warnings }))}
+        ${statCard('alert', 'danger', String(summary.errors || 0), t('错误'), summary.errors > 0 ? t('需要尽快处理') : t('没有错误'))}
+        ${statCard('info', 'warn', String(summary.warnings || 0), t('警告'), summary.warnings > 0 ? t('建议检查并修复') : t('没有警告'))}
+        ${statCard('info', 'info', String(summary.infos || 0), t('提示'), t('供参考的环境信息'))}
       </div>
 
       <section class="card">
         <div class="card-head">
           <div>
-            <div class="card-title">${icon('doctor', 17)}<span>诊断结果</span><span class="count-pill">${findings.length}</span></div>
-            <div class="card-sub">诊断仅读取环境与配置；优化操作会先生成可预览方案，确认后才会修改用户环境或 Lambda 设置。</div>
+            <div class="card-title">${icon('doctor', 17)}<span>${t('诊断结果')}</span><span class="count-pill">${findings.length}</span></div>
+            <div class="card-sub">${t('诊断只读取环境信息，优化前会先展示方案。')}</div>
           </div>
           <div class="row" style="gap:4px">
-            <button class="tab-pill ${filter === 'all' ? 'active' : ''}" type="button" data-filter="all">全部 ${counts.all}</button>
-            <button class="tab-pill ${filter === 'error' ? 'active' : ''}" type="button" data-filter="error">错误 ${counts.error}</button>
-            <button class="tab-pill ${filter === 'warning' ? 'active' : ''}" type="button" data-filter="warning">警告 ${counts.warning}</button>
-            <button class="tab-pill ${filter === 'info' ? 'active' : ''}" type="button" data-filter="info">提示 ${counts.info}</button>
+            <button class="tab-pill ${filter === 'all' ? 'active' : ''}" type="button" data-filter="all">${t('全部 {n}', { n: counts.all })}</button>
+            <button class="tab-pill ${filter === 'error' ? 'active' : ''}" type="button" data-filter="error">${t('错误 {n}', { n: counts.error })}</button>
+            <button class="tab-pill ${filter === 'warning' ? 'active' : ''}" type="button" data-filter="warning">${t('警告 {n}', { n: counts.warning })}</button>
+            <button class="tab-pill ${filter === 'info' ? 'active' : ''}" type="button" data-filter="info">${t('提示 {n}', { n: counts.info })}</button>
           </div>
         </div>
         <div class="card-body flush">${findingsList(filtered)}</div>
@@ -192,10 +193,10 @@ export async function render(container, ctx) {
   }
 
   async function optimize(button, findingIDs) {
-    await runAction(button, '生成优化方案…', async () => {
+    await runAction(button, t('生成优化方案…'), async () => {
       const plan = await api.planDoctorFix(findingIDs);
       showPlan(plan);
-    }, { errorPrefix: '生成优化方案失败' });
+    }, { errorPrefix: t('生成优化方案失败') });
   }
 
   container.addEventListener('click', async (ev) => {
@@ -203,7 +204,7 @@ export async function render(container, ctx) {
     if (!target) return;
     const copyBtn = target.closest('[data-copy-command]');
     if (copyBtn) {
-      await copyWithToast(copyBtn.getAttribute('data-copy-command') || '', '已复制命令');
+      await copyWithToast(copyBtn.getAttribute('data-copy-command') || '', t('已复制命令'));
       return;
     }
     const filterBtn = target.closest('[data-filter]');

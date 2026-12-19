@@ -5,6 +5,7 @@ import { html, raw, toHtml } from './html.js';
 import { icon } from './icons.js';
 import { clampPercent } from './format.js';
 import { errorText } from './api.js';
+import { t } from './i18n.js';
 
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -34,7 +35,7 @@ export function toast(message, tone = 'info', timeout = 4200) {
 
 export function toastError(err, prefix = '') {
   const msg = errorText(err);
-  toast(prefix ? `${prefix}：${msg}` : msg, 'error', 6500);
+  toast(prefix ? t('{prefix}：{message}', { prefix, message: msg }) : msg, 'error', 6500);
 }
 
 // ---- Modal dialogs ---------------------------------------------------------
@@ -52,10 +53,10 @@ export function openModal(opts) {
   const wrap = document.createElement('div');
   wrap.className = 'modal-backdrop';
   wrap.innerHTML = toHtml(html`
-    <div class="modal modal-${size}" role="dialog" aria-modal="true" aria-label="${opts.title || '对话框'}">
+    <div class="modal modal-${size}" role="dialog" aria-modal="true" aria-label="${opts.title || t('对话框')}">
       <div class="modal-head">
         <h2 class="modal-title">${opts.title || ''}</h2>
-        ${dismissible ? html`<button class="icon-btn" type="button" data-modal-close aria-label="关闭">${icon('close', 18)}</button>` : ''}
+        ${dismissible ? html`<button class="icon-btn" type="button" data-modal-close aria-label="${t('关闭')}">${icon('close', 18)}</button>` : ''}
       </div>
       <div class="modal-body">${opts.body ?? ''}</div>
       <div class="modal-foot" ${opts.footer ? '' : 'hidden'}>${opts.footer ?? ''}</div>
@@ -132,7 +133,7 @@ export function closeAllModals() {
 }
 
 /** Promise-based confirmation dialog. Resolves true when confirmed. */
-export function confirmDialog({ title = '请确认', message = '', confirmLabel = '确认', cancelLabel = '取消', danger = false } = {}) {
+export function confirmDialog({ title = t('请确认'), message = '', confirmLabel = t('确认'), cancelLabel = t('取消'), danger = false } = {}) {
   return new Promise((resolve) => {
     let settled = false;
     const finish = (value) => {
@@ -161,7 +162,7 @@ export function badge(text, tone = 'muted', iconName = '') {
   return html`<span class="badge badge-${tone}">${iconName ? icon(iconName, 12) : ''}<span>${text}</span></span>`;
 }
 
-export function loadingBlock(text = '正在加载…') {
+export function loadingBlock(text = t('正在加载…')) {
   const label = String(text).replace(/(?:…|\.\.\.)+$/, '');
   return html`<div class="loading-block" role="status" aria-live="polite">
     <span class="loading-mark" aria-hidden="true"><span class="loading-orb"></span></span>
@@ -173,7 +174,7 @@ export function emptyState(title, desc = '', iconName = 'info') {
   return html`<div class="empty-state"><div class="empty-icon">${icon(iconName, 26)}</div><div class="empty-title">${title}</div>${desc ? html`<div class="empty-desc">${desc}</div>` : ''}</div>`;
 }
 
-export function errorBanner(message, title = '操作失败') {
+export function errorBanner(message, title = t('操作失败')) {
   return html`<div class="banner banner-danger" role="alert"><span class="banner-icon">${icon('alert', 18)}</span><div><div class="banner-title">${title}</div><div class="banner-text">${message}</div></div></div>`;
 }
 
@@ -243,10 +244,10 @@ export async function copyText(text) {
   }
 }
 
-export async function copyWithToast(text, label = '已复制到剪贴板') {
+export async function copyWithToast(text, label = t('已复制到剪贴板')) {
   const ok = await copyText(text);
   if (ok) toast(label, 'success', 2200);
-  else toast('复制失败，请手动选择文本复制', 'warning');
+  else toast(t('复制失败，请手动选择文本复制'), 'warning');
 }
 
 // ---- Form helpers ----------------------------------------------------------

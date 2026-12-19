@@ -41,6 +41,7 @@ import {
 } from '../scanstore.js';
 import { filterVersions } from '../versionfilter.js';
 import { providerGlyph } from '../brandicons.js';
+import { t } from '../i18n.js';
 
 export async function render(container, ctx) {
   let providers = Array.isArray(ctx.state.providers) ? ctx.state.providers : [];
@@ -230,7 +231,7 @@ export async function render(container, ctx) {
           detection = null;
           detError = msg;
         } else if (!silent) {
-          toast(`刷新检测失败：${msg}`, 'error', 5000);
+          toast(t('刷新检测失败：{message}', { message: msg }), 'error', 5000);
         }
       }
     } finally {
@@ -302,7 +303,7 @@ export async function render(container, ctx) {
   async function gotoProvider(id) {
     if (!id || id === current) return;
     if (!providers.some((p) => p.id === id)) {
-      toast(`未找到提供者 ${providerName(id)}`, 'warning');
+      toast(t('未找到提供者 {name}', { name: providerName(id) }), 'warning');
       return;
     }
     if (providerQuery && !filterProviders(providers, providerQuery).some((p) => p.id === id)) {
@@ -328,7 +329,7 @@ export async function render(container, ctx) {
       versionsTarget = provider;
       if (versions.length === 0) {
         selectedVersion = '';
-        versionsError = '没有可用的版本列表';
+        versionsError = t('没有可用的版本列表');
       } else {
         const preferred = versions.find((v) => v.latest) || versions.find((v) => v.lts) || versions[0];
         selectedVersion = preferred.version;
@@ -354,23 +355,23 @@ export async function render(container, ctx) {
     await runAction(button, busyLabel, async () => {
       const plan = await fn();
       showPlan(plan);
-    }, { errorPrefix: '生成方案失败' });
+    }, { errorPrefix: t('生成方案失败') });
   }
 
   function installationActions(inst) {
     const caps = info().capabilities || [];
     const buttons = [];
     if (inst.details && Object.keys(inst.details).length > 0 || (inst.notes && inst.notes.length > 0) || inst.activation) {
-      buttons.push(html`<button class="btn btn-ghost btn-xs" type="button" data-action="details" data-id="${inst.id}">详情</button>`);
+      buttons.push(html`<button class="btn btn-ghost btn-xs" type="button" data-action="details" data-id="${inst.id}">${t('详情')}</button>`);
     }
     if (caps.includes('activate') && !inst.active && !inst.selected) {
-      buttons.push(html`<button class="btn btn-soft btn-xs" type="button" data-action="activate" data-id="${inst.id}">${icon('check', 12)}<span>激活</span></button>`);
+      buttons.push(html`<button class="btn btn-soft btn-xs" type="button" data-action="activate" data-id="${inst.id}">${icon('check', 12)}<span>${t('激活')}</span></button>`);
     }
     if (caps.includes('upgrade')) {
-      buttons.push(html`<button class="btn btn-ghost btn-xs" type="button" data-action="upgrade" data-id="${inst.id}">${icon('upload', 12)}<span>升级</span></button>`);
+      buttons.push(html`<button class="btn btn-ghost btn-xs" type="button" data-action="upgrade" data-id="${inst.id}">${icon('upload', 12)}<span>${t('升级')}</span></button>`);
     }
     if (caps.includes('uninstall') && inst.managed) {
-      buttons.push(html`<button class="btn btn-danger-ghost btn-xs" type="button" data-action="uninstall" data-id="${inst.id}">${icon('trash', 12)}<span>卸载</span></button>`);
+      buttons.push(html`<button class="btn btn-danger-ghost btn-xs" type="button" data-action="uninstall" data-id="${inst.id}">${icon('trash', 12)}<span>${t('卸载')}</span></button>`);
     }
     return buttons;
   }
@@ -378,28 +379,28 @@ export async function render(container, ctx) {
   function renderInstallations() {
     const installs = detection?.installations || [];
     if (installs.length === 0) {
-      return html`<div class="card-body">${emptyState(`未检测到 ${info().name} 安装`, '可以从下方选择版本安装到 Lambda 受管目录，或确认已安装并在 PATH 中。', 'toolchains')}</div>`;
+      return html`<div class="card-body">${emptyState(t('未检测到 {name} 安装', { name: info().name }), t('可以从下方选择版本安装，或检查 PATH 配置。'), 'toolchains')}</div>`;
     }
     return html`
       <div class="table-wrap">
         <table class="data-table">
           <thead>
-            <tr><th>版本</th><th>状态</th><th>来源</th><th>路径</th><th class="col-actions">操作</th></tr>
+            <tr><th>${t('版本')}</th><th>${t('状态')}</th><th>${t('来源')}</th><th>${t('路径')}</th><th class="col-actions">${t('操作')}</th></tr>
           </thead>
           <tbody>
             ${installs.map((inst) => html`
               <tr class="${inst.active ? 'row-selected' : ''}">
                 <td>
-                  <div class="cell-main">${inst.version || inst.name || '未知版本'}</div>
+                  <div class="cell-main">${inst.version || inst.name || t('未知版本')}</div>
                   ${inst.name && inst.version && inst.name !== inst.version ? html`<div class="cell-sub">${inst.name}</div>` : ''}
                   ${inst.rawVersion && inst.rawVersion !== inst.version ? html`<div class="cell-sub mono">${inst.rawVersion}</div>` : ''}
                 </td>
                 <td>
                   <div class="row" style="gap:4px">
-                    ${inst.active ? badge('激活中', 'ok', 'check') : ''}
-                    ${inst.selected ? badge('已选择', 'brand') : ''}
-                    ${inst.managed ? badge('受管', 'info') : ''}
-                    ${!inst.active && !inst.selected ? badge('未激活', 'muted') : ''}
+                    ${inst.active ? badge(t('激活中'), 'ok', 'check') : ''}
+                    ${inst.selected ? badge(t('已选择'), 'brand') : ''}
+                    ${inst.managed ? badge(t('受管'), 'info') : ''}
+                    ${!inst.active && !inst.selected ? badge(t('未激活'), 'muted') : ''}
                   </div>
                 </td>
                 <td class="nowrap">${sourceLabel(inst.source)}</td>
@@ -421,7 +422,7 @@ export async function render(container, ctx) {
     if (!targetId || targetId === current) return '';
     if (!providers.some((p) => p.id === targetId)) return '';
     const targetName = providerName(targetId);
-    return html`<button class="btn btn-ghost btn-xs" type="button" data-action="goto-provider" data-provider-id="${targetId}" title="切换到 ${targetName} 管理或安装">${icon('arrowRight', 12)}<span>管理 ${targetName}</span></button>`;
+    return html`<button class="btn btn-ghost btn-xs" type="button" data-action="goto-provider" data-provider-id="${targetId}" title="${t('切换到 {name} 管理或安装', { name: targetName })}">${icon('arrowRight', 12)}<span>${t('管理 {name}', { name: targetName })}</span></button>`;
   }
 
   function renderTools() {
@@ -431,13 +432,13 @@ export async function render(container, ctx) {
       <section class="card">
         <div class="card-head">
           <div>
-            <div class="card-title">${icon('package', 17)}<span>相关工具</span><span class="count-pill">${tools.length}</span></div>
-            <div class="card-sub">属于该生态的包管理器、编译器或构建工具${tools.some((t) => t.installProvider) ? '；部分工具可直接在 Lambda 中安装和管理' : ''}</div>
+            <div class="card-title">${icon('package', 17)}<span>${t('相关工具')}</span><span class="count-pill">${tools.length}</span></div>
+            <div class="card-sub">${t('该生态的包管理器、编译器或构建工具。')}${tools.some((tool) => tool.installProvider) ? t('部分工具可直接在 Lambda 中管理。') : ''}</div>
           </div>
         </div>
         <div class="table-wrap">
           <table class="data-table">
-            <thead><tr><th>名称</th><th>类型</th><th>版本</th><th>路径</th><th class="col-actions">操作</th></tr></thead>
+            <thead><tr><th>${t('名称')}</th><th>${t('类型')}</th><th>${t('版本')}</th><th>${t('路径')}</th><th class="col-actions">${t('操作')}</th></tr></thead>
             <tbody>
               ${tools.map((tool) => {
                 const action = toolAction(tool);
@@ -446,7 +447,7 @@ export async function render(container, ctx) {
                     <td>
                       <div class="row" style="gap:6px">
                         <span class="cell-main">${tool.name || tool.id}</span>
-                        ${tool.managed ? badge('受管', 'info') : ''}
+                        ${tool.managed ? badge(t('受管'), 'info') : ''}
                       </div>
                     </td>
                     <td><span class="tag tag-muted">${toolKindLabel(tool.kind)}</span></td>
@@ -470,21 +471,21 @@ export async function render(container, ctx) {
       <section class="card">
         <div class="card-head">
           <div>
-            <div class="card-title">${icon('plus', 17)}<span>同生态相关工具</span><span class="count-pill">${related.length}</span></div>
-            <div class="card-sub">与 ${meta.name || providerName(current)} 配合使用的${eco ? ` ${eco} ` : ''}生态工具，可直接切换管理或安装。</div>
+            <div class="card-title">${icon('plus', 17)}<span>${t('同生态相关工具')}</span><span class="count-pill">${related.length}</span></div>
+            <div class="card-sub">${eco ? t('与 {name} 配合使用的 {eco} 生态工具，可直接切换管理或安装。', { name: meta.name || providerName(current), eco }) : t('与 {name} 配合使用的生态工具，可直接切换管理或安装。', { name: meta.name || providerName(current) })}</div>
           </div>
         </div>
         <div class="card-body">
           <div class="related-providers">
             ${related.map((p) => {
               const cached = detectionCache.get(p.id);
-              const status = cached ? (cached.found ? badge('已检测到', 'ok', 'check') : badge('未检测到', 'muted')) : '';
+              const status = cached ? (cached.found ? badge(t('已检测到'), 'ok', 'check') : badge(t('未检测到'), 'muted')) : '';
               return html`
                 <button class="related-provider" type="button" data-action="goto-provider" data-provider-id="${p.id}">
                   ${providerGlyph(p.id)}
                   <span class="grow">
                     <span class="related-provider-name"><span>${p.name || providerName(p.id)}</span>${status}</span>
-                    <span class="related-provider-desc">${p.description || '点击切换并管理该工具'}</span>
+                    <span class="related-provider-desc">${p.description || t('点击切换并管理该工具')}</span>
                   </span>
                   <span class="related-provider-go">${icon('arrowRight', 15)}</span>
                 </button>`;
@@ -510,9 +511,9 @@ export async function render(container, ctx) {
 
   function refreshButtonHtml() {
     if (loadingDet) {
-      return html`<button class="btn btn-ghost btn-sm" type="button" data-action="rescan" disabled><span class="spinner spinner-sm" aria-hidden="true"></span><span>刷新中…</span></button>`;
+      return html`<button class="btn btn-ghost btn-sm" type="button" data-action="rescan" disabled><span class="spinner spinner-sm" aria-hidden="true"></span><span>${t('刷新中…')}</span></button>`;
     }
-    return html`<button class="btn btn-ghost btn-sm" type="button" data-action="rescan">${icon('refresh', 14)}<span>刷新检测</span></button>`;
+    return html`<button class="btn btn-ghost btn-sm" type="button" data-action="rescan">${icon('refresh', 14)}<span>${t('刷新检测')}</span></button>`;
   }
 
   function renderDetectionCard() {
@@ -522,20 +523,20 @@ export async function render(container, ctx) {
       return html`
         <section class="card">
           <div class="card-head">
-            <div class="card-title">${icon('toolchains', 17)}<span>${meta.name || providerName(current)} 检测结果</span></div>
-            <button class="btn btn-ghost btn-sm" type="button" data-action="rescan" disabled>${icon('refresh', 14)}<span>刷新检测</span></button>
+            <div class="card-title">${icon('toolchains', 17)}<span>${t('{name} 检测结果', { name: meta.name || providerName(current) })}</span></div>
+            <button class="btn btn-ghost btn-sm" type="button" data-action="rescan" disabled>${icon('refresh', 14)}<span>${t('刷新检测')}</span></button>
           </div>
-          ${loadingBlock(`正在检测 ${meta.name || providerName(current)}…`)}
+          ${loadingBlock(t('正在检测 {name}…', { name: meta.name || providerName(current) }))}
         </section>`;
     }
     if (!detection && detError) {
       return html`
         <section class="card">
           <div class="card-head">
-            <div class="card-title">${icon('toolchains', 17)}<span>${meta.name || providerName(current)} 检测结果</span></div>
-            <button class="btn btn-ghost btn-sm" type="button" data-action="rescan">${icon('refresh', 14)}<span>重试</span></button>
+            <div class="card-title">${icon('toolchains', 17)}<span>${t('{name} 检测结果', { name: meta.name || providerName(current) })}</span></div>
+            <button class="btn btn-ghost btn-sm" type="button" data-action="rescan">${icon('refresh', 14)}<span>${t('重试')}</span></button>
           </div>
-          <div class="card-body">${errorBanner(detError, '检测失败')}</div>
+          <div class="card-body">${errorBanner(detError, t('检测失败'))}</div>
         </section>`;
     }
     const det = detection;
@@ -549,29 +550,29 @@ export async function render(container, ctx) {
             <div class="card-title">
               ${providerGlyph(current)}
               <span>${meta.name || providerName(current)}</span>
-              ${det.found ? badge('已检测到', 'ok', 'check') : badge('未检测到', 'muted')}
-              ${activeInst ? badge(`当前 ${activeInst.version || '已安装'}`, 'brand') : ''}
+              ${det.found ? badge(t('已检测到'), 'ok', 'check') : badge(t('未检测到'), 'muted')}
+              ${activeInst ? badge(t('当前 {version}', { version: activeInst.version || t('已安装') }), 'brand') : ''}
             </div>
             <div class="card-sub">
-              ${meta.description || '工具链检测结果'}
-              ${det.scannedAt ? ` · 扫描于 ${formatTime(det.scannedAt)}` : ''}
+              ${meta.description || t('工具链检测结果')}
+              ${det.scannedAt ? ` · ${t('扫描于 {time}', { time: formatTime(det.scannedAt) })}` : ''}
             </div>
             <div class="row" style="margin-top:8px;gap:6px">
               ${caps.map((c) => html`<span class="tag tag-muted">${capabilityLabel(c)}</span>`)}
             </div>
           </div>
           <div class="row">
-            ${hasActivation ? html`<button class="btn btn-ghost btn-sm" type="button" data-action="deactivate">${icon('shield', 14)}<span>移除激活</span></button>` : ''}
+            ${hasActivation ? html`<button class="btn btn-ghost btn-sm" type="button" data-action="deactivate">${icon('shield', 14)}<span>${t('移除激活')}</span></button>` : ''}
             ${refreshButtonHtml()}
           </div>
         </div>
-        ${det.error ? html`<div class="card-body" style="padding-bottom:0">${errorBanner(det.error, '检测提示')}</div>` : ''}
+        ${det.error ? html`<div class="card-body" style="padding-bottom:0">${errorBanner(det.error, t('检测提示'))}</div>` : ''}
         ${(det.issues || []).length > 0 ? html`
           <div class="card-body" style="padding-bottom:0">
             <div class="banner banner-warning">
               <span class="banner-icon">${icon('alert', 18)}</span>
               <div class="banner-body">
-                <div class="banner-title">检测提示</div>
+                <div class="banner-title">${t('检测提示')}</div>
                 <ul class="banner-list">${det.issues.map((issue) => html`<li>${issue}</li>`)}</ul>
               </div>
             </div>
@@ -591,10 +592,10 @@ export async function render(container, ctx) {
           <span class="v-version">${v.version}</span>
           ${v.label ? html`<div class="v-label">${v.label}</div>` : ''}
           <div class="v-meta">
-            ${v.latest ? badge('最新', 'brand') : ''}
+            ${v.latest ? badge(t('最新'), 'brand') : ''}
             ${v.lts ? badge('LTS', 'ok') : ''}
-            ${v.prerelease ? badge('预发布', 'warning') : ''}
-            ${v.releaseDate ? html`<span class="muted" style="font-size:11.5px">发布于 ${v.releaseDate}</span>` : ''}
+            ${v.prerelease ? badge(t('预发布'), 'warning') : ''}
+            ${v.releaseDate ? html`<span class="muted" style="font-size:11.5px">${t('发布于 {date}', { date: v.releaseDate })}</span>` : ''}
           </div>
         </span>
       </label>`;
@@ -602,17 +603,17 @@ export async function render(container, ctx) {
 
   function versionMetaText(filtered, total) {
     return versionQuery.trim()
-      ? `匹配 ${filtered.length} / 共 ${total} 个版本`
-      : `共 ${total} 个版本`;
+      ? t('匹配 {filtered} / 共 {total} 个版本', { filtered: filtered.length, total })
+      : t('共 {total} 个版本', { total });
   }
 
   function versionNoMatchHtml() {
     return html`
       <div class="empty-state version-empty">
         <div class="empty-icon">${icon('search', 26)}</div>
-        <div class="empty-title">没有匹配的版本</div>
-        <div class="empty-desc">没有找到与“${versionQuery.trim()}”匹配的版本。可尝试版本号、LTS、最新、预发布或发布日期。</div>
-        <button class="btn btn-ghost btn-sm" type="button" data-action="clear-version-search">${icon('close', 14)}<span>清空搜索</span></button>
+        <div class="empty-title">${t('没有匹配的版本')}</div>
+        <div class="empty-desc">${t('没有找到与“{query}”匹配的版本。可尝试版本号、LTS、最新、预发布或发布日期。', { query: versionQuery.trim() })}</div>
+        <button class="btn btn-ghost btn-sm" type="button" data-action="clear-version-search">${icon('close', 14)}<span>${t('清空搜索')}</span></button>
       </div>`;
   }
 
@@ -626,8 +627,8 @@ export async function render(container, ctx) {
     if (filtered.length <= VERSION_LIST_LIMIT) return '';
     const filtering = Boolean(versionQuery.trim());
     const label = showAllVersions
-      ? '收起版本列表'
-      : `显示全部 ${filtered.length} 个${filtering ? '匹配' : ''}版本`;
+      ? t('收起版本列表')
+      : (filtering ? t('显示全部 {n} 个匹配版本', { n: filtered.length }) : t('显示全部 {n} 个版本', { n: filtered.length }));
     return html`
       <div class="version-more">
         <button class="btn btn-ghost btn-sm" type="button" data-action="toggle-versions">${label}</button>
@@ -662,10 +663,10 @@ export async function render(container, ctx) {
       return html`
         <section class="card">
           <div class="card-head">
-            <div class="card-title">${icon('download', 17)}<span>安装与升级</span></div>
+            <div class="card-title">${icon('download', 17)}<span>${t('安装与升级')}</span></div>
           </div>
           <div class="card-body">
-            ${infoBanner(`${meta.name || providerName(current)} 在 Lambda 中主要提供检测与诊断能力；安装或升级请参考“健康诊断”中的建议命令，由系统包管理器完成。`, 'info', 'info')}
+            ${infoBanner(t('{name} 在 Lambda 中提供检测与诊断，安装或升级请使用系统包管理器。', { name: meta.name || providerName(current) }), 'info', 'info')}
           </div>
         </section>`;
     }
@@ -673,22 +674,22 @@ export async function render(container, ctx) {
     let picker = '';
     if (canVersions) {
       if (versionsLoading) {
-        picker = loadingBlock('正在获取可用版本…');
+        picker = loadingBlock(t('正在获取可用版本…'));
       } else if (versionsError) {
         picker = html`
-          ${errorBanner(versionsError, '获取版本列表失败')}
-          <div style="margin-top:10px"><button class="btn btn-ghost btn-sm" type="button" data-action="load-versions">${icon('refresh', 14)}<span>重试</span></button></div>`;
+          ${errorBanner(versionsError, t('获取版本列表失败'))}
+          <div style="margin-top:10px"><button class="btn btn-ghost btn-sm" type="button" data-action="load-versions">${icon('refresh', 14)}<span>${t('重试')}</span></button></div>`;
       } else if (versions && versionsTarget === current) {
         if (versions.length === 0) {
-          picker = emptyState('没有可用的版本', '请稍后重试，或检查网络连接。', 'download');
+          picker = emptyState(t('没有可用的版本'), t('请稍后重试，或检查网络连接。'), 'download');
         } else {
           const filtered = filterVersions(versions, versionQuery);
           picker = html`
             <div class="version-picker">
               <div class="version-search">
                 <span class="version-search-icon">${icon('search', 15)}</span>
-                <input class="input input-sm version-search-input" type="search" value="${versionQuery}" placeholder="搜索版本（如 21、lts、最新、2024-10）" data-version-search autocomplete="off" spellcheck="false" aria-label="搜索可用版本">
-                <button class="icon-btn btn-sm version-search-clear" type="button" data-action="clear-version-search" title="清空搜索" aria-label="清空搜索" ${versionQuery ? '' : 'hidden'}>${icon('close', 14)}</button>
+                <input class="input input-sm version-search-input" type="search" value="${versionQuery}" placeholder="${t('搜索版本（如 21、lts、最新、2024-10）')}" data-version-search autocomplete="off" spellcheck="false" aria-label="${t('搜索可用版本')}">
+                <button class="icon-btn btn-sm version-search-clear" type="button" data-action="clear-version-search" title="${t('清空搜索')}" aria-label="${t('清空搜索')}" ${versionQuery ? '' : 'hidden'}>${icon('close', 14)}</button>
               </div>
               <div class="version-meta-line" data-version-meta>${versionMetaText(filtered, versions.length)}</div>
               ${versionListHtml(filtered)}
@@ -697,8 +698,8 @@ export async function render(container, ctx) {
       } else {
         picker = html`
           <div class="row-between">
-            <div class="muted" style="font-size:12.5px">从官方发布渠道获取 ${meta.name || providerName(current)} 的可用版本列表（需要网络连接）。</div>
-            <button class="btn btn-soft" type="button" data-action="load-versions">${icon('download', 15)}<span>加载可用版本</span></button>
+            <div class="muted" style="font-size:12.5px">${t('从官方发布渠道获取 {name} 的可用版本。', { name: meta.name || providerName(current) })}</div>
+            <button class="btn btn-soft" type="button" data-action="load-versions">${icon('download', 15)}<span>${t('加载可用版本')}</span></button>
           </div>`;
       }
     }
@@ -707,18 +708,18 @@ export async function render(container, ctx) {
     const installDisabled = canVersions && !canPickVersion;
     const installBtn = html`
       <button class="btn btn-primary" type="button" data-action="install" ${installDisabled ? 'disabled' : ''}>
-        ${icon('download', 15)}<span>生成安装方案</span>
+        ${icon('download', 15)}<span>${t('生成安装方案')}</span>
       </button>`;
 
     return html`
       <section class="card">
         <div class="card-head">
           <div>
-            <div class="card-title">${icon('download', 17)}<span>安装新版本</span></div>
+            <div class="card-title">${icon('download', 17)}<span>${t('安装新版本')}</span></div>
             <div class="card-sub">
               ${canVersions
-                ? '下载并校验官方发行包，安装到 Lambda 受管目录（不会修改系统级目录）。'
-                : 'Lambda 将为该系统工具链生成由系统包管理器执行的安装指导命令。'}
+                ? t('下载并校验官方发行包，安装到 Lambda 受管目录。')
+                : t('Lambda 将为该系统工具链生成由系统包管理器执行的安装指导命令。')}
             </div>
           </div>
         </div>
@@ -729,14 +730,14 @@ export async function render(container, ctx) {
               ${canInstall ? html`
                 <label class="checkbox">
                   <input type="checkbox" data-activate-after ${activateAfter ? 'checked' : ''} ${caps.includes('activate') ? '' : 'disabled'}>
-                  <span>安装后立即激活（写入当前用户 PATH / 环境变量，可随时移除）</span>
+                  <span>${t('安装后立即激活')}</span>
                 </label>` : ''}
             </div>
             <div class="row">
               ${installBtn}
             </div>
           </div>
-          ${canVersions ? html`<div class="muted" style="font-size:12px">安装前会先生成方案供你预览步骤、下载大小与校验信息；只有确认后才会开始下载与写入。</div>` : ''}
+          ${canVersions ? html`<div class="muted" style="font-size:12px">${t('安装前可预览步骤与下载信息。')}</div>` : ''}
         </div>
       </section>`;
   }
@@ -750,21 +751,21 @@ export async function render(container, ctx) {
     let status = '';
     if (cached) {
       status = cached.found
-        ? html`<span class="nav-status nav-status-ok" title="已检测到安装">${icon('check', 12)}<span class="sr-only">已检测到安装</span></span>`
-        : html`<span class="nav-status nav-status-idle" title="未检测到安装"><span class="dot dot-ring" aria-hidden="true"></span><span class="sr-only">未检测到安装</span></span>`;
+        ? html`<span class="nav-status nav-status-ok" title="${t('已检测到安装')}">${icon('check', 12)}<span class="sr-only">${t('已检测到安装')}</span></span>`
+        : html`<span class="nav-status nav-status-idle" title="${t('未检测到安装')}"><span class="dot dot-ring" aria-hidden="true"></span><span class="sr-only">${t('未检测到安装')}</span></span>`;
     } else if (failed) {
-      status = html`<span class="nav-status nav-status-danger" title="检测失败">${icon('alert', 12)}<span class="sr-only">检测失败</span></span>`;
+      status = html`<span class="nav-status nav-status-danger" title="${t('检测失败')}">${icon('alert', 12)}<span class="sr-only">${t('检测失败')}</span></span>`;
     } else if (fullScanning || (active && (loadingDet || loadingProviders))) {
       status = html`<span class="spinner spinner-xs" aria-hidden="true"></span>`;
     }
     const desc = String(p.description || '').trim();
-    const fallback = p.ecosystem ? `${ecosystemLabel(p.ecosystem)} 生态` : '';
+    const fallback = p.ecosystem ? t('{eco} 生态', { eco: ecosystemLabel(p.ecosystem) }) : '';
     return html`
       <button class="provider-nav-item ${active ? 'active' : ''}" type="button" data-provider="${p.id}" aria-current="${active ? 'true' : 'false'}" title="${desc || fallback || providerName(p.id)}">
         ${providerGlyph(p.id)}
         <span class="provider-nav-text">
           <span class="provider-nav-name">${p.name || providerName(p.id)}</span>
-          <span class="provider-nav-desc">${desc || fallback || '工具链提供者'}</span>
+          <span class="provider-nav-desc">${desc || fallback || t('工具链提供者')}</span>
         </span>
         <span class="provider-nav-status">${status}</span>
       </button>`;
@@ -776,9 +777,9 @@ export async function render(container, ctx) {
       return html`
         <div class="provider-nav-empty">
           <div class="empty-icon">${icon('search', 22)}</div>
-          <div class="empty-title">没有匹配的工具</div>
-          <div class="empty-desc">没有找到与“${providerQuery.trim()}”匹配的提供者，试试名称、生态（如 java、cpp、git）或“构建”。</div>
-          <button class="btn btn-ghost btn-sm" type="button" data-action="clear-provider-search">${icon('close', 14)}<span>清空搜索</span></button>
+          <div class="empty-title">${t('没有匹配的工具')}</div>
+          <div class="empty-desc">${t('没有找到与“{query}”匹配的提供者，试试名称、生态（如 java、cpp、git）或“构建”。', { query: providerQuery.trim() })}</div>
+          <button class="btn btn-ghost btn-sm" type="button" data-action="clear-provider-search">${icon('close', 14)}<span>${t('清空搜索')}</span></button>
         </div>`;
     }
     return html`${groups.map((group) => html`
@@ -791,14 +792,14 @@ export async function render(container, ctx) {
   function renderSidebar() {
     const hasValue = providerQuery.length > 0;
     return html`
-      <aside class="card provider-sidebar" aria-label="工具链与构建工具">
+      <aside class="card provider-sidebar" aria-label="${t('工具链与构建工具')}">
         <div class="provider-sidebar-head">
-          <div class="card-title">${icon('toolchains', 17)}<span>工具链与工具</span><span class="count-pill">${providers.length}</span></div>
+          <div class="card-title">${icon('toolchains', 17)}<span>${t('工具链与工具')}</span><span class="count-pill">${providers.length}</span></div>
           <div class="search-field ${hasValue ? 'has-value' : ''}">
             <span class="search-icon">${icon('search', 15)}</span>
-            <input class="input input-sm search-input" type="search" value="${providerQuery}" placeholder="搜索工具链或工具…" data-provider-search data-page-search autocomplete="off" spellcheck="false" aria-label="搜索工具链与构建工具">
+            <input class="input input-sm search-input" type="search" value="${providerQuery}" placeholder="${t('搜索工具链或工具…')}" data-provider-search data-page-search autocomplete="off" spellcheck="false" aria-label="${t('搜索工具链与构建工具')}">
             <kbd class="search-kbd" ${hasValue ? 'hidden' : ''}>Ctrl K</kbd>
-            <button class="icon-btn btn-sm search-clear" type="button" data-action="clear-provider-search" data-clear-provider-search title="清空搜索" aria-label="清空搜索" ${hasValue ? '' : 'hidden'}>${icon('close', 14)}</button>
+            <button class="icon-btn btn-sm search-clear" type="button" data-action="clear-provider-search" data-clear-provider-search title="${t('清空搜索')}" aria-label="${t('清空搜索')}" ${hasValue ? '' : 'hidden'}>${icon('close', 14)}</button>
           </div>
         </div>
         <div class="provider-nav" data-provider-nav>${providerNavHtml()}</div>
@@ -808,13 +809,13 @@ export async function render(container, ctx) {
   function renderAll() {
     if (!alive) return;
     if (loadingProviders && providers.length === 0) {
-      container.innerHTML = toHtml(html`${loadingBlock('正在加载工具链提供者…')}`);
+      container.innerHTML = toHtml(html`${loadingBlock(t('正在加载工具链提供者…'))}`);
       return;
     }
     if (providersError && providers.length === 0) {
       container.innerHTML = toHtml(html`
-        ${errorBanner(providersError, '加载工具链提供者失败')}
-        <div class="row" style="justify-content:center"><button class="btn btn-primary" type="button" data-action="reload-providers">重试</button></div>`);
+        ${errorBanner(providersError, t('加载工具链提供者失败'))}
+        <div class="row" style="justify-content:center"><button class="btn btn-primary" type="button" data-action="reload-providers">${t('重试')}</button></div>`);
       return;
     }
 
@@ -854,39 +855,39 @@ export async function render(container, ctx) {
     const act = inst.activation;
     const envEntries = act && act.env ? Object.entries(act.env) : [];
     openModal({
-      title: `安装详情 — ${inst.version || inst.name || inst.id}`,
+      title: t('安装详情 — {name}', { name: inst.version || inst.name || inst.id }),
       size: 'lg',
       body: html`
         <div class="detail-grid">
           <div class="detail-item"><div class="detail-key">ID</div><div class="detail-val mono">${inst.id}</div></div>
-          <div class="detail-item"><div class="detail-key">来源</div><div class="detail-val">${sourceLabel(inst.source)}</div></div>
-          <div class="detail-item"><div class="detail-key">版本</div><div class="detail-val mono">${inst.version || '—'}</div></div>
-          <div class="detail-item"><div class="detail-key">原始版本</div><div class="detail-val mono">${inst.rawVersion || '—'}</div></div>
-          <div class="detail-item"><div class="detail-key">路径</div><div class="detail-val mono">${inst.path || '—'}</div></div>
-          <div class="detail-item"><div class="detail-key">可执行文件</div><div class="detail-val mono">${inst.executable || '—'}</div></div>
+          <div class="detail-item"><div class="detail-key">${t('来源')}</div><div class="detail-val">${sourceLabel(inst.source)}</div></div>
+          <div class="detail-item"><div class="detail-key">${t('版本')}</div><div class="detail-val mono">${inst.version || '—'}</div></div>
+          <div class="detail-item"><div class="detail-key">${t('原始版本')}</div><div class="detail-val mono">${inst.rawVersion || '—'}</div></div>
+          <div class="detail-item"><div class="detail-key">${t('路径')}</div><div class="detail-val mono">${inst.path || '—'}</div></div>
+          <div class="detail-item"><div class="detail-key">${t('可执行文件')}</div><div class="detail-val mono">${inst.executable || '—'}</div></div>
         </div>
         ${details.length > 0 ? html`
           <section class="plan-section">
-            <h3 class="plan-section-title">详细信息</h3>
+            <h3 class="plan-section-title">${t('详细信息')}</h3>
             <div class="detail-grid">
               ${details.map(([k, v]) => html`<div class="detail-item"><div class="detail-key">${k}</div><div class="detail-val mono">${v}</div></div>`)}
             </div>
           </section>` : ''}
         ${act ? html`
           <section class="plan-section">
-            <h3 class="plan-section-title">激活信息</h3>
+            <h3 class="plan-section-title">${t('激活信息')}</h3>
             ${(act.pathDirs || []).length > 0 ? html`
-              <div class="detail-item"><div class="detail-key">PATH 目录</div>${act.pathDirs.map((d) => html`<div class="detail-val mono">${d}</div>`)}</div>` : ''}
+              <div class="detail-item"><div class="detail-key">${t('PATH 目录')}</div>${act.pathDirs.map((d) => html`<div class="detail-val mono">${d}</div>`)}</div>` : ''}
             ${envEntries.length > 0 ? html`
-              <div class="detail-item"><div class="detail-key">环境变量</div>${envEntries.map(([k, v]) => html`<div class="detail-val mono">${k}=${v}</div>`)}</div>` : ''}
+              <div class="detail-item"><div class="detail-key">${t('环境变量')}</div>${envEntries.map(([k, v]) => html`<div class="detail-val mono">${k}=${v}</div>`)}</div>` : ''}
             ${(act.notes || []).length > 0 ? infoBanner(act.notes.join('；'), 'info', 'info') : ''}
           </section>` : ''}
         ${notes.length > 0 ? html`
           <section class="plan-section">
-            <h3 class="plan-section-title">说明</h3>
+            <h3 class="plan-section-title">${t('说明')}</h3>
             <ul class="banner-list" style="margin:0">${notes.map((n) => html`<li>${n}</li>`)}</ul>
           </section>` : ''}`,
-      footer: html`<button class="btn btn-ghost" type="button" data-modal-close>关闭</button>`,
+      footer: html`<button class="btn btn-ghost" type="button" data-modal-close>${t('关闭')}</button>`,
     });
   }
 
@@ -927,16 +928,16 @@ export async function render(container, ctx) {
         await loadDetection(current, { spinner: true });
         break;
       case 'deactivate':
-        await planAndShow(actionBtn, '正在生成方案…', () => api.planDeactivate(current));
+        await planAndShow(actionBtn, t('正在生成方案…'), () => api.planDeactivate(current));
         break;
       case 'activate':
-        if (inst) await planAndShow(actionBtn, '正在生成方案…', () => api.planActivate(current, inst.id));
+        if (inst) await planAndShow(actionBtn, t('正在生成方案…'), () => api.planActivate(current, inst.id));
         break;
       case 'upgrade':
-        if (inst) await planAndShow(actionBtn, '正在生成方案…', () => api.planUpgrade(current, inst.id));
+        if (inst) await planAndShow(actionBtn, t('正在生成方案…'), () => api.planUpgrade(current, inst.id));
         break;
       case 'uninstall':
-        if (inst) await planAndShow(actionBtn, '正在生成方案…', () => api.planUninstall(current, inst.id));
+        if (inst) await planAndShow(actionBtn, t('正在生成方案…'), () => api.planUninstall(current, inst.id));
         break;
       case 'details':
         if (inst) showDetails(inst);
@@ -965,12 +966,12 @@ export async function render(container, ctx) {
         const req = { provider: current, activate: activateAfter && hasCap('activate') };
         if (hasCap('versions')) {
           if (!selectedVersion) {
-            toast('请先选择要安装的版本', 'warning');
+            toast(t('请先选择要安装的版本'), 'warning');
             return;
           }
           req.version = selectedVersion;
         }
-        await planAndShow(actionBtn, '正在生成方案…', () => api.planInstall(req));
+        await planAndShow(actionBtn, t('正在生成方案…'), () => api.planInstall(req));
         break;
       }
       default:

@@ -7,11 +7,19 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/jeanhua/lambda/frontend"
 	"github.com/jeanhua/lambda/internal/app"
+	"github.com/jeanhua/lambda/internal/update"
+)
+
+const (
+	initialUpdateDelay = 1500 * time.Millisecond
+	updateCheckEvery   = 6 * time.Hour
 )
 
 // Build metadata injected via -ldflags "-X main.version=... -X main.commit=...
@@ -45,7 +53,20 @@ func run() error {
 	defer stopBackground()
 	go core.Engine.StartDepsAutoRefresh(bgCtx)
 
-	svc := newService(core)
+	updater := update.New(update.Options{
+		CurrentVersion: core.Version,
+		Args:           os.Args[1:],
+		GOOS:           core.Runtime.GOOS,
+		GOARCH:         core.Runtime.GOARCH,
+		Client:         core.Runtime.HTTP,
+		DownloadsDir:   filepath.Join(core.Paths.DownloadsDir, "updates"),
+		Now:            core.Runtime.Now,
+	})
+	// Remove the backup and staging files left by a previous self-update.
+	updater.CleanupOld()
+
+	svc := newService(core, updater)
+	go autoCheckAppUpdates(bgCtx, svc)
 	wailsApp := application.New(application.Options{
 		Name:        app.Name,
 		Description: "模块化工具链管理器：检测、安装、配置与依赖清理",
@@ -81,4 +102,27 @@ func run() error {
 	})
 
 	return wailsApp.Run()
+}
+
+// autoCheckAppUpdates periodically checks GitHub Releases for a newer app
+// version and broadcasts the result to the UI via "lambda:update". Network
+// failures are logged and ignored; the next tick retries.
+func autoCheckAppUpdates(ctx context.Context, svc *Service) {
+	wait := initialUpdateDelay
+	for {
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+		checkCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+		_, err := svc.CheckAppUpdate(checkCtx)
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			fmt.Fprintln(os.Stderr, "检查应用更新失败:", err)
+		}
+		wait = updateCheckEvery
+	}
 }

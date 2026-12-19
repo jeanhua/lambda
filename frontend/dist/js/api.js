@@ -3,6 +3,7 @@
 
 import * as Service from '../bindings/github.com/jeanhua/lambda/cmd/lambda-gui/service.js';
 import { Events } from '/wails/runtime.js';
+import { t } from './i18n.js';
 
 export const api = {
   getInfo: () => Service.GetInfo(),
@@ -51,6 +52,10 @@ export const api = {
   doctor: () => Service.Doctor(),
   planDoctorFix: (findingIDs) => Service.PlanDoctorFix(findingIDs),
 
+  getAppUpdate: () => Service.GetAppUpdate(),
+  checkAppUpdate: () => Service.CheckAppUpdate(),
+  planAppUpdate: () => Service.PlanAppUpdate(),
+
   pickDirectory: (title) => Service.PickDirectory(title),
   pickFile: (title) => Service.PickFile(title),
   pickTextFile: (title) => Service.PickTextFile(title),
@@ -59,7 +64,7 @@ export const api = {
 
 /** Normalize any thrown value (Go error, string, object) into readable text. */
 export function errorText(err) {
-  if (err == null) return '未知错误';
+  if (err == null) return t('未知错误');
   if (typeof err === 'string') return err;
   if (err instanceof Error) return err.message || String(err);
   if (typeof err === 'object') {
@@ -95,4 +100,9 @@ export function onTaskEvent(callback) {
 /** Subscribe to refreshed dependency/storage statistics from background scans. */
 export function onDepsEvent(callback) {
   return onWailsEvent('lambda:deps', callback);
+}
+
+/** Subscribe to application self-update check results. */
+export function onUpdateEvent(callback) {
+  return onWailsEvent('lambda:update', callback);
 }

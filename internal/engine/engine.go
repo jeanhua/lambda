@@ -188,6 +188,13 @@ func (e *Engine) lookupPlan(id string) (*planner.Plan, error) {
 	return p, nil
 }
 
+// PublishPlan registers an externally built plan (for example the desktop
+// app self-update) so it can be previewed and applied through the same task
+// lifecycle as provider plans.
+func (e *Engine) PublishPlan(p *planner.Plan) domain.Plan {
+	return e.registerPlan(p)
+}
+
 // GetPlan returns the serializable description of a stored plan.
 func (e *Engine) GetPlan(ctx context.Context, id string) (domain.Plan, error) {
 	p, err := e.lookupPlan(id)

@@ -30,18 +30,19 @@
 </head>
 <body>
   <div class="app-shell" id="app">
-    <aside class="sidebar" id="sidebar" aria-label="侧边导航">
+    <aside class="sidebar" id="sidebar" aria-label="侧边导航" data-i18n-aria-label="侧边导航">
       <div class="brand">
         <img class="brand-mark" src="./logo.png" alt="" aria-hidden="true" draggable="false">
         <div class="brand-text">
           <div class="brand-name">Lambda</div>
-          <div class="brand-sub">工具链管理器</div>
+          <div class="brand-sub" data-i18n="工具链管理器">工具链管理器</div>
         </div>
       </div>
-      <nav class="nav" id="nav" aria-label="主导航"></nav>
+      <nav class="nav" id="nav" aria-label="主导航" data-i18n-aria-label="主导航"></nav>
       <div class="sidebar-foot">
-        <span id="sidebar-version" title="版本与运行平台">—</span>
-        <button class="icon-btn" id="theme-toggle" type="button" title="切换深色 / 浅色主题" aria-label="切换主题"></button>
+        <button class="update-pill" id="update-badge" type="button" hidden></button>
+        <span id="sidebar-version" title="版本与运行平台" data-i18n-title="版本与运行平台">—</span>
+        <button class="icon-btn" id="theme-toggle" type="button" title="切换深色 / 浅色主题" aria-label="切换主题" data-i18n-title="切换深色 / 浅色主题" data-i18n-aria-label="切换主题"></button>
       </div>
     </aside>
     <div class="sidebar-scrim" id="sidebar-scrim" aria-hidden="true"></div>
@@ -55,15 +56,15 @@
           <p id="page-subtitle" class="muted"></p>
         </div>
         <div class="topbar-actions" id="topbar-actions"></div>
-        <div class="window-controls" id="window-controls" role="group" aria-label="窗口控制">
-          <button class="window-btn" id="win-min" type="button" title="最小化" aria-label="最小化">
+        <div class="window-controls" id="window-controls" role="group" aria-label="窗口控制" data-i18n-aria-label="窗口控制">
+          <button class="window-btn" id="win-min" type="button" title="最小化" aria-label="最小化" data-i18n-title="最小化" data-i18n-aria-label="最小化">
             <svg class="win-icon win-icon-min" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.15" aria-hidden="true"><path d="M2.5 7h9"/></svg>
           </button>
-          <button class="window-btn" id="win-max" type="button" title="最大化" aria-label="最大化">
+          <button class="window-btn" id="win-max" type="button" title="最大化" aria-label="最大化" data-i18n-title="最大化" data-i18n-aria-label="最大化">
             <svg class="win-icon win-icon-max" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.15" aria-hidden="true"><rect x="2.5" y="2.5" width="9" height="9" rx="0.5"/></svg>
             <svg class="win-icon win-icon-restore" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.15" aria-hidden="true"><rect x="2.5" y="4.5" width="7" height="7" rx="0.5"/><path d="M4.5 4.5v-2h7v7h-2"/></svg>
           </button>
-          <button class="window-btn window-btn--close" id="win-close" type="button" title="关闭" aria-label="关闭">
+          <button class="window-btn window-btn--close" id="win-close" type="button" title="关闭" aria-label="关闭" data-i18n-title="关闭" data-i18n-aria-label="关闭">
             <svg class="win-icon win-icon-close" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.15" aria-hidden="true"><path d="m2.8 2.8 8.4 8.4M11.2 2.8l-8.4 8.4"/></svg>
           </button>
         </div>

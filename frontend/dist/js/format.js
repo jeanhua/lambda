@@ -1,6 +1,8 @@
 // Pure formatting and label helpers shared by every page. No DOM access here
 // so the module can be unit-tested with `node --test`.
 
+import { t } from './i18n.js';
+
 const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
 
 /** Format a byte count using binary units, e.g. 1536 -> "1.5 KB". */
@@ -44,6 +46,14 @@ export function formatTime(value, withSeconds = false) {
   return withSeconds ? `${base}:${pad2(d.getSeconds())}` : base;
 }
 
+/** Display a version with a leading "v" unless it is a dev build. */
+export function formatVersion(value) {
+  const text = String(value ?? '').trim();
+  if (!text) return '—';
+  if (/^v?\d/.test(text)) return text.startsWith('v') ? text : `v${text}`;
+  return text;
+}
+
 /** Relative time such as "3 分钟前"; `now` is injectable for tests. */
 export function formatRelative(value, now = Date.now()) {
   const d = toDate(value);
@@ -51,13 +61,13 @@ export function formatRelative(value, now = Date.now()) {
   const nowMs = now instanceof Date ? now.getTime() : new Date(now).getTime();
   const diff = Math.max(0, nowMs - d.getTime());
   const sec = Math.floor(diff / 1000);
-  if (sec < 45) return '刚刚';
+  if (sec < 45) return t('刚刚');
   const min = Math.floor(sec / 60);
-  if (min < 60) return `${Math.max(1, min)} 分钟前`;
+  if (min < 60) return t('{n} 分钟前', { n: Math.max(1, min) });
   const hours = Math.floor(min / 60);
-  if (hours < 24) return `${hours} 小时前`;
+  if (hours < 24) return t('{n} 小时前', { n: hours });
   const days = Math.floor(hours / 24);
-  if (days < 30) return `${days} 天前`;
+  if (days < 30) return t('{n} 天前', { n: days });
   return formatTime(d);
 }
 
@@ -66,10 +76,10 @@ export function formatDuration(ms) {
   const n = Number(ms);
   if (!Number.isFinite(n) || n < 0) return '—';
   if (n < 1000) return `${Math.round(n)} ms`;
-  if (n < 60000) return `${Math.round(n / 100) / 10} 秒`;
+  if (n < 60000) return t('{n} 秒', { n: Math.round(n / 100) / 10 });
   const minutes = Math.floor(n / 60000);
   const seconds = Math.round((n % 60000) / 1000);
-  return `${minutes} 分 ${seconds} 秒`;
+  return t('{m} 分 {s} 秒', { m: minutes, s: seconds });
 }
 
 /** Clamp a progress percentage to 0..100. */
@@ -96,7 +106,7 @@ const STATUS_LABELS = {
 };
 
 export function statusLabel(status) {
-  return STATUS_LABELS[status] || String(status || '未知');
+  return t(STATUS_LABELS[status] || String(status || '未知'));
 }
 
 export function statusTone(status) {
@@ -112,13 +122,13 @@ export function statusTone(status) {
 const SEVERITY_LABELS = { error: '错误', warning: '警告', info: '提示' };
 
 export function severityLabel(severity) {
-  return SEVERITY_LABELS[severity] || String(severity || '提示');
+  return t(SEVERITY_LABELS[severity] || String(severity || '提示'));
 }
 
 const STORAGE_KIND_LABELS = { cache: '缓存', tools: '工具', artifact: '项目产物' };
 
 export function kindLabel(kind) {
-  return STORAGE_KIND_LABELS[kind] || String(kind || '其他');
+  return t(STORAGE_KIND_LABELS[kind] || String(kind || '其他'));
 }
 
 const PROVIDER_NAMES = {
@@ -148,6 +158,7 @@ const OPERATION_LABELS = {
   uninstall: '卸载',
   activate: '激活',
   deactivate: '停用',
+  'app.update': '更新应用',
   'config.apply': '修改配置',
   'config.set': '修改配置',
   'config.restore': '恢复配置快照',
@@ -165,7 +176,7 @@ const OPERATION_LABELS = {
 };
 
 export function operationLabel(op) {
-  return OPERATION_LABELS[op] || String(op || '操作');
+  return t(OPERATION_LABELS[op] || String(op || '操作'));
 }
 
 const CAP_LABELS = {
@@ -182,7 +193,7 @@ const CAP_LABELS = {
 };
 
 export function capabilityLabel(cap) {
-  return CAP_LABELS[cap] || String(cap || '');
+  return t(CAP_LABELS[cap] || String(cap || ''));
 }
 
 const TOOL_KIND_LABELS = {
@@ -198,7 +209,7 @@ const TOOL_KIND_LABELS = {
 
 /** Human-readable label for a detected related tool's kind. */
 export function toolKindLabel(kind) {
-  return TOOL_KIND_LABELS[kind] || String(kind || '工具');
+  return t(TOOL_KIND_LABELS[kind] || String(kind || '工具'));
 }
 
 const SOURCE_LABELS = {
@@ -233,13 +244,13 @@ const SOURCE_LABELS = {
 };
 
 export function sourceLabel(source) {
-  return SOURCE_LABELS[source] || String(source || '—');
+  return t(SOURCE_LABELS[source] || String(source || '—'));
 }
 
 const RISK_LABELS = { low: '低风险', medium: '中风险', high: '高风险' };
 
 export function riskLabel(risk) {
-  return RISK_LABELS[risk] || String(risk || '');
+  return t(RISK_LABELS[risk] || String(risk || ''));
 }
 
 export function riskTone(risk) {

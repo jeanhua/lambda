@@ -10,6 +10,8 @@
 
 ## 开发环境
 
+项目结构、常用命令、构建参数与前端开发约定见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)；架构与核心流程见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+
 - Go 1.27+（版本以 `go.mod` 为准）。中国大陆网络环境推荐设置：
   ```bash
   export GOPROXY=https://goproxy.cn,direct
@@ -44,7 +46,7 @@ Windows 下 `make` 可通过 Git Bash / MSYS2 或 `go run` 等价命令执行。
 - 用户可见的修改只能作用于用户级目录与用户明确指定的路径；不要自动提权，不要修改系统级配置。
 - 不在日志、计划、错误信息中泄露密钥、令牌等敏感值。
 - 不引入不必要的大型依赖；新增依赖请在 PR 中说明理由并更新 `NOTICE`。
-- 前端不引入框架、打包器或 npm 运行时依赖；所有动态内容需正确转义，避免 `innerHTML` 注入。
+- 前端不引入框架、打包器或 npm 运行时依赖；所有动态内容需正确转义，避免 `innerHTML` 注入。新增界面文案使用 `i18n.js` 的 `t()` 包裹，并在英文词典中补充对应翻译。
 
 ## 新增工具链 Provider
 

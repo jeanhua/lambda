@@ -8,11 +8,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/jeanhua/lambda/internal/app"
 	"github.com/jeanhua/lambda/internal/domain"
+	"github.com/jeanhua/lambda/internal/update"
 )
 
 // Service is the single Wails-bound service exposed to the frontend. Every
@@ -21,13 +24,16 @@ import (
 // through plan → preview → apply; bound methods never change the machine
 // outside an executable plan.
 type Service struct {
-	app   *app.App
-	wails *application.App
+	app     *app.App
+	wails   *application.App
+	updater *update.Update
+
+	restartOnce sync.Once
 }
 
 // newService creates the bound service around the shared app.
-func newService(a *app.App) *Service {
-	return &Service{app: a}
+func newService(a *app.App, u *update.Update) *Service {
+	return &Service{app: a, updater: u}
 }
 
 // attach links the Wails application for dialog access and task events.
@@ -37,12 +43,79 @@ func (s *Service) attach(w *application.App) {
 		if w != nil {
 			w.Event.Emit("lambda:task", ev)
 		}
+		if ev.Type == "status" && ev.Task.Kind == "app.update" && ev.Task.Status == domain.TaskSucceeded {
+			s.scheduleRestart()
+		}
 	})
 	s.app.Engine.OnDepsUpdated(func(report domain.StorageReport) {
 		if w != nil {
 			w.Event.Emit("lambda:deps", report)
 		}
 	})
+}
+
+// scheduleRestart relaunches the updated executable once and then quits the
+// current process so the new version can start cleanly.
+func (s *Service) scheduleRestart() {
+	if s.updater == nil {
+		return
+	}
+	s.restartOnce.Do(func() {
+		go func() {
+			time.Sleep(700 * time.Millisecond)
+			if err := s.updater.Relaunch(); err != nil {
+				fmt.Fprintln(os.Stderr, "重启应用失败:", err)
+				return
+			}
+			if s.wails != nil {
+				s.wails.Quit()
+			}
+		}()
+	})
+}
+
+// emitAppUpdate broadcasts the latest update state to the frontend.
+func (s *Service) emitAppUpdate(info domain.AppUpdateInfo) {
+	if s.wails != nil {
+		s.wails.Event.Emit("lambda:update", info)
+	}
+}
+
+// ---- Application updates ---------------------------------------------------
+
+// GetAppUpdate returns the latest cached update check result.
+func (s *Service) GetAppUpdate(ctx context.Context) (domain.AppUpdateInfo, error) {
+	if s.updater == nil {
+		return domain.AppUpdateInfo{}, nil
+	}
+	return s.updater.Last(), nil
+}
+
+// CheckAppUpdate queries GitHub Releases for a newer app version and emits the
+// result through the "lambda:update" event.
+func (s *Service) CheckAppUpdate(ctx context.Context) (domain.AppUpdateInfo, error) {
+	if s.updater == nil {
+		return domain.AppUpdateInfo{}, fmt.Errorf("自动更新不可用")
+	}
+	info, err := s.updater.Check(ctx)
+	if err != nil {
+		return domain.AppUpdateInfo{}, err
+	}
+	s.emitAppUpdate(info)
+	return info, nil
+}
+
+// PlanAppUpdate builds a plan to download, verify and replace the running
+// executable with the latest release. Applying the plan restarts the app.
+func (s *Service) PlanAppUpdate(ctx context.Context) (domain.Plan, error) {
+	if s.updater == nil {
+		return domain.Plan{}, fmt.Errorf("自动更新不可用")
+	}
+	p, err := s.updater.PlanApply()
+	if err != nil {
+		return domain.Plan{}, err
+	}
+	return s.app.Engine.PublishPlan(p), nil
 }
 
 // ServiceName implements Wails' optional naming interface.

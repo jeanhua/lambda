@@ -4,10 +4,11 @@
 
 import { html, toHtml } from './html.js';
 import { icon } from './icons.js';
-import { api, errorText } from './api.js';
+import { api, errorText, onUpdateEvent } from './api.js';
 import { $, toast, toastError, errorBanner } from './ui.js';
 import { initWindowControls } from './titlebar.js';
-import { clampPercent, truncate } from './format.js';
+import { clampPercent, formatVersion, truncate } from './format.js';
+import { getLocaleMode, initLocale, setLocaleMode, t } from './i18n.js';
 import {
   activeTasks,
   initTaskTracker,
@@ -51,7 +52,10 @@ const SEARCH_PAGES = new Set(['toolchains', 'config']);
 const state = {
   info: null,
   providers: [],
+  updateInfo: null,
 };
+
+const notifiedUpdateVersions = new Set();
 
 const THEME_STORAGE_KEY = 'lambda.themeMode';
 const LEGACY_THEME_STORAGE_KEY = 'lambda.theme';
@@ -65,6 +69,57 @@ let currentCleanup = null;
 let routeSeq = 0;
 let pendingSearchPage = '';
 let closeNavDrawer = () => {};
+
+// ---- Localization & update status ------------------------------------------
+
+function applyStaticTranslations() {
+  document.title = t('Lambda — 工具链管理器');
+  for (const el of document.querySelectorAll('[data-i18n]')) {
+    el.textContent = t(el.getAttribute('data-i18n') || '');
+  }
+  for (const el of document.querySelectorAll('[data-i18n-title]')) {
+    el.setAttribute('title', t(el.getAttribute('data-i18n-title') || ''));
+  }
+  for (const el of document.querySelectorAll('[data-i18n-aria-label]')) {
+    el.setAttribute('aria-label', t(el.getAttribute('data-i18n-aria-label') || ''));
+  }
+}
+
+function updateUpdateBadge() {
+  const badge = $('#update-badge');
+  if (!badge) return;
+  const info = state.updateInfo;
+  if (!info || !info.updateAvailable || !info.latestVersion) {
+    badge.hidden = true;
+    badge.innerHTML = '';
+    return;
+  }
+  const version = formatVersion(info.latestVersion);
+  badge.hidden = false;
+  badge.innerHTML = toHtml(html`<span class="dot dot-ok" aria-hidden="true"></span><span>${t('新版本 {version}', { version })}</span>`);
+  badge.title = t('发现新版本 {version}，点击前往更新', { version });
+  badge.setAttribute('aria-label', badge.title);
+}
+
+function applyUpdateInfo(info) {
+  if (!info || typeof info !== 'object') return;
+  state.updateInfo = info;
+  updateUpdateBadge();
+  if (info.updateAvailable && info.latestVersion && !notifiedUpdateVersions.has(info.latestVersion)) {
+    notifiedUpdateVersions.add(info.latestVersion);
+    toast(t('发现新版本 {version}', { version: formatVersion(info.latestVersion) }), 'info', 4200);
+  }
+}
+
+function applyLocaleMode(mode) {
+  setLocaleMode(mode);
+  applyStaticTranslations();
+  renderNav();
+  renderTopbarActions();
+  updateUpdateBadge();
+  updateTaskUi();
+  renderRoute();
+}
 
 // ---- Theme -----------------------------------------------------------------
 
@@ -121,11 +176,13 @@ function updateThemeButtons() {
   const sidebarBtn = $('#theme-toggle');
   if (sidebarBtn) {
     sidebarBtn.innerHTML = toHtml(html`${icon(theme === 'dark' ? 'sun' : 'moon', 17)}`);
-    sidebarBtn.title = theme === 'dark' ? '切换到浅色主题' : '切换到深色主题';
+    const label = t(theme === 'dark' ? '切换到浅色主题' : '切换到深色主题');
+    sidebarBtn.title = label;
+    sidebarBtn.setAttribute('aria-label', label);
   }
   const topBtn = $('#theme-toggle-top');
   if (topBtn) {
-    topBtn.innerHTML = toHtml(html`${icon(theme === 'dark' ? 'sun' : 'moon', 16)}<span>${theme === 'dark' ? '浅色' : '深色'}</span>`);
+    topBtn.innerHTML = toHtml(html`${icon(theme === 'dark' ? 'sun' : 'moon', 16)}<span>${t(theme === 'dark' ? '浅色' : '深色')}</span>`);
   }
 }
 
@@ -168,9 +225,14 @@ function renderNav() {
     ${NAV.map((item) => html`
       <button class="nav-item" type="button" data-nav="${item.id}">
         ${icon(item.icon, 18)}
-        <span>${item.label}</span>
+        <span>${t(item.label)}</span>
         <span class="nav-count" data-nav-count="${item.id}" hidden></span>
       </button>`)}`);
+}
+
+function initNav() {
+  const nav = $('#nav');
+  if (!nav) return;
   nav.addEventListener('click', (ev) => {
     const btn = ev.target instanceof Element ? ev.target.closest('[data-nav]') : null;
     if (!btn) return;
@@ -201,7 +263,7 @@ function initNavDrawer() {
     const next = !!open && compact.matches;
     document.body.classList.toggle('nav-open', next);
     toggle.setAttribute('aria-expanded', next ? 'true' : 'false');
-    toggle.setAttribute('aria-label', next ? '关闭导航' : '打开导航');
+    toggle.setAttribute('aria-label', t(next ? '关闭导航' : '打开导航'));
     if (next) {
       const target = sidebar.querySelector('.nav-item.active') || sidebar.querySelector('.nav-item');
       window.setTimeout(() => {
@@ -245,14 +307,14 @@ async function renderRoute() {
   if (pendingSearchPage && pendingSearchPage !== page) pendingSearchPage = '';
 
   if (typeof currentCleanup === 'function') {
-    try { currentCleanup(); } catch (err) { console.warn('页面清理失败', err); }
+    try { currentCleanup(); } catch (err) { console.warn('page cleanup failed', err); }
     currentCleanup = null;
   }
 
   setActiveNav(nav.id);
   closeNavDrawer();
-  $('#page-title').textContent = nav.title;
-  $('#page-subtitle').textContent = nav.subtitle;
+  $('#page-title').textContent = t(nav.title);
+  $('#page-subtitle').textContent = t(nav.subtitle);
 
   const view = $('#view');
   view.innerHTML = '';
@@ -276,6 +338,8 @@ async function renderRoute() {
     setTheme: applyTheme,
     getTheme: () => theme,
     getThemeMode: () => themeMode,
+    setLocale: applyLocaleMode,
+    getLocaleMode,
     isCurrent: () => seq === routeSeq,
     searchReady,
   };
@@ -283,7 +347,7 @@ async function renderRoute() {
   const mod = PAGES[nav.id];
   if (!mod || typeof mod.render !== 'function') {
     if (pendingSearchPage === page) pendingSearchPage = '';
-    container.innerHTML = toHtml(errorBanner(`页面 ${nav.id} 不存在`, '页面加载失败'));
+    container.innerHTML = toHtml(errorBanner(t('页面 {id} 不存在', { id: nav.id }), t('页面加载失败')));
     return;
   }
   try {
@@ -296,7 +360,7 @@ async function renderRoute() {
   } catch (err) {
     console.error(err);
     if (pendingSearchPage === page) pendingSearchPage = '';
-    container.innerHTML = toHtml(errorBanner(errorText(err), '页面加载失败'));
+    container.innerHTML = toHtml(errorBanner(errorText(err), t('页面加载失败')));
   }
   if (seq === routeSeq && pendingSearchPage === page) {
     pendingSearchPage = '';
@@ -311,7 +375,7 @@ function renderTopbarActions() {
   if (!actions) return;
   actions.innerHTML = toHtml(html`
     <button class="btn btn-soft btn-sm" type="button" id="topbar-tasks" data-topbar-tasks hidden></button>
-    <button class="btn btn-ghost btn-sm" type="button" id="theme-toggle-top" title="切换深色 / 浅色主题"></button>`);
+    <button class="btn btn-ghost btn-sm" type="button" id="theme-toggle-top" title="${t('切换深色 / 浅色主题')}"></button>`);
   actions.querySelector('#topbar-tasks')?.addEventListener('click', () => {
     const first = activeTasks()[0];
     navigate('tasks', first ? first.task.id : '');
@@ -330,8 +394,8 @@ function updateTopbarTasks() {
     return;
   }
   btn.hidden = false;
-  btn.title = `${active.length} 个任务执行中，点击查看`;
-  btn.innerHTML = toHtml(html`<span class="spinner spinner-sm" aria-hidden="true"></span><span>${active.length} 个任务执行中</span>`);
+  btn.title = t('{n} 个任务执行中，点击查看', { n: active.length });
+  btn.innerHTML = toHtml(html`<span class="spinner spinner-sm" aria-hidden="true"></span><span>${t('{n} 个任务执行中', { n: active.length })}</span>`);
 }
 
 function renderTaskDock() {
@@ -346,25 +410,25 @@ function renderTaskDock() {
   dock.hidden = false;
   dock.innerHTML = toHtml(html`
     ${active.slice(0, 3).map((entry) => {
-      const t = entry.task;
-      const pct = clampPercent(t.progress);
-      const running = t.status === 'running';
+      const task = entry.task;
+      const pct = clampPercent(task.progress);
+      const running = task.status === 'running';
       return html`
-        <div class="task-dock-card" data-dock-task="${t.id}" role="button" tabindex="0" title="点击查看任务详情">
+        <div class="task-dock-card" data-dock-task="${task.id}" role="button" tabindex="0" title="${t('点击查看任务详情')}">
           <div class="task-dock-top">
             ${running ? html`<span class="spinner spinner-sm" aria-hidden="true"></span>` : html`${icon('clock', 15)}`}
-            <span class="task-dock-title">${t.title || '任务'}</span>
+            <span class="task-dock-title">${task.title || t('任务')}</span>
             <span class="task-dock-percent">${pct}%</span>
           </div>
           <div class="progress"><div class="progress-fill" style="width:${pct}%"></div></div>
           <div class="row-between">
-            <span class="task-dock-msg">${t.message || (t.status === 'pending' ? '等待开始…' : '正在执行…')}</span>
-            <button class="btn btn-ghost btn-xs" type="button" data-dock-cancel="${t.id}">取消</button>
+            <span class="task-dock-msg">${task.message || (task.status === 'pending' ? t('等待开始…') : t('正在执行…'))}</span>
+            <button class="btn btn-ghost btn-xs" type="button" data-dock-cancel="${task.id}">${t('取消')}</button>
           </div>
         </div>`;
     })}`);
   if (active.length > 3) {
-    dock.insertAdjacentHTML('beforeend', toHtml(html`<div class="task-dock-card" data-dock-more>还有 ${active.length - 3} 个任务执行中，点击查看全部</div>`));
+    dock.insertAdjacentHTML('beforeend', toHtml(html`<div class="task-dock-card" data-dock-more>${t('还有 {n} 个任务执行中，点击查看全部', { n: active.length - 3 })}</div>`));
   }
 }
 
@@ -387,10 +451,10 @@ function initTaskDock() {
       cancelBtn.setAttribute('disabled', 'disabled');
       try {
         const ok = await api.cancelTask(id);
-        if (ok) toast('已请求取消任务', 'info', 2400);
-        else toast('任务已结束或无法取消', 'warning', 2400);
+        if (ok) toast(t('已请求取消任务'), 'info', 2400);
+        else toast(t('任务已结束或无法取消'), 'warning', 2400);
       } catch (err) {
-        toastError(err, '取消任务失败');
+        toastError(err, t('取消任务失败'));
       }
       return;
     }
@@ -406,13 +470,19 @@ function initTaskDock() {
 // ---- Boot ------------------------------------------------------------------
 
 async function boot() {
+  initLocale();
+  applyStaticTranslations();
   applySavedTheme();
   initWindowControls();
   renderNav();
+  initNav();
   closeNavDrawer = initNavDrawer();
   renderTopbarActions();
   initTaskDock();
   $('#theme-toggle')?.addEventListener('click', toggleTheme);
+  $('#update-badge')?.addEventListener('click', () => navigate('settings', 'about'));
+  onUpdateEvent(applyUpdateInfo);
+  api.getAppUpdate().then(applyUpdateInfo).catch(() => {});
 
   try {
     const [info, providers] = await Promise.all([api.getInfo(), api.listProviders()]);
@@ -420,27 +490,27 @@ async function boot() {
     state.providers = providers || [];
     const versionEl = $('#sidebar-version');
     if (versionEl && info) {
-      versionEl.textContent = `v${info.version} · ${info.os}/${info.arch}`;
-      versionEl.title = `Lambda ${info.version}（${info.identifier}）`;
+      versionEl.textContent = `${formatVersion(info.version)} · ${info.os}/${info.arch}`;
+      versionEl.title = `Lambda ${formatVersion(info.version)} (${info.identifier})`;
     }
   } catch (err) {
     console.error(err);
-    toastError(err, '初始化失败');
+    toastError(err, t('初始化失败'));
   }
 
-  initTaskTracker().catch((err) => console.warn('初始化任务跟踪失败', err));
+  initTaskTracker().catch((err) => console.warn('task tracker init failed', err));
   subscribeTasks(updateTaskUi);
   updateTaskUi();
 
   onTaskFinished((task) => {
     if (!task) return;
     if (task.status === 'succeeded') {
-      toast(`任务完成：${task.title || task.kind || '操作'}`, 'success', 3200);
+      toast(t('任务完成：{title}', { title: task.title || task.kind || t('操作') }), 'success', 3200);
     } else if (task.status === 'failed') {
       const detail = task.error ? ` — ${truncate(task.error, 140)}` : '';
-      toast(`任务失败：${task.title || task.kind || '操作'}${detail}`, 'error', 6500);
+      toast(t('任务失败：{title}{detail}', { title: task.title || task.kind || t('操作'), detail }), 'error', 6500);
     } else if (task.status === 'canceled') {
-      toast(`任务已取消：${task.title || task.kind || '操作'}`, 'warning', 3200);
+      toast(t('任务已取消：{title}', { title: task.title || task.kind || t('操作') }), 'warning', 3200);
     }
     updateTaskUi();
   });
@@ -467,5 +537,5 @@ async function boot() {
 boot().catch((err) => {
   console.error(err);
   const view = document.getElementById('view');
-  if (view) view.innerHTML = toHtml(errorBanner(errorText(err), 'Lambda 启动失败'));
+  if (view) view.innerHTML = toHtml(errorBanner(errorText(err), t('Lambda 启动失败')));
 });

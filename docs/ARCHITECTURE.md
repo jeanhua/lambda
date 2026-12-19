@@ -30,6 +30,7 @@ cmd/lambda (Cobra)          cmd/lambda-gui (Wails v3 + 静态前端)
 - `internal/fsutil`：原子写入、递归复制（保留权限与符号链接）、目录测量、只读安全删除。
 - `internal/platform`：路径解析（`LAMBDA_HOME` / `LAMBDA_USER_HOME`）、子进程执行（Windows `.cmd` 处理）、HTTP 代理发现（代理环境变量优先，其次 Windows 注册表 Internet Settings / macOS `scutil --proxy` 系统代理，回环地址直连）、用户环境修改（Windows 注册表 / Unix shell 配置块）。
 - `internal/store`：`state.json` 持久化（原子写入、并发安全、深拷贝快照）与配置快照存储（`index.json` + `.bak` 文件）。
+- `internal/update`：桌面端自更新（版本解析与比较、GitHub Releases 检查、`SHA256SUMS` 校验、下载/解压/替换可执行文件与重启启动新进程），由 `cmd/lambda-gui` 驱动。
 
 ## 核心概念
 
@@ -61,12 +62,13 @@ cmd/lambda (Cobra)          cmd/lambda-gui (Wails v3 + 静态前端)
 - **手动方案**（`ManualPlan`）：`Manual=true`，只记录命令；`Engine.Apply` 直接返回 `planner.ErrManualAction`，绝不执行。CLI 以退出码 0 打印命令；GUI 展示为只读步骤。
 - `Apply` 是异步的：创建任务并立即返回 `domain.Task`；`ApplyAndWait` 阻塞直到任务完成（CLI 使用）。CLI/GUI 都通过 plan ID 应用。
 - 计划内存中有上限（保留最近 100 个）；进程重启后旧 plan ID 失效，需要重新生成。
+- `Engine.PublishPlan` 允许外部构建的 `*planner.Plan`（如桌面端自更新计划）注册进同一计划表，从而复用任务、进度与日志生命周期。
 
 ### 任务与事件
 
 - `TaskManager` 将每个任务持久化为 `<TasksDir>/<task-id>.json`，日志追加到 `<task-id>.log`，并在状态/进度/日志变化时触发 `domain.TaskEvent`。
 - 任务 ID 形如 `task-YYYYMMDD-HHMMSS-xxxxxx`。状态：`pending`、`running`、`succeeded`、`failed`、`canceled`。
-- `Engine.OnTaskEvent` 注册监听器：CLI 用它把进度/日志打印到 stderr；GUI 在服务层注册并把事件转发为 Wails 自定义事件 `lambda:task`。
+- `Engine.OnTaskEvent` 注册监听器：CLI 用它把进度/日志打印到 stderr；GUI 在服务层注册并把事件转发为 Wails 自定义事件 `lambda:task`（另有 `lambda:deps` 与 `lambda:update` 分别广播存储统计与更新检查结果）。
 - 取消通过 `context.CancelFunc` 实现；只能取消当前进程中仍在运行的任务。
 - 引擎在 `executePlan` 中先用 `Snapshots.Create` 为 `SnapshotPaths` 创建快照，再运行 `plan.Apply`；成功后若有 `ActivateAfter` 则调用通用激活逻辑。
 
@@ -138,10 +140,12 @@ cmd/lambda (Cobra)          cmd/lambda-gui (Wails v3 + 静态前端)
 
 - `cmd/lambda-gui/main.go`：解析版本信息、调用 `app.New`、嵌入前端资源、创建 Wails 应用与主窗口，注册 `lambda:task` 事件桥。
 - `cmd/lambda-gui/service.go`：`Service` 结构作为唯一绑定服务，暴露引擎能力给前端；方法以 `ctx context.Context` 开头（由 Wails 自动注入），返回 `(T, error)`。通过 `wails3 generate bindings -b -clean -d frontend/dist/bindings ./cmd/lambda-gui` 生成纯 JS 绑定（ES 模块，导入 `/wails/runtime.js`）。原生文件/目录对话框被用户取消时返回空路径而非错误。
-- `cmd/lambda-gui/main.go`：启动后台存储统计刷新协程（`StartDepsAutoRefresh`），随应用退出取消。
+- `cmd/lambda-gui/main.go`：启动后台存储统计刷新协程（`StartDepsAutoRefresh`）与自动更新检查协程（启动后延迟约 1.5 秒首次检查，之后每 6 小时一次），随应用退出取消。
+- 桌面端自更新：`GetAppUpdate` 返回缓存结果，`CheckAppUpdate` 查询 GitHub Releases 并通过 `lambda:update` 事件广播，`PlanAppUpdate` 生成更新计划（下载更新包 → 校验 SHA-256 → 替换应用文件 → 重启应用）并交给 `Engine.PublishPlan`。任务 `app.update` 成功完成后，服务层启动新版本进程并退出当前进程；旧可执行文件在下一次启动时由 `CleanupOld` 清理。更新包通过 `fetch` 下载，因此与工具链下载一样支持系统代理与 GitHub 镜像降级。
+- 前端国际化：`frontend/dist/js/i18n.js` 以中文原文为翻译键，`t()` 插值并回退到中文；语言模式（跟随系统 / 简体中文 / English）保存在 `localStorage`，切换语言时重绘导航与当前页面。
 - `cmd/lambda-gui/wails_windows_{amd64,arm64}.syso`：由 `wails3 generate syso` 生成的 Windows 图标、清单（`asInvoker`、DPI 感知）与版本资源，构建 Windows 目标时自动嵌入；其他平台忽略。
 - `frontend/embed.go`：`//go:embed all:dist` 将纯静态前端嵌入二进制，由 `application.BundledAssetFileServer` 提供；无需开发服务器或 Node。
-- 前端代码位于 `frontend/dist/`：`index.html`、`css/`、`js/`（ES 模块，无框架）、`bindings/`（生成物）。`frontend/tests/` 仅用于 Node 内置测试运行器（`node --test "frontend/tests/*.test.js"`）的可选单元测试。纯函数（格式化、版本过滤、提供者/配置搜索与分组）拆分为 `format.js`、`versionfilter.js`、`providerfilter.js` 以便单测；工具链页与配置页使用可搜索侧边栏，全局 `Ctrl+K` 优先聚焦当前页搜索框。
+- 前端代码位于 `frontend/dist/`：`index.html`、`css/`、`js/`（ES 模块，无框架）、`bindings/`（生成物）。`frontend/tests/` 仅用于 Node 内置测试运行器（`node --test "frontend/tests/*.test.js"`）的可选单元测试。纯函数（格式化、版本过滤、提供者/配置搜索与分组、国际化）拆分为 `format.js`、`versionfilter.js`、`providerfilter.js`、`i18n.js` 以便单测；工具链页与配置页使用可搜索侧边栏，全局 `Ctrl+K` 优先聚焦当前页搜索框。
 
 ## 扩展点
 
