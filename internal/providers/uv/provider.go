@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jeanhua/lambda/internal/core"
 	"github.com/jeanhua/lambda/internal/domain"
@@ -345,7 +346,14 @@ func truncateText(s string, max int) string {
 	if max <= 0 || len(s) <= max {
 		return s
 	}
-	return s[:max] + "..."
+	cut := max
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	if cut == 0 {
+		return "..."
+	}
+	return s[:cut] + "..."
 }
 
 func commandFailureDetail(res core.ExecResult) string {

@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jeanhua/lambda/internal/core"
 	"github.com/jeanhua/lambda/internal/domain"
@@ -485,6 +486,23 @@ func TestHostAssetNamesAndListVersions(t *testing.T) {
 	res, err = p.resolveRelease(context.Background(), rt, "0.15.0rc1")
 	if err != nil || !res.Prerelease {
 		t.Fatalf("resolve prerelease = %+v err=%v", res, err)
+	}
+}
+
+func TestTruncateTextRuneBoundary(t *testing.T) {
+	s := strings.Repeat("中", 200)
+	got := truncateText(s, 400)
+	if !utf8.ValidString(got) || strings.ContainsRune(got, utf8.RuneError) {
+		t.Fatalf("truncateText produced invalid UTF-8: %q", got)
+	}
+	if want := strings.Repeat("中", 133) + "..."; got != want {
+		t.Fatalf("truncateText = %q (len %d), want %q", got, len(got), want)
+	}
+	if truncateText("中文", 1) != "..." {
+		t.Fatalf("truncateText multibyte max=1 = %q", truncateText("中文", 1))
+	}
+	if ascii := strings.Repeat("a", 10); truncateText(ascii, 10) != ascii {
+		t.Fatal("truncateText should preserve input within limit")
 	}
 }
 
