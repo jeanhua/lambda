@@ -330,6 +330,42 @@ func firstUVTableHeaderIndex(lines []string) int {
 	return -1
 }
 
+// splitUVTrailingComment splits a TOML line at the first '#' outside quoted
+// strings. The returned comment retains the whitespace before '#' and the
+// comment text itself.
+func splitUVTrailingComment(line string) (string, string) {
+	inBasic, inLiteral := false, false
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		if inBasic {
+			if c == '\\' {
+				i++
+				continue
+			}
+			if c == '"' {
+				inBasic = false
+			}
+			continue
+		}
+		if inLiteral {
+			if c == '\'' {
+				inLiteral = false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			inBasic = true
+		case '\'':
+			inLiteral = true
+		case '#':
+			value := strings.TrimRight(line[:i], " \t")
+			return value, line[len(value):]
+		}
+	}
+	return line, ""
+}
+
 func setUVTopLevelKey(lines []string, nl, key string, value *string) []string {
 	idx := findUVTopLevelKeyIndex(lines, key)
 	if idx >= 0 {
@@ -342,7 +378,8 @@ func setUVTopLevelKey(lines []string, nl, key string, value *string) []string {
 			end = nl
 		}
 		indent := leadingWhitespace(stripLineEnding(out[idx]))
-		out[idx] = indent + key + " = " + strconv.Quote(*value) + end
+		_, comment := splitUVTrailingComment(stripLineEnding(out[idx]))
+		out[idx] = indent + key + " = " + strconv.Quote(*value) + comment + end
 		return out
 	}
 	if value == nil {
@@ -377,8 +414,9 @@ func replaceUVSectionKey(lines []string, sec uvIndexSection, nl, key, value stri
 			end = nl
 		}
 		indent := leadingWhitespace(stripLineEnding(lines[i]))
+		_, comment := splitUVTrailingComment(stripLineEnding(lines[i]))
 		out := append([]string(nil), lines...)
-		out[i] = indent + key + " = " + strconv.Quote(value) + end
+		out[i] = indent + key + " = " + strconv.Quote(value) + comment + end
 		return out
 	}
 	out := append([]string(nil), lines...)

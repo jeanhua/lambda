@@ -231,6 +231,30 @@ func TestUVTargetPreservesLegacyConfigAndFormatting(t *testing.T) {
 	}
 }
 
+func TestUVTargetPreservesInlineCommentsOnRewrite(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "uv.toml")
+	writeTestFile(t, path, "index-url = \"https://old.example/simple\" # legacy keep\npython-install-mirror = \"https://old.example/python\" # mirror keep\n")
+	target := NewUVTarget(path, nil)
+	const index = "https://pypi.tuna.tsinghua.edu.cn/simple"
+	const mirror = "https://mirror.example/python"
+	plan, err := target.PlanWrite(ctx, map[string]string{"index-url": index, "python-install-mirror": mirror})
+	if err != nil {
+		t.Fatalf("PlanWrite: %v", err)
+	}
+	applyPlan(t, plan)
+	raw, _ := os.ReadFile(path)
+	text := string(raw)
+	for _, want := range []string{
+		"index-url = \"" + index + "\" # legacy keep",
+		"python-install-mirror = \"" + mirror + "\" # mirror keep",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing %q in:\n%s", want, text)
+		}
+	}
+}
+
 func TestUVTargetUpdatesExternalDefaultIndexInPlace(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "uv.toml")
@@ -257,7 +281,7 @@ func TestUVTargetUpdatesExternalDefaultIndexInPlace(t *testing.T) {
 	text := string(raw)
 	for _, want := range []string{
 		"name = \"corp\"",
-		"url = \"" + mirror + "\"",
+		"url = \"" + mirror + "\" # keep inline",
 		"default = true",
 		"extra = \"value\"",
 		"# next table comment",
