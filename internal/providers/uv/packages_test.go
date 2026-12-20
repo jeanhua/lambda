@@ -15,7 +15,7 @@ func TestGlobalPackagesAndToolActions(t *testing.T) {
 	ctx := context.Background()
 	exec := &fakeExecutor{look: map[string]string{}}
 	rt, paths := newTestRuntime(t, exec, nil)
-	uvDir := filepath.Join(t.TempDir(), "uvbin")
+	uvDir := filepath.Join(resolveCanonicalPath(t.TempDir()), "uvbin")
 	uvExe := filepath.Join(uvDir, "uv.exe")
 	writeTestFile(t, uvExe, "stub-uv")
 	exec.look["uv"] = uvExe
@@ -130,7 +130,7 @@ func TestGlobalPackagesVerificationFailures(t *testing.T) {
 	ctx := context.Background()
 	exec := &fakeExecutor{look: map[string]string{}}
 	rt, paths := newTestRuntime(t, exec, nil)
-	uvDir := filepath.Join(t.TempDir(), "uvbin")
+	uvDir := filepath.Join(resolveCanonicalPath(t.TempDir()), "uvbin")
 	uvExe := filepath.Join(uvDir, "uv.exe")
 	writeTestFile(t, uvExe, "stub-uv")
 	exec.look["uv"] = uvExe
@@ -174,7 +174,7 @@ func TestGlobalPackagesEmptyAndFailure(t *testing.T) {
 	ctx := context.Background()
 	exec := &fakeExecutor{look: map[string]string{}}
 	rt, _ := newTestRuntime(t, exec, nil)
-	uvDir := filepath.Join(t.TempDir(), "uvbin")
+	uvDir := filepath.Join(resolveCanonicalPath(t.TempDir()), "uvbin")
 	uvExe := filepath.Join(uvDir, "uv.exe")
 	writeTestFile(t, uvExe, "stub-uv")
 	exec.look["uv"] = uvExe

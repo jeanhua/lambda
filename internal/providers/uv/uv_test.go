@@ -70,7 +70,7 @@ func writeTestFile(t *testing.T, path, content string) {
 
 func newTestRuntime(t *testing.T, exec core.Executor, client *http.Client) (*core.Runtime, core.Paths) {
 	t.Helper()
-	root := t.TempDir()
+	root := resolveCanonicalPath(t.TempDir())
 	paths := core.Paths{
 		Home:          filepath.Join(root, "home"),
 		ConfigDir:     filepath.Join(root, "config"),
@@ -92,7 +92,14 @@ func newTestRuntime(t *testing.T, exec core.Executor, client *http.Client) (*cor
 	rt.GOOS = "windows"
 	rt.GOARCH = "amd64"
 	rt.Now = func() time.Time { return testNow }
-	rt.SetOverrides(map[string]string{
+	rt.SetOverrides(hermeticTestEnv(nil))
+	return rt, paths
+}
+
+// hermeticTestEnv returns the environment overrides that shield tests from the
+// real process environment, optionally layering extra values on top.
+func hermeticTestEnv(extra map[string]string) map[string]string {
+	values := map[string]string{
 		"HOME":                     "",
 		"APPDATA":                  "",
 		"AppData":                  "",
@@ -106,8 +113,11 @@ func newTestRuntime(t *testing.T, exec core.Executor, client *http.Client) (*cor
 		"UV_DEFAULT_INDEX":         "",
 		"UV_INDEX_URL":             "",
 		"UV_PYTHON_INSTALL_MIRROR": "",
-	})
-	return rt, paths
+	}
+	for k, v := range extra {
+		values[k] = v
+	}
+	return values
 }
 
 func setTestEnv(rt *core.Runtime, values map[string]string) {
@@ -194,17 +204,17 @@ func TestDetectManagedPathEnvAndScanDir(t *testing.T) {
 	writeTestFile(t, managedExe, "stub-uv-014")
 	writeTestFile(t, filepath.Join(managedDir, "uvx.exe"), "stub-uvx")
 
-	pathRoot := filepath.Join(t.TempDir(), "path-uv")
+	pathRoot := filepath.Join(resolveCanonicalPath(t.TempDir()), "path-uv")
 	pathExe := filepath.Join(pathRoot, "uv.exe")
 	writeTestFile(t, pathExe, "stub-uv-013")
 	exec.look["uv"] = pathExe
 
-	envRoot := filepath.Join(t.TempDir(), "env-uv")
+	envRoot := filepath.Join(resolveCanonicalPath(t.TempDir()), "env-uv")
 	envExe := filepath.Join(envRoot, "uv.exe")
 	writeTestFile(t, envExe, "stub-uv-012")
 	setTestEnv(rt, map[string]string{"UV_INSTALL_DIR": envRoot})
 
-	customParent := t.TempDir()
+	customParent := resolveCanonicalPath(t.TempDir())
 	customRoot := filepath.Join(customParent, "custom-uv")
 	customExe := filepath.Join(customRoot, "uv.exe")
 	writeTestFile(t, customExe, "stub-uv-011")
@@ -348,7 +358,7 @@ func TestDetectPathMismatchFinding(t *testing.T) {
 	managedDir := filepath.Join(paths.ManagedDir, "uv", "0.14.0")
 	managedExe := filepath.Join(managedDir, "uv.exe")
 	writeTestFile(t, managedExe, "stub-014")
-	pathDir := filepath.Join(t.TempDir(), "other-uv")
+	pathDir := filepath.Join(resolveCanonicalPath(t.TempDir()), "other-uv")
 	pathExe := filepath.Join(pathDir, "uv.exe")
 	writeTestFile(t, pathExe, "stub-013")
 	exec.look["uv"] = pathExe
@@ -531,7 +541,7 @@ func TestStorageAndRelocationAndConfigPath(t *testing.T) {
 	if loc[0].Provider != providerID || loc[0].Kind != "cache" || loc[0].RelocateKind != "env:UV_CACHE_DIR" || !loc[0].Cleanable || !loc[0].Relocatable || loc[0].Path != cache {
 		t.Fatalf("location = %+v", loc[0])
 	}
-	override := filepath.Join(t.TempDir(), "custom-cache")
+	override := filepath.Join(resolveCanonicalPath(t.TempDir()), "custom-cache")
 	setTestEnv(rt, map[string]string{"UV_CACHE_DIR": override})
 	for _, key := range []string{"uvCache", "uv.cache", "UV_CACHE_DIR", "uvcachedir"} {
 		got, ok, err := (&Provider{}).ResolveRelocation(context.Background(), rt, key)
@@ -544,7 +554,7 @@ func TestStorageAndRelocationAndConfigPath(t *testing.T) {
 	}
 
 	rt.GOOS = "linux"
-	rt.SetOverrides(map[string]string{"XDG_CACHE_HOME": filepath.Join(t.TempDir(), "cache-home")})
+	rt.SetOverrides(hermeticTestEnv(map[string]string{"XDG_CACHE_HOME": filepath.Join(t.TempDir(), "cache-home")}))
 	locs, err := (&Provider{}).StorageLocations(context.Background(), rt)
 	if err != nil || len(locs) != 1 {
 		t.Fatalf("linux StorageLocations = %+v err=%v", locs, err)
