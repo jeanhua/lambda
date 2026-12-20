@@ -55,17 +55,51 @@ func runtimeGOOS(rt *Runtime) string {
 	return runtime.GOOS
 }
 
+// IsWindowsAppsPath reports whether path is a WindowsApps directory or a path
+// inside one. WindowsApps directories (%LOCALAPPDATA%\Microsoft\WindowsApps
+// for per-user app execution aliases and %ProgramFiles%\WindowsApps for
+// machine-wide Store packages) are managed by Windows and shared by installed
+// applications, so they must never be treated as a tool's installation root
+// or removed recursively.
+func IsWindowsAppsPath(path string) bool {
+	return hasPathSegment(path, "WindowsApps")
+}
+
+func hasPathSegment(path, want string) bool {
+	for _, seg := range splitPathSegments(path) {
+		if strings.EqualFold(seg, want) {
+			return true
+		}
+	}
+	return false
+}
+
+func splitPathSegments(path string) []string {
+	return strings.FieldsFunc(path, func(r rune) bool { return r == '\\' || r == '/' })
+}
+
 func isBroadSystemDir(goos, clean string) bool {
 	goos = strings.ToLower(strings.TrimSpace(goos))
 	if goos == "windows" {
-		vol := filepath.VolumeName(clean)
-		if vol == "" {
+		if IsWindowsAppsPath(clean) {
+			return true
+		}
+		segments := splitPathSegments(clean)
+		if len(segments) > 0 && strings.HasSuffix(segments[0], ":") {
+			segments = segments[1:]
+		}
+		if len(segments) == 0 {
 			return false
 		}
-		root := vol + string(filepath.Separator)
-		lower := strings.ToLower(clean)
-		for _, name := range []string{"windows", "program files", "program files (x86)", "programdata", "users"} {
-			if strings.ToLower(filepath.Clean(filepath.Join(root, name))) == lower {
+		if strings.EqualFold(segments[0], "windows") {
+			return true
+		}
+		if isSharedWindowsContainer(segments) {
+			return true
+		}
+		if len(segments) == 1 {
+			switch strings.ToLower(segments[0]) {
+			case "program files", "program files (x86)", "programdata", "users":
 				return true
 			}
 		}
@@ -78,6 +112,35 @@ func isBroadSystemDir(goos, clean string) bool {
 		"/home", "/Users", "/Applications", "/System", "/Library", "/root",
 	} {
 		if clean == filepath.Clean(dir) {
+			return true
+		}
+	}
+	return false
+}
+
+// isSharedWindowsContainer reports whether segments name a shared Windows
+// container directory such as AppData, AppData\Local, AppData\Local\Microsoft
+// or AppData\Local\Programs. These directories hold data for many unrelated
+// applications and must not be removed recursively. segments must already
+// have the volume prefix stripped.
+func isSharedWindowsContainer(segments []string) bool {
+	n := len(segments)
+	if n == 0 {
+		return false
+	}
+	lower := func(i int) string { return strings.ToLower(segments[i]) }
+	if lower(n-1) == "appdata" {
+		return true
+	}
+	if n >= 2 && lower(n-2) == "appdata" {
+		switch lower(n - 1) {
+		case "local", "roaming", "locallow":
+			return true
+		}
+	}
+	if n >= 3 && lower(n-3) == "appdata" && lower(n-2) == "local" {
+		switch lower(n - 1) {
+		case "microsoft", "programs", "packages", "temp":
 			return true
 		}
 	}

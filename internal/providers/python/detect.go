@@ -236,8 +236,16 @@ func resolvePathPython(rt *core.Runtime, goos string) (exe, root string) {
 		if abs, err := filepath.Abs(found); err == nil {
 			found = abs
 		}
+		// Microsoft Store 安装的 Python 只会在 WindowsApps 下提供应用执行别名，
+		// 该目录由 Windows 管理且为所有 Store 应用共享，不能当作安装目录管理或删除。
+		if isWindows(goos) && core.IsWindowsAppsPath(found) {
+			continue
+		}
 		if resolved, err := filepath.EvalSymlinks(found); err == nil {
 			found = resolved
+		}
+		if isWindows(goos) && core.IsWindowsAppsPath(found) {
+			continue
 		}
 		return found, rootFromPythonExecutable(found, goos)
 	}
@@ -276,13 +284,20 @@ func collectPythonCandidates(rt *core.Runtime, goos, pathExe, pathRoot string) (
 		if root == "" {
 			return
 		}
+		if isWindows(goos) && core.IsWindowsAppsPath(root) {
+			return
+		}
 		if exe == "" {
 			exe = findPythonExecutable(root, goos)
 		}
 		if exe == "" {
 			return
 		}
-		out = append(out, pythonCandidate{root: root, exe: cleanAbs(exe), source: source})
+		exe = cleanAbs(exe)
+		if isWindows(goos) && core.IsWindowsAppsPath(exe) {
+			return
+		}
+		out = append(out, pythonCandidate{root: root, exe: exe, source: source})
 	}
 	addRoot := func(root, source string) { add(root, "", source) }
 	addGlob := func(pattern, source string) {
@@ -368,7 +383,6 @@ func collectPythonCandidates(rt *core.Runtime, goos, pathExe, pathRoot string) (
 			patterns = append(patterns,
 				filepath.Join(localAppData, "Programs", "Python", "Python*"),
 				filepath.Join(localAppData, "Programs", "Python", "Launcher"),
-				filepath.Join(localAppData, "Microsoft", "WindowsApps"),
 			)
 		}
 		for _, pf := range uniquePaths(

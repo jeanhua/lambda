@@ -62,6 +62,9 @@ func ResolveInstallRoot(rt *Runtime, requested, defaultRoot string) (root string
 	if label, protected := isProtectedDir(rt, clean); protected {
 		return "", false, fmt.Errorf("安装目录不能是 Lambda 的%s: %s", label, clean)
 	}
+	if IsWindowsAppsPath(clean) {
+		return "", false, fmt.Errorf("安装目录不能位于 WindowsApps 目录内: %s", clean)
+	}
 	if info, statErr := os.Stat(clean); statErr == nil {
 		if !info.IsDir() {
 			return "", false, fmt.Errorf("安装路径已存在且不是目录: %s", clean)

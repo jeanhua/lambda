@@ -205,6 +205,7 @@ func TestResolveInstallRoot(t *testing.T) {
 		{"protected cache", paths.CacheDir},
 		{"file", filePath},
 		{"nested in default", filepath.Join(defaultRoot, "custom")},
+		{"WindowsApps", filepath.Join(root, "AppData", "Local", "Microsoft", "WindowsApps")},
 	}
 	for _, tc := range cases {
 		if _, _, err := ResolveInstallRoot(rt, tc.requested, defaultRoot); err == nil {
@@ -280,6 +281,70 @@ func TestValidateManualUninstallPathAndCommands(t *testing.T) {
 	}
 	if got := ManualShellQuote("darwin", "a b"); got != "'a b'" {
 		t.Errorf("darwin quote = %q", got)
+	}
+}
+
+func TestIsBroadSystemDirWindows(t *testing.T) {
+	rejected := []string{
+		`C:\Windows`,
+		`C:\Windows\System32`,
+		`D:\Windows\Temp`,
+		`C:\Program Files\WindowsApps`,
+		`C:\Program Files\WindowsApps\PythonSoftwareFoundation.Python.3.12_qbz5n2kfra8p0`,
+		`C:\Users\22077\AppData\Local\Microsoft\WindowsApps`,
+		`C:\Users\22077\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.12_qbz5n2kfra8p0`,
+		`C:\Users\22077\AppData`,
+		`C:\Users\22077\AppData\Local`,
+		`C:\Users\22077\AppData\Roaming`,
+		`C:\Users\22077\AppData\Local\Microsoft`,
+		`C:\Users\22077\AppData\Local\Programs`,
+		`C:\Program Files`,
+		`C:\ProgramData`,
+		`C:\Users`,
+	}
+	for _, path := range rejected {
+		if !isBroadSystemDir("windows", path) {
+			t.Errorf("expected broad system directory rejection for %q", path)
+		}
+	}
+	allowed := []string{
+		`D:\environment\python`,
+		`C:\Program Files\Python312`,
+		`C:\Program Files\Go`,
+		`C:\Users\22077\AppData\Local\Programs\Python\Python312`,
+	}
+	for _, path := range allowed {
+		if isBroadSystemDir("windows", path) {
+			t.Errorf("unexpected broad system directory rejection for %q", path)
+		}
+	}
+	if !IsWindowsAppsPath(`C:\Users\22077\AppData\Local\Microsoft\WindowsApps`) || IsWindowsAppsPath(`C:\Users\22077\AppData\Local\Programs\Python\Python312`) {
+		t.Errorf("IsWindowsAppsPath classification is wrong")
+	}
+}
+
+func TestValidateManualUninstallPathRejectsSharedWindowsDirs(t *testing.T) {
+	root := t.TempDir()
+	rt := NewRuntime(Paths{Home: filepath.Join(root, "home")}, nil, nil, "test")
+	rt.GOOS = "windows"
+	rejected := []string{
+		filepath.Join(root, "AppData", "Local", "Microsoft", "WindowsApps"),
+		filepath.Join(root, "AppData", "Local", "Microsoft", "WindowsApps", "Some.Package"),
+		filepath.Join(root, "AppData", "Local", "Microsoft"),
+		filepath.Join(root, "AppData", "Local", "Programs"),
+		filepath.Join(root, "AppData", "Local"),
+		filepath.Join(root, "AppData"),
+	}
+	for _, raw := range rejected {
+		if _, err := ValidateManualUninstallPath(rt, raw); err == nil {
+			t.Errorf("expected rejection for shared path %q", raw)
+		} else if !strings.Contains(err.Error(), "系统目录") {
+			t.Errorf("error for %q = %v, want system directory rejection", raw, err)
+		}
+	}
+	allowed := filepath.Join(root, "AppData", "Local", "Programs", "Python", "Python312")
+	if got, err := ValidateManualUninstallPath(rt, allowed); err != nil || got != allowed {
+		t.Errorf("dedicated install path = (%q, %v), want allowed", got, err)
 	}
 }
 

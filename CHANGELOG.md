@@ -18,6 +18,7 @@
 ### 修复
 - 修复 .NET 发行元数据改用 `sdks` 数组与 `sdk` 对象后导致生成安装方案失败的问题。
 - 修复弹出文字提示框挡住导航栏按钮问题。
+- 修复将 Windows 应用执行别名目录（`%LOCALAPPDATA%\Microsoft\WindowsApps`）误判为 Python 安装并生成递归删除整个 WindowsApps 目录命令的问题；卸载校验与自定义安装目录现在也会拒绝 WindowsApps 等系统共享目录。
 
 ## [0.1.0] - 2026-12-19
 

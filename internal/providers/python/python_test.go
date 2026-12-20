@@ -611,6 +611,67 @@ func TestUpgradeAndUninstall(t *testing.T) {
 	}
 }
 
+func TestDetectSkipsWindowsAppsAliases(t *testing.T) {
+	exec := &fakeExecutor{look: map[string]string{}}
+	rt, _ := newTestRuntime(t, exec, nil)
+	local := filepath.Join(tempDir(t), "LocalAppData")
+	rt.SetOverrides(map[string]string{
+		"PYTHONHOME":        "",
+		"ProgramFiles":      "",
+		"PROGRAMFILES":      "",
+		"ProgramW6432":      "",
+		"ProgramFiles(x86)": "",
+		"LOCALAPPDATA":      local,
+		"LocalAppData":      "",
+		"SystemDrive":       "",
+		"XDG_CACHE_HOME":    "",
+		"XDG_DATA_HOME":     "",
+	})
+	aliasRoot := filepath.Join(local, "Microsoft", "WindowsApps")
+	aliasExe := filepath.Join(aliasRoot, "python.exe")
+	writeTestFile(t, aliasExe, "store-alias")
+	exec.look["python"] = aliasExe
+	exec.look["python3"] = aliasExe
+	exec.run = outputHandler(map[string]string{key(aliasExe, "--version"): "Python 3.12.5\n"})
+	rt.SetScanDirs(map[string][]string{providerID: {aliasRoot}})
+
+	p := &Provider{}
+	det, err := p.Detect(context.Background(), rt)
+	if err != nil {
+		t.Fatalf("Detect: %v", err)
+	}
+	if det.Found || len(det.Installations) != 0 {
+		t.Fatalf("WindowsApps alias must not be detected as an installation: %+v", det.Installations)
+	}
+	if det.Details["pathPython"] != "" {
+		t.Errorf("pathPython = %q, want empty for WindowsApps alias", det.Details["pathPython"])
+	}
+}
+
+func TestPlanUninstallManualRejectsWindowsApps(t *testing.T) {
+	rt, _ := newTestRuntime(t, &fakeExecutor{look: map[string]string{}}, nil)
+	p := &Provider{}
+	aliasRoot := filepath.Join(tempDir(t), "AppData", "Local", "Microsoft", "WindowsApps")
+	writeTestFile(t, filepath.Join(aliasRoot, "python.exe"), "store-alias")
+	inst := domain.Installation{
+		Provider: providerID,
+		Name:     providerName,
+		Version:  unknownVersion,
+		Path:     aliasRoot,
+		Managed:  false,
+	}
+	plan, err := p.PlanUninstall(context.Background(), rt, inst)
+	if err == nil {
+		t.Fatalf("expected rejection for WindowsApps path, got plan %+v", plan.Plan)
+	}
+	if plan != nil {
+		t.Fatalf("expected no plan for WindowsApps path, got %+v", plan.Plan)
+	}
+	if !strings.Contains(err.Error(), "系统目录") {
+		t.Errorf("error = %v, want system directory rejection", err)
+	}
+}
+
 func TestPlanUninstallManualNonManaged(t *testing.T) {
 	rt, _ := newTestRuntime(t, &fakeExecutor{look: map[string]string{}}, nil)
 	p := &Provider{}
