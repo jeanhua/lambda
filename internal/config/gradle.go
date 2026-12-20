@@ -189,7 +189,7 @@ func NewGradleInitTarget(path string, client *http.Client) *Target {
 			}
 			return fileDeletePlan(domain.ProviderGradle, path,
 				"移除 Gradle 镜像配置",
-				fmt.Sprintf("删除 Lambda 托管的 Gradle 初始化脚本 %s，恢复直连 Maven Central。", path), nil), nil
+				fmt.Sprintf("删除 Lambda 托管的 Gradle 初始化脚本 %s，恢复直连 Maven Central。", path), nil, nil), nil
 		}
 		newContent := buildGradleMirrorScript(url)
 		if exists && newContent == oldContent {

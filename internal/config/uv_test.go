@@ -474,6 +474,25 @@ func TestUVTargetInlineIndexArray(t *testing.T) {
 	})
 }
 
+func TestUVTargetDeletePlanKeepsEnvWarnings(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "uv.toml")
+	writeTestFile(t, path, "[[index]]\nname = \"lambda-mirror\"\nurl = \"https://mirrors.aliyun.com/pypi/simple/\"\ndefault = true\n")
+	env := map[string]string{"UV_INDEX_URL": "https://env.example/simple"}
+	target := NewUVTarget(path, nil, UVConfigHooks{Getenv: func(k string) string { return env[k] }})
+	plan, err := target.PlanWrite(ctx, map[string]string{"index-url": DefaultUVIndexURL, "python-install-mirror": ""})
+	if err != nil {
+		t.Fatalf("PlanWrite: %v", err)
+	}
+	if len(plan.Warnings) == 0 || !strings.Contains(strings.Join(plan.Warnings, " "), "UV_INDEX_URL") {
+		t.Fatalf("delete plan lost env override warnings: %v", plan.Warnings)
+	}
+	applyPlan(t, plan)
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("managed-only uv.toml should be removed: %v", err)
+	}
+}
+
 func TestUVTargetEnvOverrideWarnings(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "uv.toml")

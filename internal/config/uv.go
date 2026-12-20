@@ -1280,7 +1280,7 @@ func NewUVTarget(path string, client *http.Client, hooks ...UVConfigHooks) *Targ
 		}
 		if strings.TrimSpace(newContent) == "" && exists {
 			return fileDeletePlan(domain.ProviderUV, path, "应用 uv 镜像配置",
-				fmt.Sprintf("移除 %s 中由 Lambda 管理的镜像配置，恢复官方默认源。", path), steps), nil
+				fmt.Sprintf("移除 %s 中由 Lambda 管理的镜像配置，恢复官方默认源。", path), warnings, steps), nil
 		}
 		return fileEditPlan(domain.ProviderUV, path, "应用 uv 镜像配置",
 			fmt.Sprintf("更新 %s 中的 uv 镜像配置", path), []byte(newContent), warnings, steps), nil

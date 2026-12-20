@@ -183,7 +183,7 @@ func fileEditPlan(provider, path, title, summary string, newContent []byte, warn
 // fileDeletePlan builds a plan that removes a Lambda-managed configuration
 // file (for example when restoring a tool's official defaults). The file is
 // snapshotted before removal so the change can be undone.
-func fileDeletePlan(provider, path, title, summary string, extraSteps []domain.PlanStep) *planner.Plan {
+func fileDeletePlan(provider, path, title, summary string, warnings []string, extraSteps []domain.PlanStep) *planner.Plan {
 	steps := append([]domain.PlanStep(nil), extraSteps...)
 	steps = append(steps, planner.Step("删除托管配置文件", "config", path, "low", "永久删除该文件；修改前会自动创建快照，可通过快照恢复。"))
 	plan := planner.New(domain.Plan{
@@ -191,6 +191,7 @@ func fileDeletePlan(provider, path, title, summary string, extraSteps []domain.P
 		Operation:         "config.apply",
 		Title:             title,
 		Summary:           summary,
+		Warnings:          warnings,
 		Steps:             steps,
 		TargetDescription: path,
 	}, func(ctx context.Context, rep planner.Reporter) (domain.PlanResult, error) {
