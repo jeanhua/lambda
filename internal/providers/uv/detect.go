@@ -74,8 +74,8 @@ func (p *Provider) Detect(ctx context.Context, rt *core.Runtime) (domain.Detecti
 			continue
 		}
 		root = resolveCanonicalPath(root)
-		rootKey := core.CanonicalPath(root)
-		exeKey := core.CanonicalPath(exe)
+		rootKey := canonicalKey(root)
+		exeKey := canonicalKey(exe)
 		if rootKey == "" || seenRoot[rootKey] || seenExe[exeKey] {
 			continue
 		}
@@ -117,12 +117,12 @@ func (p *Provider) Detect(ctx context.Context, rt *core.Runtime) (domain.Detecti
 	pathKey := ""
 	if pathExe != "" {
 		if resolved := resolveCanonicalPath(pathExe); resolved != "" {
-			pathKey = core.CanonicalPath(filepath.Dir(resolved))
+			pathKey = canonicalKey(filepath.Dir(resolved))
 		}
 	}
 	var activeInst *domain.Installation
 	for i := range installations {
-		if pathKey != "" && core.CanonicalPath(installations[i].Path) == pathKey {
+		if pathKey != "" && canonicalKey(installations[i].Path) == pathKey {
 			installations[i].Active = true
 		}
 	}

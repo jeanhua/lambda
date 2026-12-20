@@ -346,6 +346,59 @@ func TestPlanUpgradeUninstallAndManualGuidance(t *testing.T) {
 	}
 }
 
+func TestSymlinkedManagedRootInstallDetectMatches(t *testing.T) {
+	ctx := context.Background()
+	archive, sum := makeFakeArchive(t, map[string]string{"uv.exe": "stub-uv-014"})
+	srv := newReleaseServer(t, archive, sum, "uv-x86_64-pc-windows-msvc.zip", new(int32))
+	rt, paths := newTestRuntime(t, &fakeExecutor{look: map[string]string{}}, srv.Client())
+	realManaged := resolveCanonicalPath(paths.ManagedDir)
+	link := filepath.Join(t.TempDir(), "managed-link")
+	if err := os.Symlink(realManaged, link); err != nil {
+		t.Skipf("symlink unavailable on this platform: %v", err)
+	}
+	rt.Paths.ManagedDir = link
+	p := &Provider{ReleasesURL: srv.URL + "/releases"}
+	plan, err := p.PlanInstall(ctx, rt, domain.InstallRequest{})
+	if err != nil {
+		t.Fatalf("PlanInstall: %v", err)
+	}
+	if _, err := plan.Apply(ctx, nil); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	det, err := p.Detect(ctx, rt)
+	if err != nil {
+		t.Fatalf("Detect: %v", err)
+	}
+	var found *domain.Installation
+	for i := range det.Installations {
+		if det.Installations[i].ID == plan.Target.ID {
+			found = &det.Installations[i]
+			break
+		}
+	}
+	if found == nil {
+		t.Fatalf("installed ID %q not detected through symlinked managed root: %+v", plan.Target.ID, det.Installations)
+	}
+	if !found.Managed {
+		t.Fatalf("detected installation via symlink should be managed: %+v", found)
+	}
+	if _, err := p.PlanUpgrade(ctx, rt, *found); !errors.Is(err, ErrAlreadyLatest) {
+		t.Fatalf("PlanUpgrade through symlink = %v, want ErrAlreadyLatest", err)
+	}
+	rt.SetSelected(providerID, *found)
+	if _, err := p.PlanUninstall(ctx, rt, *found); err == nil || !strings.Contains(err.Error(), "当前已被") {
+		t.Fatalf("expected selected rejection after path validation, got %v", err)
+	}
+	rt.ClearSelected(providerID)
+	uninstallPlan, err := p.PlanUninstall(ctx, rt, *found)
+	if err != nil {
+		t.Fatalf("PlanUninstall through symlink: %v", err)
+	}
+	if uninstallPlan.Manual || !uninstallPlan.Destructive {
+		t.Fatalf("uninstall plan = %+v", uninstallPlan.Plan)
+	}
+}
+
 func TestManualPlanTimestampAndVersionHelpers(t *testing.T) {
 	rt, _ := newTestRuntime(t, &fakeExecutor{look: map[string]string{}}, nil)
 	rt.SetOverrides(map[string]string{})

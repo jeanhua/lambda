@@ -44,7 +44,7 @@ func runtimeFromSelectedUV(rt *core.Runtime) (uvRuntime, bool) {
 	root = cleanAbs(root)
 	id := strings.TrimSpace(sel.ID)
 	if id == "" {
-		id = core.InstallationID(providerID, core.CanonicalPath(root))
+		id = core.InstallationID(providerID, canonicalKey(root))
 	}
 	return uvRuntime{
 		exe:            exe,
@@ -67,7 +67,7 @@ func runtimeFromPathUV(rt *core.Runtime) (uvRuntime, bool) {
 	return uvRuntime{
 		exe:            exe,
 		root:           root,
-		installationID: core.InstallationID(providerID, core.CanonicalPath(root)),
+		installationID: core.InstallationID(providerID, canonicalKey(root)),
 		managed:        isManagedUV(rt, root),
 	}, true
 }
@@ -104,7 +104,7 @@ func runtimeFromManagedUV(rt *core.Runtime) (uvRuntime, bool) {
 		return uvRuntime{
 			exe:            exe,
 			root:           root,
-			installationID: core.InstallationID(providerID, core.CanonicalPath(root)),
+			installationID: core.InstallationID(providerID, canonicalKey(root)),
 			managed:        true,
 		}, true
 	}
@@ -317,7 +317,7 @@ func (p *Provider) runtimeForPackage(ctx context.Context, rt *core.Runtime, pkg 
 			exe = resolveCanonicalPath(exe)
 			id := strings.TrimSpace(pkg.InstallationID)
 			if id == "" {
-				id = core.InstallationID(providerID, core.CanonicalPath(root))
+				id = core.InstallationID(providerID, canonicalKey(root))
 			}
 			return uvRuntime{
 				exe:            exe,

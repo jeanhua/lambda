@@ -138,19 +138,23 @@ func isManagedUV(rt *core.Runtime, root string) bool {
 	if rt == nil || strings.TrimSpace(rt.Paths.ManagedDir) == "" || strings.TrimSpace(root) == "" {
 		return false
 	}
-	return core.IsWithin(rt.Paths.ManagedDir, root)
+	return isUVPathWithin(rt.Paths.ManagedDir, root)
 }
 
 func isManagedUVInstall(rt *core.Runtime, inst domain.Installation) bool {
-	if rt == nil || !inst.Managed || strings.TrimSpace(inst.Path) == "" {
+	if rt == nil || !inst.Managed || strings.TrimSpace(inst.Path) == "" || strings.TrimSpace(rt.Paths.ManagedDir) == "" {
 		return false
 	}
-	target := cleanAbs(inst.Path)
-	root := managedRoot(rt)
-	if target == "" || strings.TrimSpace(rt.Paths.ManagedDir) == "" || !core.IsWithin(rt.Paths.ManagedDir, target) || !core.IsWithin(root, target) {
+	managedBase := canonicalKey(rt.Paths.ManagedDir)
+	root := canonicalKey(managedRoot(rt))
+	target := canonicalKey(inst.Path)
+	if managedBase == "" || root == "" || target == "" {
 		return false
 	}
-	return core.SamePath(filepath.Dir(target), root) && !core.SamePath(target, root)
+	if !core.IsWithin(managedBase, target) || !core.IsWithin(root, target) {
+		return false
+	}
+	return filepath.Dir(target) == root && target != root
 }
 
 func cleanAbs(raw string) string {
@@ -175,12 +179,53 @@ func resolveCanonicalPath(path string) string {
 	return path
 }
 
-func canonicalKey(path string) string {
-	path = resolveCanonicalPath(path)
+// resolvePathPrefix resolves symlinks on the longest existing prefix of path
+// and re-appends the remaining components, so paths that do not exist yet share
+// the same identity they will have once created.
+func resolvePathPrefix(path string) string {
+	path = cleanAbs(path)
 	if path == "" {
 		return ""
 	}
-	return core.CanonicalPath(path)
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return filepath.Clean(resolved)
+	}
+	var tail []string
+	cur := path
+	for {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return path
+		}
+		tail = append(tail, filepath.Base(cur))
+		cur = parent
+		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
+			for i := len(tail) - 1; i >= 0; i-- {
+				resolved = filepath.Join(resolved, tail[i])
+			}
+			return filepath.Clean(resolved)
+		}
+	}
+}
+
+// canonicalKey returns a canonical identity for path: symlinks on the longest
+// existing prefix are resolved and case is normalized on Windows. Installation
+// IDs, managed checks and selection matching must all use this rule so paths
+// reached through a symlink, junction or short name compare equal.
+func canonicalKey(path string) string {
+	resolved := resolvePathPrefix(path)
+	if resolved == "" {
+		return ""
+	}
+	return core.CanonicalPath(resolved)
+}
+
+func isUVPathWithin(root, path string) bool {
+	rootKey, pathKey := canonicalKey(root), canonicalKey(path)
+	if rootKey == "" || pathKey == "" {
+		return false
+	}
+	return core.IsWithin(rootKey, pathKey)
 }
 
 func isRegularFile(path string) bool {

@@ -136,7 +136,7 @@ func (p *Provider) planInstall(ctx context.Context, rt *core.Runtime, res releas
 	exePath := uvExecutablePath(target, goos)
 
 	installation := &domain.Installation{
-		ID:         core.InstallationID(providerID, core.CanonicalPath(target)),
+		ID:         core.InstallationID(providerID, canonicalKey(target)),
 		Provider:   providerID,
 		Name:       displayName(res.Version),
 		Version:    res.Version,
@@ -621,19 +621,23 @@ func (p *Provider) validateUVUninstallTarget(rt *core.Runtime, inst domain.Insta
 	if !filepath.IsAbs(target) {
 		return "", "", fmt.Errorf("拒绝卸载：安装路径必须是绝对路径: %s", inst.Path)
 	}
-	managedBase := strings.TrimSpace(rt.Paths.ManagedDir)
-	if managedBase == "" {
+	managedBaseRaw := strings.TrimSpace(rt.Paths.ManagedDir)
+	if managedBaseRaw == "" {
 		return "", "", errors.New("拒绝卸载：未配置托管目录")
 	}
-	managedBase = cleanAbs(managedBase)
-	providerRoot := filepath.Join(managedBase, managedSubdir)
-	if core.SamePath(target, managedBase) || core.SamePath(target, providerRoot) {
+	managedBase := canonicalKey(managedBaseRaw)
+	providerRoot := canonicalKey(filepath.Join(managedBaseRaw, managedSubdir))
+	canonTarget := canonicalKey(target)
+	if managedBase == "" || providerRoot == "" || canonTarget == "" {
+		return "", "", fmt.Errorf("拒绝卸载：无法解析安装路径: %s", target)
+	}
+	if canonTarget == managedBase || canonTarget == providerRoot {
 		return "", "", fmt.Errorf("拒绝卸载 uv 托管根目录: %s", target)
 	}
-	if !core.IsWithin(managedBase, target) || !core.IsWithin(providerRoot, target) {
+	if !core.IsWithin(managedBase, canonTarget) || !core.IsWithin(providerRoot, canonTarget) {
 		return "", "", fmt.Errorf("拒绝卸载：目录不在 uv 托管根目录内: %s", target)
 	}
-	if !core.SamePath(filepath.Dir(target), providerRoot) {
+	if filepath.Dir(canonTarget) != providerRoot {
 		return "", "", fmt.Errorf("拒绝卸载：只能删除 %s 下的版本目录: %s", providerRoot, target)
 	}
 	version = NormalizeVersion(inst.Version)

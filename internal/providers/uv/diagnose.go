@@ -68,7 +68,7 @@ func (p *Provider) Diagnose(ctx context.Context, rt *core.Runtime, detection dom
 			}
 		}
 		if selected, ok := rt.Selected(providerID); ok && strings.TrimSpace(selected.Path) != "" && active != nil {
-			selectedManaged := selected.Managed || (strings.TrimSpace(rt.Paths.ManagedDir) != "" && core.IsWithin(rt.Paths.ManagedDir, selected.Path))
+			selectedManaged := selected.Managed || isManagedUV(rt, selected.Path)
 			if selectedManaged && !sameUVInstallation(active, &selected) && !runtimePathLeadsWithInstallation(rt, selected) {
 				findings = append(findings, domain.Finding{
 					ID:         "uv.path-mismatch",
