@@ -7,6 +7,7 @@ import { icon } from './icons.js';
 import { api, errorText, onUpdateEvent } from './api.js';
 import { $, toast, toastError, errorBanner } from './ui.js';
 import { initWindowControls } from './titlebar.js';
+import { syncNativeWindowBackground } from './theme.js';
 import { clampPercent, formatVersion, operationLabel, truncate } from './format.js';
 import { getLocaleMode, initLocale, setLocaleMode, t } from './i18n.js';
 import {
@@ -148,6 +149,7 @@ function applyTheme(next) {
     else localStorage.setItem(THEME_STORAGE_KEY, themeMode);
   } catch { /* ignore */ }
   updateThemeButtons();
+  syncNativeWindowBackground();
 }
 
 function applySavedTheme() {

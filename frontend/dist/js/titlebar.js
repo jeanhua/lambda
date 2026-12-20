@@ -5,13 +5,15 @@
 import { Events } from '/wails/runtime.js';
 import { t } from './i18n.js';
 
+// Maximize/restore/fullscreen events already cover every state transition;
+// subscribing to WindowDidResize as well would issue an IsMaximised IPC call on
+// every frame of a live drag-resize.
 const STATE_EVENTS = [
   'common:WindowMaximise',
   'common:WindowUnMaximise',
   'common:WindowRestore',
   'common:WindowFullscreen',
   'common:WindowUnFullscreen',
-  'common:WindowDidResize',
 ];
 
 function setMaximised(ui, maximised) {
