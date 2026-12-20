@@ -488,6 +488,74 @@ func TestHostAssetNamesAndListVersions(t *testing.T) {
 	}
 }
 
+func TestFetchReleasesPaginates(t *testing.T) {
+	assetName := "uv-x86_64-pc-windows-msvc.zip"
+	hexSum := strings.Repeat("d", 64)
+	var pages []string
+	var srv *httptest.Server
+	mux := http.NewServeMux()
+	mux.HandleFunc("/releases", func(w http.ResponseWriter, r *http.Request) {
+		page := r.URL.Query().Get("page")
+		pages = append(pages, page)
+		if r.URL.Query().Get("per_page") != "100" {
+			t.Errorf("per_page = %q", r.URL.Query().Get("per_page"))
+		}
+		var releases []githubRelease
+		switch page {
+		case "", "1":
+			for i := 0; i < 100; i++ {
+				releases = append(releases, githubRelease{TagName: fmt.Sprintf("v0.99.%d", i)})
+			}
+		case "2":
+			releases = append(releases, githubRelease{
+				TagName:     "v0.1.39",
+				PublishedAt: "2024-11-01T00:00:00Z",
+				Assets: []githubAsset{{
+					Name:               assetName,
+					BrowserDownloadURL: srv.URL + "/download/" + assetName,
+					Digest:             "sha256:" + hexSum,
+					Size:               10,
+				}},
+			})
+		default:
+			t.Errorf("unexpected page %q", page)
+		}
+		_ = json.NewEncoder(w).Encode(releases)
+	})
+	srv = httptest.NewServer(mux)
+	defer srv.Close()
+	rt, _ := newTestRuntime(t, &fakeExecutor{look: map[string]string{}}, srv.Client())
+	p := &Provider{ReleasesURL: srv.URL + "/releases"}
+	res, err := p.resolveRelease(context.Background(), rt, "0.1.39")
+	if err != nil || res.Version != "0.1.39" || res.SHA256 != hexSum {
+		t.Fatalf("resolveRelease old version = %+v err=%v", res, err)
+	}
+	if len(pages) != 2 || pages[0] != "1" || pages[1] != "2" {
+		t.Fatalf("requested pages = %v", pages)
+	}
+	options, err := p.ListVersions(context.Background(), rt)
+	if err != nil || len(options) != 1 || options[0].Version != "0.1.39" {
+		t.Fatalf("ListVersions = %+v err=%v", options, err)
+	}
+
+	// A server that repeats the same full page must not loop until the page cap.
+	repeatCalls := 0
+	repeatSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		repeatCalls++
+		releases := make([]githubRelease, 100)
+		for i := range releases {
+			releases[i] = githubRelease{TagName: fmt.Sprintf("v0.99.%d", i)}
+		}
+		_ = json.NewEncoder(w).Encode(releases)
+	}))
+	defer repeatSrv.Close()
+	repeatRT, _ := newTestRuntime(t, &fakeExecutor{look: map[string]string{}}, repeatSrv.Client())
+	releases, err := (&Provider{ReleasesURL: repeatSrv.URL}).fetchReleases(context.Background(), repeatRT)
+	if err != nil || len(releases) != 100 || repeatCalls != 2 {
+		t.Fatalf("repeated page fetch: releases=%d calls=%d err=%v", len(releases), repeatCalls, err)
+	}
+}
+
 func TestResolveReleaseChecksumFailure(t *testing.T) {
 	assetName := "uv-x86_64-pc-windows-msvc.zip"
 	var srv *httptest.Server

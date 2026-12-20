@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,6 +25,9 @@ const (
 	maxChecksumBytes = 1 << 20
 	checksumTimeout  = 30 * time.Second
 	versionFetchTime = 30 * time.Second
+
+	githubReleasesPerPage = 100
+	maxReleasePages       = 10
 )
 
 // ErrAlreadyLatest is returned by PlanUpgrade when the installation already
@@ -64,6 +69,21 @@ func (p *Provider) releasesEndpoint() string {
 	return ReleaseURL
 }
 
+func releasePageURL(endpoint string, page int) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(endpoint))
+	if err != nil {
+		return "", fmt.Errorf("无效的版本列表地址 %q: %w", endpoint, err)
+	}
+	if u.Scheme == "" || u.Host == "" {
+		return "", fmt.Errorf("无效的版本列表地址 %q", endpoint)
+	}
+	q := u.Query()
+	q.Set("per_page", strconv.Itoa(githubReleasesPerPage))
+	q.Set("page", strconv.Itoa(page))
+	u.RawQuery = q.Encode()
+	return u.String(), nil
+}
+
 func (p *Provider) fetchReleases(ctx context.Context, rt *core.Runtime) ([]githubRelease, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -73,11 +93,33 @@ func (p *Provider) fetchReleases(ctx context.Context, rt *core.Runtime) ([]githu
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, versionFetchTime)
 	defer cancel()
-	var releases []githubRelease
-	if err := fetch.GetJSON(reqCtx, rt.HTTP, p.releasesEndpoint(), maxReleasesBytes, &releases); err != nil {
-		return nil, fmt.Errorf("获取 uv 版本列表失败: %w", err)
+	endpoint := p.releasesEndpoint()
+	all := make([]githubRelease, 0, githubReleasesPerPage)
+	seen := map[string]bool{}
+	for page := 1; page <= maxReleasePages; page++ {
+		pageURL, err := releasePageURL(endpoint, page)
+		if err != nil {
+			return nil, fmt.Errorf("获取 uv 版本列表失败: %w", err)
+		}
+		var releases []githubRelease
+		if err := fetch.GetJSON(reqCtx, rt.HTTP, pageURL, maxReleasesBytes, &releases); err != nil {
+			return nil, fmt.Errorf("获取 uv 版本列表失败: %w", err)
+		}
+		added := 0
+		for _, rel := range releases {
+			key := strings.TrimSpace(rel.TagName) + "\x00" + strings.TrimSpace(rel.PublishedAt) + "\x00" + strconv.FormatBool(rel.Draft) + "\x00" + strconv.FormatBool(rel.Prerelease)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			all = append(all, rel)
+			added++
+		}
+		if len(releases) < githubReleasesPerPage || added == 0 {
+			break
+		}
 	}
-	return releases, nil
+	return all, nil
 }
 
 // hostAssetName maps GOOS/GOARCH to the official uv release asset name.
