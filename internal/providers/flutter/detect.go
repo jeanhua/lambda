@@ -453,7 +453,7 @@ func detectFlutterTools(rt *core.Runtime, goos, baseRoot string) []domain.Tool {
 	}
 	managed := false
 	if rt != nil && strings.TrimSpace(dartPath) != "" {
-		managed = core.IsWithin(rt.Paths.ManagedDir, dartPath)
+		managed = isWithinPath(rt.Paths.ManagedDir, dartPath)
 	}
 	tools := []domain.Tool{
 		{

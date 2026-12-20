@@ -136,7 +136,11 @@ func TestGlobalPackagesPub(t *testing.T) {
 			continue
 		}
 		pathFound = true
-		parts := filepath.SplitList(v)
+		sep := string(os.PathListSeparator)
+		if isWindows(effectiveGOOS(rt)) {
+			sep = ";"
+		}
+		parts := strings.Split(v, sep)
 		if len(parts) == 0 || !core.SamePath(parts[0], binDir) {
 			t.Errorf("PATH first entry = %v, want %q", parts, binDir)
 		}

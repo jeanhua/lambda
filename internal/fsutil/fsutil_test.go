@@ -141,6 +141,36 @@ func TestMeasureDirAndCopyDirWithReadOnlyFiles(t *testing.T) {
 	}
 }
 
+func TestCopyDirSkipsAtomicTempFiles(t *testing.T) {
+	ctx := context.Background()
+	src := filepath.Join(t.TempDir(), "src")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{
+		"data.json":          "{}",
+		".hidden":            "keep",
+		".lambda-123.tmp":    "partial",
+		".lambda-keep.tmp.b": "not-a-temp",
+	} {
+		if err := os.WriteFile(filepath.Join(src, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dst := filepath.Join(t.TempDir(), "dst")
+	if err := CopyDir(ctx, src, dst, nil); err != nil {
+		t.Fatalf("CopyDir: %v", err)
+	}
+	for _, name := range []string{"data.json", ".hidden", ".lambda-keep.tmp.b"} {
+		if _, err := os.Stat(filepath.Join(dst, name)); err != nil {
+			t.Errorf("expected %s to be copied: %v", name, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dst, ".lambda-123.tmp")); !os.IsNotExist(err) {
+		t.Errorf("atomic temp file should be skipped, stat err = %v", err)
+	}
+}
+
 func TestCopyFile(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "src.txt")

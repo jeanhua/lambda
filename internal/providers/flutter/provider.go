@@ -480,11 +480,24 @@ func prependPathEnv(rt *core.Runtime, dir string, extra map[string]string) []str
 	return core.MergeEnv(base, overlay)
 }
 
+// isWithinPath reports whether path is inside root, also comparing resolved
+// paths so symlinked or short-form roots (macOS /var -> /private/var, Windows
+// 8.3 temp paths) still match detected installation paths.
+func isWithinPath(root, path string) bool {
+	if strings.TrimSpace(root) == "" || strings.TrimSpace(path) == "" {
+		return false
+	}
+	if core.IsWithin(root, path) {
+		return true
+	}
+	return core.IsWithin(resolveCanonicalPath(root), resolveCanonicalPath(path))
+}
+
 func isManagedFlutter(rt *core.Runtime, root string) bool {
 	if rt == nil || strings.TrimSpace(rt.Paths.ManagedDir) == "" || strings.TrimSpace(root) == "" {
 		return false
 	}
-	if !core.IsWithin(rt.Paths.ManagedDir, root) {
+	if !isWithinPath(rt.Paths.ManagedDir, root) {
 		return false
 	}
 	return !core.SamePath(root, managedRoot(rt))

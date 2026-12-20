@@ -4,13 +4,16 @@ package fsutil
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -167,13 +170,52 @@ func CopyFile(src, dst string, perm os.FileMode) error {
 	return os.Rename(tmpName, dst)
 }
 
+// isAtomicTempName reports whether name is a temporary file created by
+// AtomicWriteFile.
+func isAtomicTempName(name string) bool {
+	return strings.HasPrefix(name, ".lambda-") && strings.HasSuffix(name, ".tmp")
+}
+
+// isTransientSharingError reports whether err is a Windows sharing/lock
+// violation that typically clears immediately when a file is being rotated.
+func isTransientSharingError(err error) bool {
+	if runtime.GOOS != "windows" {
+		return false
+	}
+	var errno syscall.Errno
+	if !errors.As(err, &errno) {
+		return false
+	}
+	// ERROR_SHARING_VIOLATION (32), ERROR_LOCK_VIOLATION (33).
+	return errno == 32 || errno == 33
+}
+
+// openForCopy opens a source file for reading, retrying brief Windows sharing
+// violations caused by concurrent atomic renames of live files.
+func openForCopy(ctx context.Context, path string) (*os.File, error) {
+	const attempts = 6
+	for i := 0; ; i++ {
+		f, err := os.Open(path)
+		if err == nil || !isTransientSharingError(err) || i >= attempts-1 {
+			return f, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(time.Duration(i+1) * 10 * time.Millisecond):
+		}
+	}
+}
+
 // CopyDir copies src recursively into dst (which must not exist or be empty).
 // Symlinks are recreated as symlinks. progress receives copied byte counts.
 // Directories and read-only files are created writable first and have their
 // original permission bits restored after the copy completes, so read-only
 // caches (such as Go module caches) can be copied on every platform.
 // Regular files are copied concurrently without per-file fsync, which keeps
-// large caches with many small files fast on Windows.
+// large caches with many small files fast on Windows. Files that disappear
+// from src while the copy is running are skipped, and lambda atomic-write temp
+// files are ignored, so live trees can be copied safely.
 func CopyDir(ctx context.Context, src, dst string, progress func(copied int64)) error {
 	info, err := os.Stat(src)
 	if err != nil {
@@ -257,6 +299,11 @@ func CopyDir(ctx context.Context, src, dst string, progress func(copied int64)) 
 
 	walkErr := filepath.WalkDir(src, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
+			// Live source trees (task files, caches) may remove entries while
+			// the walk is in progress; skip vanished entries instead of failing.
+			if errors.Is(walkErr, os.ErrNotExist) && path != src {
+				return nil
+			}
 			return walkErr
 		}
 		if err := copyCtx.Err(); err != nil {
@@ -269,16 +316,27 @@ func CopyDir(ctx context.Context, src, dst string, progress func(copied int64)) 
 		if rel == "." {
 			return nil
 		}
+		// AtomicWriteFile temp files are transient and may be renamed away at
+		// any moment; never copy them as data.
+		if !d.IsDir() && isAtomicTempName(d.Name()) {
+			return nil
+		}
 		target := filepath.Join(dst, rel)
 		if d.Type()&os.ModeSymlink != 0 {
 			link, err := os.Readlink(path)
 			if err != nil {
+				if errors.Is(err, os.ErrNotExist) {
+					return nil
+				}
 				return err
 			}
 			return os.Symlink(link, target)
 		}
 		info, err := d.Info()
 		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
 			return err
 		}
 		if d.IsDir() {
@@ -318,8 +376,11 @@ func CopyDir(ctx context.Context, src, dst string, progress func(copied int64)) 
 // fsync because callers only rename the completed tree into place after the
 // whole copy succeeds, and cache data does not need per-file durability.
 func copyFileNoSync(ctx context.Context, src, dst string, perm os.FileMode, buf []byte, addProgress func(int64)) error {
-	in, err := os.Open(src)
+	in, err := openForCopy(ctx, src)
 	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
 		return err
 	}
 	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)

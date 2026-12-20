@@ -120,7 +120,7 @@ func isManagedFlutterInstall(rt *core.Runtime, inst domain.Installation) bool {
 	}
 	target := cleanAbs(inst.Path)
 	root := managedRoot(rt)
-	if target == "" || !core.IsWithin(rt.Paths.ManagedDir, target) || !core.IsWithin(root, target) {
+	if target == "" || !isWithinPath(rt.Paths.ManagedDir, target) || !isWithinPath(root, target) {
 		return false
 	}
 	return core.SamePath(filepath.Dir(target), root) && !core.SamePath(target, root)
@@ -526,7 +526,7 @@ func validateFlutterUninstallTarget(rt *core.Runtime, inst domain.Installation) 
 	if core.SamePath(target, managedBase) || core.SamePath(target, providerRoot) {
 		return "", "", fmt.Errorf("拒绝卸载 Flutter 托管根目录: %s", target)
 	}
-	if !core.IsWithin(managedBase, target) || !core.IsWithin(providerRoot, target) {
+	if !isWithinPath(managedBase, target) || !isWithinPath(providerRoot, target) {
 		return "", "", fmt.Errorf("拒绝卸载：目录不在 Flutter 托管根目录内: %s", target)
 	}
 	if !core.SamePath(filepath.Dir(target), providerRoot) {

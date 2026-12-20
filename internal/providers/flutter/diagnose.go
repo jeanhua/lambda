@@ -118,7 +118,7 @@ func (p *Provider) Diagnose(ctx context.Context, rt *core.Runtime, detection dom
 
 	if rt != nil {
 		if selected, ok := rt.Selected(providerID); ok && strings.TrimSpace(selected.Path) != "" {
-			selectedManaged := selected.Managed || core.IsWithin(rt.Paths.ManagedDir, selected.Path)
+			selectedManaged := selected.Managed || isWithinPath(rt.Paths.ManagedDir, selected.Path)
 			var active *domain.Installation
 			for i := range detection.Installations {
 				if detection.Installations[i].Active {
