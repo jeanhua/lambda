@@ -36,6 +36,7 @@ const EN = {
   '上次扫描：{time}': 'Last scan: {time}',
   '上次检查：{time}': 'Last checked: {time}',
   '下载完成后会自动重启应用；支持系统代理与 GitHub 镜像加速。': 'The app restarts automatically after downloading. System proxy and GitHub mirrors are supported.',
+  '打开链接失败': 'Failed to open link',
   '下载并更新': 'Download & update',
   '下载并校验官方发行包，安装到指定或 Lambda 受管目录。': 'Download and verify the official package, then install it into the chosen or Lambda managed directory.',
   '下载缓存': 'Download cache',

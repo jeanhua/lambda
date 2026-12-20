@@ -69,6 +69,8 @@ let currentCleanup = null;
 let routeSeq = 0;
 let pendingSearchPage = '';
 let closeNavDrawer = () => {};
+const dockCards = new Map();
+let dockMoreEl = null;
 
 // ---- Localization & update status ------------------------------------------
 
@@ -398,6 +400,89 @@ function updateTopbarTasks() {
   btn.innerHTML = toHtml(html`<span class="spinner spinner-sm" aria-hidden="true"></span><span>${t('{n} 个任务执行中', { n: active.length })}</span>`);
 }
 
+// Dock cards are keyed by task id and patched in place. Rebuilding innerHTML on
+// every progress/log event would replay the entry animation and restart the
+// spinner and progress sheen, making the box flicker during downloads.
+function createDockCard(taskId) {
+  const el = document.createElement('div');
+  el.className = 'task-dock-card';
+  el.dataset.dockTask = taskId;
+  el.setAttribute('role', 'button');
+  el.setAttribute('tabindex', '0');
+  el.innerHTML = toHtml(html`
+    <div class="task-dock-top">
+      <span data-dock-state></span>
+      <span class="task-dock-title" data-dock-title></span>
+      <span class="task-dock-percent" data-dock-percent></span>
+    </div>
+    <div class="progress"><div class="progress-fill" data-dock-fill></div></div>
+    <div class="row-between">
+      <span class="task-dock-msg" data-dock-msg></span>
+      <button class="btn btn-ghost btn-xs" type="button" data-dock-cancel></button>
+    </div>`);
+  const cancelEl = el.querySelector('[data-dock-cancel]');
+  cancelEl.dataset.dockCancel = taskId;
+  return {
+    el,
+    stateEl: el.querySelector('[data-dock-state]'),
+    titleEl: el.querySelector('[data-dock-title]'),
+    pctEl: el.querySelector('[data-dock-percent]'),
+    fillEl: el.querySelector('[data-dock-fill]'),
+    msgEl: el.querySelector('[data-dock-msg]'),
+    cancelEl,
+    running: null,
+    title: null,
+    pct: null,
+    message: null,
+    cancelLabel: null,
+    cardTitle: null,
+  };
+}
+
+function updateDockCard(card, task) {
+  const running = task.status === 'running';
+  if (card.running !== running) {
+    card.stateEl.innerHTML = running
+      ? '<span class="spinner spinner-sm" aria-hidden="true"></span>'
+      : toHtml(html`${icon('clock', 15)}`);
+    card.running = running;
+  }
+  const title = task.title ? t(task.title) : t('任务');
+  if (card.title !== title) {
+    card.titleEl.textContent = title;
+    card.title = title;
+  }
+  const pct = clampPercent(task.progress);
+  if (card.pct !== pct) {
+    card.pct = pct;
+    card.pctEl.textContent = `${pct}%`;
+    card.fillEl.style.width = `${pct}%`;
+  }
+  const message = task.message ? t(task.message) : (task.status === 'pending' ? t('等待开始…') : t('正在执行…'));
+  if (card.message !== message) {
+    card.msgEl.textContent = message;
+    card.message = message;
+  }
+  const cancelLabel = t('取消');
+  if (card.cancelLabel !== cancelLabel) {
+    card.cancelEl.textContent = cancelLabel;
+    card.cancelLabel = cancelLabel;
+  }
+  const cardTitle = t('点击查看任务详情');
+  if (card.cardTitle !== cardTitle) {
+    card.el.title = cardTitle;
+    card.cardTitle = cardTitle;
+  }
+}
+
+function syncDockChildren(dock, desired) {
+  for (let idx = 0; idx < desired.length; idx++) {
+    const node = desired[idx];
+    if (dock.children[idx] !== node) dock.insertBefore(node, dock.children[idx] || null);
+  }
+  while (dock.children.length > desired.length) dock.lastElementChild.remove();
+}
+
 function renderTaskDock() {
   const dock = $('#task-dock');
   if (!dock) return;
@@ -405,31 +490,43 @@ function renderTaskDock() {
   if (active.length === 0) {
     dock.hidden = true;
     dock.innerHTML = '';
+    dockCards.clear();
+    dockMoreEl = null;
     return;
   }
   dock.hidden = false;
-  dock.innerHTML = toHtml(html`
-    ${active.slice(0, 3).map((entry) => {
-      const task = entry.task;
-      const pct = clampPercent(task.progress);
-      const running = task.status === 'running';
-      return html`
-        <div class="task-dock-card" data-dock-task="${task.id}" role="button" tabindex="0" title="${t('点击查看任务详情')}">
-          <div class="task-dock-top">
-            ${running ? html`<span class="spinner spinner-sm" aria-hidden="true"></span>` : html`${icon('clock', 15)}`}
-            <span class="task-dock-title">${task.title ? t(task.title) : t('任务')}</span>
-            <span class="task-dock-percent">${pct}%</span>
-          </div>
-          <div class="progress"><div class="progress-fill" style="width:${pct}%"></div></div>
-          <div class="row-between">
-            <span class="task-dock-msg">${task.message ? t(task.message) : (task.status === 'pending' ? t('等待开始…') : t('正在执行…'))}</span>
-            <button class="btn btn-ghost btn-xs" type="button" data-dock-cancel="${task.id}">${t('取消')}</button>
-          </div>
-        </div>`;
-    })}`);
-  if (active.length > 3) {
-    dock.insertAdjacentHTML('beforeend', toHtml(html`<div class="task-dock-card" data-dock-more>${t('还有 {n} 个任务执行中，点击查看全部', { n: active.length - 3 })}</div>`));
+  const visible = active.slice(0, 3);
+  const keep = new Set(visible.map(({ task }) => task.id));
+  for (const [id, card] of dockCards) {
+    if (!keep.has(id)) {
+      card.el.remove();
+      dockCards.delete(id);
+    }
   }
+  const desired = [];
+  for (const { task } of visible) {
+    let card = dockCards.get(task.id);
+    if (!card) {
+      card = createDockCard(task.id);
+      dockCards.set(task.id, card);
+    }
+    updateDockCard(card, task);
+    desired.push(card.el);
+  }
+  if (active.length > 3) {
+    if (!dockMoreEl) {
+      dockMoreEl = document.createElement('div');
+      dockMoreEl.className = 'task-dock-card';
+      dockMoreEl.dataset.dockMore = '';
+    }
+    const text = t('还有 {n} 个任务执行中，点击查看全部', { n: active.length - 3 });
+    if (dockMoreEl.textContent !== text) dockMoreEl.textContent = text;
+    desired.push(dockMoreEl);
+  } else if (dockMoreEl) {
+    dockMoreEl.remove();
+    dockMoreEl = null;
+  }
+  syncDockChildren(dock, desired);
 }
 
 function updateTaskUi() {
@@ -452,8 +549,12 @@ function initTaskDock() {
       try {
         const ok = await api.cancelTask(id);
         if (ok) toast(t('已请求取消任务'), 'info', 2400);
-        else toast(t('任务已结束或无法取消'), 'warning', 2400);
+        else {
+          cancelBtn.disabled = false;
+          toast(t('任务已结束或无法取消'), 'warning', 2400);
+        }
       } catch (err) {
+        cancelBtn.disabled = false;
         toastError(err, t('取消任务失败'));
       }
       return;

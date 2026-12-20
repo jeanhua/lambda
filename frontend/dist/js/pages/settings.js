@@ -16,6 +16,7 @@ import {
 } from '../ui.js';
 import { formatTime, formatVersion, providerName } from '../format.js';
 import { getLocaleMode, t } from '../i18n.js';
+import { renderMarkdown } from '../markdown.js';
 import { showPlan } from '../plans.js';
 import { invalidateOverviewCache } from './overview.js';
 
@@ -375,7 +376,7 @@ export async function render(container, ctx) {
           </div>
           <button class="btn btn-primary btn-sm" type="button" data-action="apply-update">${icon('download', 14)}<span>${t('下载并更新')}</span></button>
         </div>
-        ${upd.releaseNotes ? html`<div class="update-notes">${upd.releaseNotes}</div>` : ''}
+        ${upd.releaseNotes ? html`<div class="update-notes">${renderMarkdown(upd.releaseNotes)}</div>` : ''}
         <div class="field-desc">${t('下载完成后会自动重启应用；支持系统代理与 GitHub 镜像加速。')}</div>`;
     } else if (upd?.checkedAt) {
       body = html`
@@ -546,6 +547,20 @@ export async function render(container, ctx) {
   container.addEventListener('click', async (ev) => {
     const target = ev.target instanceof Element ? ev.target : null;
     if (!target) return;
+
+    const mdLink = target.closest('.update-notes a[data-md-link]');
+    if (mdLink) {
+      ev.preventDefault();
+      const href = mdLink.getAttribute('data-md-link') || '';
+      if (href) {
+        try {
+          await api.openExternal(href);
+        } catch (err) {
+          toastError(err, t('打开链接失败'));
+        }
+      }
+      return;
+    }
 
     const copyBtn = target.closest('[data-copy-text]');
     if (copyBtn) {

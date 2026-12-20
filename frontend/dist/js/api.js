@@ -2,7 +2,7 @@
 // call in one module makes it easy to audit what the UI can do.
 
 import * as Service from '../bindings/github.com/jeanhua/lambda/cmd/lambda-gui/service.js';
-import { Events } from '/wails/runtime.js';
+import { Browser, Events } from '/wails/runtime.js';
 import { t } from './i18n.js';
 
 export const api = {
@@ -61,6 +61,17 @@ export const api = {
   pickFile: (title) => Service.PickFile(title),
   pickTextFile: (title) => Service.PickTextFile(title),
   saveTextFile: (defaultName, content) => Service.SaveTextFile(defaultName, content),
+
+  /** Open an http(s)/mailto link in the system browser instead of the app webview. */
+  openExternal: async (url) => {
+    const target = String(url ?? '').trim();
+    if (!/^(https?:|mailto:)/i.test(target)) return;
+    if (Browser && typeof Browser.OpenURL === 'function') {
+      await Browser.OpenURL(target);
+      return;
+    }
+    window.open(target, '_blank', 'noopener,noreferrer');
+  },
 };
 
 /** Extract the raw (source-language) message from any thrown value. */
