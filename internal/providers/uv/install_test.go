@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jeanhua/lambda/internal/core"
 	"github.com/jeanhua/lambda/internal/domain"
 	"github.com/jeanhua/lambda/internal/planner"
 )
@@ -288,16 +289,21 @@ func TestPlanUpgradeUninstallAndManualGuidance(t *testing.T) {
 		t.Error("foreign provider uninstall should be rejected")
 	}
 
-	// Non-managed installation produces a manual `uv self uninstall` plan.
+	// Non-managed dedicated uv directory: recursive removal is only offered
+	// for a directory containing nothing but uv components.
 	extBin := filepath.Join(t.TempDir(), "extbin")
 	extExe := filepath.Join(extBin, "uv.exe")
 	writeTestFile(t, extExe, "stub-ext")
+	writeTestFile(t, filepath.Join(extBin, "uvx.exe"), "stub-ext-uvx")
 	manualPlan, err := p.PlanUninstall(ctx, rt, domain.Installation{Provider: providerID, Version: "0.10.0", Path: extBin, Executable: extExe, Managed: false, Active: true})
 	if err != nil {
 		t.Fatalf("PlanUninstall manual: %v", err)
 	}
-	if !manualPlan.Manual || !manualPlan.Destructive || len(manualPlan.Commands) != 1 || !strings.Contains(manualPlan.Commands[0], "self uninstall") {
+	if !manualPlan.Manual || !manualPlan.Destructive || len(manualPlan.Commands) != 1 || manualPlan.Commands[0] != core.ManualRemoveCommand(rt.GOOS, extBin) {
 		t.Fatalf("manual plan = %+v", manualPlan.Plan)
+	}
+	if strings.Contains(strings.Join(manualPlan.Commands, " "), "self uninstall") {
+		t.Fatalf("manual plan must not suggest unsupported self uninstall: %v", manualPlan.Commands)
 	}
 	if _, err := manualPlan.Apply(ctx, nil); err == nil {
 		t.Fatal("manual plan must not apply automatically")
@@ -305,13 +311,38 @@ func TestPlanUpgradeUninstallAndManualGuidance(t *testing.T) {
 	if _, err := os.Stat(extExe); err != nil {
 		t.Fatalf("manual plan must not delete files: %v", err)
 	}
-	// Fallback when executable is missing.
-	noExePlan, err := p.PlanUninstall(ctx, rt, domain.Installation{Provider: providerID, Version: "0.10.0", Path: extBin, Executable: filepath.Join(extBin, "missing.exe"), Managed: false})
+	if _, err := os.Stat(filepath.Join(extBin, "uvx.exe")); err != nil {
+		t.Fatalf("manual plan must not delete companion binaries: %v", err)
+	}
+
+	// Shared directory fallback: even when Executable is missing, only the uv
+	// binaries are targeted and the shared directory itself is never removed.
+	sharedDir := filepath.Join(t.TempDir(), "shared-bin")
+	sharedUV := filepath.Join(sharedDir, "uv.exe")
+	writeTestFile(t, sharedUV, "stub-uv")
+	writeTestFile(t, filepath.Join(sharedDir, "other-tool.exe"), "stub-other")
+	noExePlan, err := p.PlanUninstall(ctx, rt, domain.Installation{Provider: providerID, Version: "0.10.0", Path: sharedDir, Executable: filepath.Join(sharedDir, "missing.exe"), Managed: false})
 	if err != nil {
 		t.Fatalf("PlanUninstall manual fallback: %v", err)
 	}
-	if len(noExePlan.Commands) != 1 || strings.Contains(noExePlan.Commands[0], "self uninstall") || !noExePlan.Manual {
+	if !noExePlan.Manual || len(noExePlan.Commands) != 1 || noExePlan.Commands[0] != core.ManualRemoveCommand(rt.GOOS, sharedUV) {
 		t.Fatalf("manual fallback plan = %+v", noExePlan.Plan)
+	}
+	if noExePlan.Commands[0] == core.ManualRemoveCommand(rt.GOOS, sharedDir) {
+		t.Fatalf("manual fallback must not delete the shared directory: %v", noExePlan.Commands)
+	}
+	if strings.Contains(strings.Join(noExePlan.Commands, " "), "self uninstall") {
+		t.Fatalf("manual fallback must not suggest unsupported self uninstall: %v", noExePlan.Commands)
+	}
+	if len(noExePlan.Warnings) == 0 || !strings.Contains(strings.Join(noExePlan.Warnings, " "), "共享目录") {
+		t.Fatalf("manual fallback warnings = %v", noExePlan.Warnings)
+	}
+
+	// A directory without uv executables is refused instead of being removed.
+	otherDir := filepath.Join(t.TempDir(), "other")
+	writeTestFile(t, filepath.Join(otherDir, "other-tool.exe"), "stub-other")
+	if _, err := p.PlanUninstall(ctx, rt, domain.Installation{Provider: providerID, Version: "0.10.0", Path: otherDir, Managed: false}); err == nil || !strings.Contains(err.Error(), "未在") {
+		t.Fatalf("expected refusal for directory without uv binaries, got %v", err)
 	}
 }
 

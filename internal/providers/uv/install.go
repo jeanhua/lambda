@@ -520,17 +520,20 @@ func (p *Provider) planManualUninstall(rt *core.Runtime, inst domain.Installatio
 	if inst.Active {
 		warnings = append(warnings, "该安装当前处于激活状态，请先切换或取消激活并关闭占用该目录的进程。")
 	}
-	exe := cleanAbs(inst.Executable)
-	command := ""
+	var commands []string
 	summary := ""
-	if exe != "" && isUVExeName(filepath.Base(exe)) && isRegularFile(exe) {
-		command = core.ManualShellQuote(goos, exe) + " self uninstall"
-		warnings = append(warnings, "建议优先执行 uv self uninstall，避免直接删除共享的 bin 目录导致其他工具被误删。")
-		summary = fmt.Sprintf("该 uv 安装（%s）位于 Lambda 托管目录之外，Lambda 不会自动删除；请确认路径后手动执行 uv 官方卸载命令。", target)
+	if isDedicatedUVDirectory(target, goos) {
+		commands = []string{core.ManualRemoveCommand(goos, target)}
+		warnings = append(warnings, "该目录仅包含 uv、uvx、uvw 等 uv 组件，将删除整个目录；若 uv 通过官方安装脚本、cargo、pipx、Homebrew 或 Scoop 等安装，建议优先使用对应安装器或包管理器卸载。")
+		summary = fmt.Sprintf("该 uv 安装（%s）位于 Lambda 托管目录之外，且目录仅包含 uv 组件；Lambda 不会自动删除，请确认路径后手动删除该目录。", target)
+	} else if components := findUVComponentFiles(target, goos); len(components) > 0 {
+		for _, file := range components {
+			commands = append(commands, core.ManualRemoveCommand(goos, file))
+		}
+		warnings = append(warnings, "目标目录同时包含其他文件或工具，为避免误删共享目录，仅生成删除 uv 相关可执行文件的命令；请另行清理 uv 缓存与数据目录，或优先使用安装时所用的安装器或包管理器卸载。")
+		summary = fmt.Sprintf("该 uv 安装（%s）位于 Lambda 托管目录之外，且所在目录为共享目录；Lambda 不会自动删除，请确认路径后手动删除其中列出的 uv 可执行文件。", target)
 	} else {
-		command = core.ManualRemoveCommand(goos, target)
-		warnings = append(warnings, "直接删除目录可能影响同目录下的其他工具；若 uv 可执行文件仍可用，建议改用 uv self uninstall 卸载。")
-		summary = fmt.Sprintf("该 uv 安装（%s）位于 Lambda 托管目录之外，且未找到可用的 uv 可执行文件，Lambda 不会自动删除；请确认路径后手动执行卸载命令。", target)
+		return nil, fmt.Errorf("未在 %s 中找到 uv 可执行文件，无法生成安全的手动卸载命令；若 uv 通过官方安装脚本、包管理器或其他工具安装，请使用对应工具卸载", target)
 	}
 	return planner.ManualPlan(domain.Plan{
 		Provider:          providerID,
@@ -541,7 +544,69 @@ func (p *Provider) planManualUninstall(rt *core.Runtime, inst domain.Installatio
 		Destructive:       true,
 		TargetDescription: target,
 		CreatedAt:         rt.NowTime(),
-	}, []string{command}, summary), nil
+	}, commands, summary), nil
+}
+
+func uvComponentNames(goos string) []string {
+	names := []string{"uv", "uvx", "uvw"}
+	if isWindows(goos) {
+		for i := range names {
+			names[i] += ".exe"
+		}
+	}
+	return names
+}
+
+func isKnownUVComponentName(name, goos string) bool {
+	for _, candidate := range uvComponentNames(goos) {
+		if name == candidate || (isWindows(goos) && strings.EqualFold(name, candidate)) {
+			return true
+		}
+	}
+	return false
+}
+
+// findUVComponentFiles returns known uv executables directly under root (and
+// root/bin) without descending further, so shared bin directories are never
+// removed recursively.
+func findUVComponentFiles(root, goos string) []string {
+	dirs := []string{root, filepath.Join(root, "bin")}
+	seen := map[string]bool{}
+	var out []string
+	for _, dir := range dirs {
+		for _, name := range uvComponentNames(goos) {
+			p := filepath.Join(dir, name)
+			key := core.CanonicalPath(p)
+			if seen[key] {
+				continue
+			}
+			info, err := os.Lstat(p)
+			if err != nil {
+				continue
+			}
+			if info.IsDir() || !(info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0) {
+				continue
+			}
+			seen[key] = true
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// isDedicatedUVDirectory reports whether root exists and contains only known
+// uv component executables, making recursive removal safe.
+func isDedicatedUVDirectory(root, goos string) bool {
+	entries, err := os.ReadDir(root)
+	if err != nil || len(entries) == 0 {
+		return false
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !isKnownUVComponentName(entry.Name(), goos) {
+			return false
+		}
+	}
+	return true
 }
 
 func (p *Provider) validateUVUninstallTarget(rt *core.Runtime, inst domain.Installation) (target, version string, err error) {
