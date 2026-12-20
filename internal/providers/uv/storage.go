@@ -44,7 +44,11 @@ func uvCacheDir(rt *core.Runtime) string {
 
 func uvCacheLocation(rt *core.Runtime) domain.StorageLocation {
 	path := uvCacheDir(rt)
-	_, statErr := os.Stat(path)
+	exists := false
+	if strings.TrimSpace(path) != "" {
+		_, statErr := os.Stat(path)
+		exists = statErr == nil
+	}
 	return domain.StorageLocation{
 		ID:           core.LocationID(providerID, "cache", core.CanonicalPath(path)),
 		Provider:     providerID,
@@ -56,7 +60,7 @@ func uvCacheLocation(rt *core.Runtime) domain.StorageLocation {
 		Relocatable:  true,
 		RelocateKind: "env:UV_CACHE_DIR",
 		Risk:         "low",
-		Exists:       statErr == nil,
+		Exists:       exists,
 	}
 }
 

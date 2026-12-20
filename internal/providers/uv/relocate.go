@@ -20,6 +20,9 @@ func (p *Provider) ResolveRelocation(ctx context.Context, rt *core.Runtime, key 
 	}
 	switch strings.ToLower(strings.TrimSpace(key)) {
 	case "uvcache", "uv.cache", "uv_cache_dir", "uvcachedir":
+		if uvCacheDir(rt) == "" {
+			return domain.StorageLocation{}, false, fmt.Errorf("无法确定 uv 缓存目录：HOME 与 LOCALAPPDATA 均未设置")
+		}
 		return uvCacheLocation(rt), true, nil
 	default:
 		return domain.StorageLocation{}, false, nil

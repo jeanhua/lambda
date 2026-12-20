@@ -578,6 +578,34 @@ func TestResolveReleaseChecksumFailure(t *testing.T) {
 	}
 }
 
+func TestResolveRelocationRejectsMissingCacheDir(t *testing.T) {
+	rt, _ := newTestRuntime(t, &fakeExecutor{look: map[string]string{}}, nil)
+	rt.Paths.Home = ""
+	rt.GOOS = "windows"
+	rt.SetOverrides(hermeticTestEnv(nil))
+	loc, ok, err := (&Provider{}).ResolveRelocation(context.Background(), rt, "uvCache")
+	if err == nil || ok || loc.Path != "" {
+		t.Fatalf("ResolveRelocation without cache dir = %+v ok=%v err=%v", loc, ok, err)
+	}
+	if !strings.Contains(err.Error(), "无法确定 uv 缓存目录") {
+		t.Fatalf("error should explain missing cache directory: %v", err)
+	}
+	if _, err := (&Provider{}).StorageLocations(context.Background(), rt); err == nil {
+		t.Fatal("StorageLocations should reject missing cache directory")
+	}
+
+	rt.GOOS = "linux"
+	rt.SetOverrides(hermeticTestEnv(nil))
+	if _, ok, err := (&Provider{}).ResolveRelocation(context.Background(), rt, "uvCache"); err == nil || ok || !strings.Contains(err.Error(), "无法确定 uv 缓存目录") {
+		t.Fatalf("ResolveRelocation linux without cache dir: ok=%v err=%v", ok, err)
+	}
+
+	loc = uvCacheLocation(rt)
+	if loc.Exists || loc.Path != "" {
+		t.Fatalf("empty location = %+v", loc)
+	}
+}
+
 func TestParseUVToolList(t *testing.T) {
 	out := `black v24.2.0 (/tmp/tools/black)
 - black (/tmp/bin/black)
