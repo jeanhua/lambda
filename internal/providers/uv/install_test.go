@@ -346,6 +346,47 @@ func TestPlanUpgradeUninstallAndManualGuidance(t *testing.T) {
 	}
 }
 
+func TestCustomRootUnderManagedDirIsRejectedAndUnmanaged(t *testing.T) {
+	ctx := context.Background()
+	archive, sum := makeFakeArchive(t, map[string]string{"uv.exe": "stub-uv-014"})
+	srv := newReleaseServer(t, archive, sum, "uv-x86_64-pc-windows-msvc.zip", new(int32))
+	rt, paths := newTestRuntime(t, &fakeExecutor{look: map[string]string{}}, srv.Client())
+	customRoot := filepath.Join(paths.ManagedDir, "uv-custom")
+	p := &Provider{ReleasesURL: srv.URL + "/releases"}
+	if _, err := p.PlanInstall(ctx, rt, domain.InstallRequest{InstallRoot: customRoot}); err == nil || !strings.Contains(err.Error(), "不能位于 Lambda 托管目录内") {
+		t.Fatalf("custom root inside ManagedDir must be rejected, got %v", err)
+	}
+
+	// A pre-existing installation in an allowed-but-unmanaged location under
+	// ManagedDir is detected as non-managed, matching upgrade/uninstall checks.
+	installDir := filepath.Join(customRoot, "0.14.0")
+	writeTestFile(t, filepath.Join(installDir, "uv.exe"), "stub-uv-014")
+	rt.SetScanDirs(map[string][]string{providerID: {customRoot}})
+	det, err := p.Detect(ctx, rt)
+	if err != nil {
+		t.Fatalf("Detect: %v", err)
+	}
+	var found *domain.Installation
+	for i := range det.Installations {
+		if det.Installations[i].Version == "0.14.0" {
+			found = &det.Installations[i]
+			break
+		}
+	}
+	if found == nil {
+		t.Fatalf("custom installation not detected: %+v", det.Installations)
+	}
+	if found.Managed {
+		t.Fatalf("custom root inside ManagedDir must not be marked managed: %+v", found)
+	}
+	if _, err := p.PlanUpgrade(ctx, rt, *found); err == nil || !strings.Contains(err.Error(), "仅支持升级") {
+		t.Fatalf("non-managed upgrade should be rejected, got %v", err)
+	}
+	if _, err := p.PlanUninstall(ctx, rt, *found); err == nil || !strings.Contains(err.Error(), "托管目录内") {
+		t.Fatalf("uninstall inside ManagedDir should be refused by path validation, got %v", err)
+	}
+}
+
 func TestSymlinkedManagedRootInstallDetectMatches(t *testing.T) {
 	ctx := context.Background()
 	archive, sum := makeFakeArchive(t, map[string]string{"uv.exe": "stub-uv-014"})

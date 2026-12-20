@@ -134,27 +134,34 @@ func downloadsPath(rt *core.Runtime) string {
 	return filepath.Join(rt.Paths.DownloadsDir, downloadsSubdir)
 }
 
-func isManagedUV(rt *core.Runtime, root string) bool {
+// isManagedUVPath reports whether root is a direct version directory under
+// Lambda's managed uv root (<ManagedDir>/uv). Custom roots elsewhere are never
+// treated as managed, even when they live inside ManagedDir.
+func isManagedUVPath(rt *core.Runtime, root string) bool {
 	if rt == nil || strings.TrimSpace(rt.Paths.ManagedDir) == "" || strings.TrimSpace(root) == "" {
 		return false
 	}
-	return isUVPathWithin(rt.Paths.ManagedDir, root)
+	managedBase := canonicalKey(rt.Paths.ManagedDir)
+	providerRoot := canonicalKey(managedRoot(rt))
+	target := canonicalKey(root)
+	if managedBase == "" || providerRoot == "" || target == "" {
+		return false
+	}
+	if !core.IsWithin(managedBase, target) || !core.IsWithin(providerRoot, target) {
+		return false
+	}
+	return filepath.Dir(target) == providerRoot && target != providerRoot
+}
+
+func isManagedUV(rt *core.Runtime, root string) bool {
+	return isManagedUVPath(rt, root)
 }
 
 func isManagedUVInstall(rt *core.Runtime, inst domain.Installation) bool {
-	if rt == nil || !inst.Managed || strings.TrimSpace(inst.Path) == "" || strings.TrimSpace(rt.Paths.ManagedDir) == "" {
+	if rt == nil || !inst.Managed || strings.TrimSpace(inst.Path) == "" {
 		return false
 	}
-	managedBase := canonicalKey(rt.Paths.ManagedDir)
-	root := canonicalKey(managedRoot(rt))
-	target := canonicalKey(inst.Path)
-	if managedBase == "" || root == "" || target == "" {
-		return false
-	}
-	if !core.IsWithin(managedBase, target) || !core.IsWithin(root, target) {
-		return false
-	}
-	return filepath.Dir(target) == root && target != root
+	return isManagedUVPath(rt, inst.Path)
 }
 
 func cleanAbs(raw string) string {

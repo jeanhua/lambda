@@ -42,6 +42,9 @@ func (p *Provider) PlanInstall(ctx context.Context, rt *core.Runtime, req domain
 	if err != nil {
 		return nil, err
 	}
+	if custom && isUVPathWithin(rt.Paths.ManagedDir, root) {
+		return nil, fmt.Errorf("安装目录不能位于 Lambda 托管目录内: %s", root)
+	}
 	res, err := p.resolveRelease(ctx, rt, req.Version)
 	if err != nil {
 		return nil, err
