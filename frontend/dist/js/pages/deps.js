@@ -136,7 +136,7 @@ export async function render(container, ctx) {
         <div class="field">
           <label class="field-label" for="reloc-location">${t('要迁移的缓存')}</label>
           <select class="select" id="reloc-location" data-reloc-location>
-            ${locs.map((l) => html`<option value="${l.id}" ${l.id === initial.id ? 'selected' : ''}>${l.name}（${providerName(l.provider)}）— ${formatBytes(l.sizeBytes)}</option>`)}
+            ${locs.map((l) => html`<option value="${l.id}" ${l.id === initial.id ? 'selected' : ''}>${t('{name}（{provider}）— {size}', { name: t(l.name), provider: providerName(l.provider), size: formatBytes(l.sizeBytes) })}</option>`)}
           </select>
           <div class="field-desc mono break" data-reloc-desc>${initial.path}</div>
         </div>
@@ -260,18 +260,18 @@ export async function render(container, ctx) {
       return html`
         <tr class="${checked ? 'row-selected' : ''}">
           <td class="col-check">
-            <input type="checkbox" data-clean-check="${loc.id}" ${checked ? 'checked' : ''} ${canClean ? '' : 'disabled'} title="${canClean ? t('选择以清理') : (loc.exists === false ? t('目录不存在') : t('该位置不支持清理'))}" aria-label="${t('选择 {name}', { name: loc.name })}">
+            <input type="checkbox" data-clean-check="${loc.id}" ${checked ? 'checked' : ''} ${canClean ? '' : 'disabled'} title="${canClean ? t('选择以清理') : (loc.exists === false ? t('目录不存在') : t('该位置不支持清理'))}" aria-label="${t('选择 {name}', { name: t(loc.name) })}">
           </td>
           <td>
-            <div class="cell-main">${loc.name}</div>
-            ${loc.description ? html`<div class="cell-sub">${loc.description}</div>` : ''}
+            <div class="cell-main">${t(loc.name)}</div>
+            ${loc.description ? html`<div class="cell-sub">${t(loc.description)}</div>` : ''}
           </td>
           <td>${badge(kindLabel(loc.kind), kindTone(loc.kind))}</td>
           <td>
             <div class="cell-main">${formatBytes(loc.sizeBytes)}</div>
             <div class="cell-sub">${t('{n} 个文件', { n: formatNumber(loc.fileCount) })}${loc.lastModified ? ` · ${formatTime(loc.lastModified)}` : ''}</div>
           </td>
-          <td><span class="cell-path">${loc.path}</span>${loc.scanError ? html`<div class="cell-sub" style="color:var(--danger)">${loc.scanError}</div>` : ''}</td>
+          <td><span class="cell-path">${loc.path}</span>${loc.scanError ? html`<div class="cell-sub" style="color:var(--danger)">${t(loc.scanError)}</div>` : ''}</td>
           <td><div class="row" style="gap:4px">${badges}</div></td>
           <td class="col-actions">
             ${loc.relocatable ? html`<button class="btn btn-ghost btn-xs" type="button" data-action="relocate" data-id="${loc.id}" ${loc.exists === false ? 'disabled' : ''}>${icon('migrate', 12)}<span>${t('迁移')}</span></button>` : html`<span class="muted">—</span>`}
@@ -324,7 +324,7 @@ export async function render(container, ctx) {
             </div>
           </div>
           <button class="btn ${mode === 'permanent' ? 'btn-danger' : 'btn-primary'}" type="button" data-action="cleanup" ${totalSelected === 0 || scanning ? 'disabled' : ''}>
-            ${totalSelected === 0 ? html`${icon('trash', 15)}<span>${t('清理所选')}</span>` : html`${icon(mode === 'permanent' ? 'trash' : 'shield', 15)}<span>${mode === 'permanent' ? t('永久删除') : t('移入隔离区')}（${totalSelected}）</span>`}
+            ${totalSelected === 0 ? html`${icon('trash', 15)}<span>${t('清理所选')}</span>` : html`${icon(mode === 'permanent' ? 'trash' : 'shield', 15)}<span>${t('{action}（{n}）', { action: mode === 'permanent' ? t('永久删除') : t('移入隔离区'), n: totalSelected })}</span>`}
           </button>
         </div>
       </section>`;
@@ -405,7 +405,7 @@ export async function render(container, ctx) {
                     ${quarantine.map((rec) => html`
                       <tr>
                         <td>
-                          <div class="cell-main">${rec.name || rec.id}</div>
+                          <div class="cell-main">${rec.name ? t(rec.name) : rec.id}</div>
                           <div class="cell-sub">${rec.provider ? providerName(rec.provider) : '—'} · <span class="mono">${rec.id}</span></div>
                         </td>
                         <td>
@@ -447,7 +447,7 @@ export async function render(container, ctx) {
           <span class="banner-icon">${icon('alert', 18)}</span>
           <div class="banner-body">
             <div class="banner-title">${t('扫描提示')}</div>
-            <ul class="banner-list">${report.warnings.map((w) => html`<li>${w}</li>`)}</ul>
+            <ul class="banner-list">${report.warnings.map((w) => html`<li>${t(w)}</li>`)}</ul>
           </div>
         </div>` : ''}
       ${renderLocationsCard()}

@@ -63,9 +63,9 @@ export const api = {
   saveTextFile: (defaultName, content) => Service.SaveTextFile(defaultName, content),
 };
 
-/** Normalize any thrown value (Go error, string, object) into readable text. */
-export function errorText(err) {
-  if (err == null) return t('未知错误');
+/** Extract the raw (source-language) message from any thrown value. */
+export function rawErrorText(err) {
+  if (err == null) return '未知错误';
   if (typeof err === 'string') return err;
   if (err instanceof Error) return err.message || String(err);
   if (typeof err === 'object') {
@@ -78,6 +78,11 @@ export function errorText(err) {
     }
   }
   return String(err);
+}
+
+/** Normalize any thrown value (Go error, string, object) into localized text. */
+export function errorText(err) {
+  return t(rawErrorText(err));
 }
 
 function onWailsEvent(name, callback) {

@@ -7,7 +7,7 @@ import { icon } from './icons.js';
 import { api, errorText, onUpdateEvent } from './api.js';
 import { $, toast, toastError, errorBanner } from './ui.js';
 import { initWindowControls } from './titlebar.js';
-import { clampPercent, formatVersion, truncate } from './format.js';
+import { clampPercent, formatVersion, operationLabel, truncate } from './format.js';
 import { getLocaleMode, initLocale, setLocaleMode, t } from './i18n.js';
 import {
   activeTasks,
@@ -417,12 +417,12 @@ function renderTaskDock() {
         <div class="task-dock-card" data-dock-task="${task.id}" role="button" tabindex="0" title="${t('点击查看任务详情')}">
           <div class="task-dock-top">
             ${running ? html`<span class="spinner spinner-sm" aria-hidden="true"></span>` : html`${icon('clock', 15)}`}
-            <span class="task-dock-title">${task.title || t('任务')}</span>
+            <span class="task-dock-title">${task.title ? t(task.title) : t('任务')}</span>
             <span class="task-dock-percent">${pct}%</span>
           </div>
           <div class="progress"><div class="progress-fill" style="width:${pct}%"></div></div>
           <div class="row-between">
-            <span class="task-dock-msg">${task.message || (task.status === 'pending' ? t('等待开始…') : t('正在执行…'))}</span>
+            <span class="task-dock-msg">${task.message ? t(task.message) : (task.status === 'pending' ? t('等待开始…') : t('正在执行…'))}</span>
             <button class="btn btn-ghost btn-xs" type="button" data-dock-cancel="${task.id}">${t('取消')}</button>
           </div>
         </div>`;
@@ -504,13 +504,14 @@ async function boot() {
 
   onTaskFinished((task) => {
     if (!task) return;
+    const title = task.title ? t(task.title) : (task.kind ? operationLabel(task.kind) : t('操作'));
     if (task.status === 'succeeded') {
-      toast(t('任务完成：{title}', { title: task.title || task.kind || t('操作') }), 'success', 3200);
+      toast(t('任务完成：{title}', { title }), 'success', 3200);
     } else if (task.status === 'failed') {
-      const detail = task.error ? ` — ${truncate(task.error, 140)}` : '';
-      toast(t('任务失败：{title}{detail}', { title: task.title || task.kind || t('操作'), detail }), 'error', 6500);
+      const detail = task.error ? ` — ${truncate(t(task.error), 140)}` : '';
+      toast(t('任务失败：{title}{detail}', { title, detail }), 'error', 6500);
     } else if (task.status === 'canceled') {
-      toast(t('任务已取消：{title}', { title: task.title || task.kind || t('操作') }), 'warning', 3200);
+      toast(t('任务已取消：{title}', { title }), 'warning', 3200);
     }
     updateTaskUi();
   });

@@ -429,7 +429,7 @@ export async function render(container, ctx) {
   function renderInstallations() {
     const installs = detection?.installations || [];
     if (installs.length === 0) {
-      return html`<div class="card-body">${emptyState(t('未检测到 {name} 安装', { name: info().name }), t('可以从下方选择版本安装，或检查 PATH 配置。'), 'toolchains')}</div>`;
+      return html`<div class="card-body">${emptyState(t('未检测到 {name} 安装', { name: t(info().name || providerName(current)) }), t('可以从下方选择版本安装，或检查 PATH 配置。'), 'toolchains')}</div>`;
     }
     return html`
       <div class="table-wrap">
@@ -441,8 +441,8 @@ export async function render(container, ctx) {
             ${installs.map((inst) => html`
               <tr class="${inst.active ? 'row-selected' : ''}">
                 <td>
-                  <div class="cell-main">${inst.version || inst.name || t('未知版本')}</div>
-                  ${inst.name && inst.version && inst.name !== inst.version ? html`<div class="cell-sub">${inst.name}</div>` : ''}
+                  <div class="cell-main">${inst.version || (inst.name ? t(inst.name) : '') || t('未知版本')}</div>
+                  ${inst.name && inst.version && inst.name !== inst.version ? html`<div class="cell-sub">${t(inst.name)}</div>` : ''}
                   ${inst.rawVersion && inst.rawVersion !== inst.version ? html`<div class="cell-sub mono">${inst.rawVersion}</div>` : ''}
                 </td>
                 <td>
@@ -496,7 +496,7 @@ export async function render(container, ctx) {
                   <tr>
                     <td>
                       <div class="row" style="gap:6px">
-                        <span class="cell-main">${tool.name || tool.id}</span>
+                        <span class="cell-main">${tool.name ? t(tool.name) : tool.id}</span>
                         ${tool.managed ? badge(t('受管'), 'info') : ''}
                       </div>
                     </td>
@@ -522,7 +522,7 @@ export async function render(container, ctx) {
         <div class="card-head">
           <div>
             <div class="card-title">${icon('plus', 17)}<span>${t('同生态相关工具')}</span><span class="count-pill">${related.length}</span></div>
-            <div class="card-sub">${eco ? t('与 {name} 配合使用的 {eco} 生态工具，可直接切换管理或安装。', { name: meta.name || providerName(current), eco }) : t('与 {name} 配合使用的生态工具，可直接切换管理或安装。', { name: meta.name || providerName(current) })}</div>
+            <div class="card-sub">${eco ? t('与 {name} 配合使用的 {eco} 生态工具，可直接切换管理或安装。', { name: t(meta.name || providerName(current)), eco }) : t('与 {name} 配合使用的生态工具，可直接切换管理或安装。', { name: t(meta.name || providerName(current)) })}</div>
           </div>
         </div>
         <div class="card-body">
@@ -534,8 +534,8 @@ export async function render(container, ctx) {
                 <button class="related-provider" type="button" data-action="goto-provider" data-provider-id="${p.id}">
                   ${providerGlyph(p.id)}
                   <span class="grow">
-                    <span class="related-provider-name"><span>${p.name || providerName(p.id)}</span>${status}</span>
-                    <span class="related-provider-desc">${p.description || t('点击切换并管理该工具')}</span>
+                    <span class="related-provider-name"><span>${t(p.name || providerName(p.id))}</span>${status}</span>
+                    <span class="related-provider-desc">${p.description ? t(p.description) : t('点击切换并管理该工具')}</span>
                   </span>
                   <span class="related-provider-go">${icon('arrowRight', 15)}</span>
                 </button>`;
@@ -870,17 +870,17 @@ export async function render(container, ctx) {
       return html`
         <section class="card">
           <div class="card-head">
-            <div class="card-title">${icon('toolchains', 17)}<span>${t('{name} 检测结果', { name: meta.name || providerName(current) })}</span></div>
+            <div class="card-title">${icon('toolchains', 17)}<span>${t('{name} 检测结果', { name: t(meta.name || providerName(current)) })}</span></div>
             <button class="btn btn-ghost btn-sm" type="button" data-action="rescan" disabled>${icon('refresh', 14)}<span>${t('刷新检测')}</span></button>
           </div>
-          ${loadingBlock(t('正在检测 {name}…', { name: meta.name || providerName(current) }))}
+          ${loadingBlock(t('正在检测 {name}…', { name: t(meta.name || providerName(current)) }))}
         </section>`;
     }
     if (!detection && detError) {
       return html`
         <section class="card">
           <div class="card-head">
-            <div class="card-title">${icon('toolchains', 17)}<span>${t('{name} 检测结果', { name: meta.name || providerName(current) })}</span></div>
+            <div class="card-title">${icon('toolchains', 17)}<span>${t('{name} 检测结果', { name: t(meta.name || providerName(current)) })}</span></div>
             <button class="btn btn-ghost btn-sm" type="button" data-action="rescan">${icon('refresh', 14)}<span>${t('重试')}</span></button>
           </div>
           <div class="card-body">${errorBanner(detError, t('检测失败'))}</div>
@@ -896,12 +896,12 @@ export async function render(container, ctx) {
           <div>
             <div class="card-title">
               ${providerGlyph(current)}
-              <span>${meta.name || providerName(current)}</span>
+              <span>${t(meta.name || providerName(current))}</span>
               ${det.found ? badge(t('已检测到'), 'ok', 'check') : badge(t('未检测到'), 'muted')}
               ${activeInst ? badge(t('当前 {version}', { version: activeInst.version || t('已安装') }), 'brand') : ''}
             </div>
             <div class="card-sub">
-              ${meta.description || t('工具链检测结果')}
+              ${meta.description ? t(meta.description) : t('工具链检测结果')}
               ${det.scannedAt ? ` · ${t('扫描于 {time}', { time: formatTime(det.scannedAt) })}` : ''}
             </div>
             <div class="row" style="margin-top:8px;gap:6px">
@@ -913,14 +913,14 @@ export async function render(container, ctx) {
             ${refreshButtonHtml()}
           </div>
         </div>
-        ${det.error ? html`<div class="card-body" style="padding-bottom:0">${errorBanner(det.error, t('检测提示'))}</div>` : ''}
+        ${det.error ? html`<div class="card-body" style="padding-bottom:0">${errorBanner(t(det.error), t('检测提示'))}</div>` : ''}
         ${(det.issues || []).length > 0 ? html`
           <div class="card-body" style="padding-bottom:0">
             <div class="banner banner-warning">
               <span class="banner-icon">${icon('alert', 18)}</span>
               <div class="banner-body">
                 <div class="banner-title">${t('检测提示')}</div>
-                <ul class="banner-list">${det.issues.map((issue) => html`<li>${issue}</li>`)}</ul>
+                <ul class="banner-list">${det.issues.map((issue) => html`<li>${t(issue)}</li>`)}</ul>
               </div>
             </div>
           </div>` : ''}
@@ -937,7 +937,7 @@ export async function render(container, ctx) {
         <input type="radio" name="lambda-version" value="${v.version}" data-version-radio ${selectedVersion === v.version ? 'checked' : ''}>
         <span class="v-main">
           <span class="v-version">${v.version}</span>
-          ${v.label ? html`<div class="v-label">${v.label}</div>` : ''}
+          ${v.label ? html`<div class="v-label">${t(v.label)}</div>` : ''}
           <div class="v-meta">
             ${v.latest ? badge(t('最新'), 'brand') : ''}
             ${v.lts ? badge('LTS', 'ok') : ''}
@@ -1023,7 +1023,7 @@ export async function render(container, ctx) {
             <div class="card-title">${icon('download', 17)}<span>${t('安装与升级')}</span></div>
           </div>
           <div class="card-body">
-            ${infoBanner(t('{name} 在 Lambda 中提供检测与诊断，安装或升级请使用系统包管理器。', { name: meta.name || providerName(current) }), 'info', 'info')}
+            ${infoBanner(t('{name} 在 Lambda 中提供检测与诊断，安装或升级请使用系统包管理器。', { name: t(meta.name || providerName(current)) }), 'info', 'info')}
           </div>
         </section>`;
     }
@@ -1055,7 +1055,7 @@ export async function render(container, ctx) {
       } else {
         picker = html`
           <div class="row-between">
-            <div class="muted" style="font-size:12.5px">${t('从官方发布渠道获取 {name} 的可用版本。', { name: meta.name || providerName(current) })}</div>
+            <div class="muted" style="font-size:12.5px">${t('从官方发布渠道获取 {name} 的可用版本。', { name: t(meta.name || providerName(current)) })}</div>
             <button class="btn btn-soft" type="button" data-action="load-versions">${icon('download', 15)}<span>${t('加载可用版本')}</span></button>
           </div>`;
       }
@@ -1132,13 +1132,14 @@ export async function render(container, ctx) {
     } else if (kind === 'loading') {
       status = html`<span class="spinner spinner-xs" aria-hidden="true"></span>`;
     }
-    const desc = String(p.description || '').trim();
+    const rawDesc = String(p.description || '').trim();
+    const desc = rawDesc ? t(rawDesc) : '';
     const fallback = p.ecosystem ? t('{eco} 生态', { eco: ecosystemLabel(p.ecosystem) }) : '';
     return html`
       <button class="provider-nav-item ${active ? 'active' : ''}" type="button" data-provider="${p.id}" aria-current="${active ? 'true' : 'false'}" title="${desc || fallback || providerName(p.id)}">
         ${providerGlyph(p.id)}
         <span class="provider-nav-text">
-          <span class="provider-nav-name">${p.name || providerName(p.id)}</span>
+          <span class="provider-nav-name">${t(p.name || providerName(p.id))}</span>
           <span class="provider-nav-desc">${desc || fallback || t('工具链提供者')}</span>
         </span>
         <span class="provider-nav-status">${status}</span>
@@ -1372,10 +1373,10 @@ export async function render(container, ctx) {
   function openRelocateModal(opts) {
     const currentPath = String(opts.currentPath ?? '').trim();
     const modal = openModal({
-      title: opts.title,
+      title: t(opts.title),
       size: 'md',
       body: html`
-        ${infoBanner(opts.infoText, 'info', 'migrate')}
+        ${infoBanner(t(opts.infoText), 'info', 'migrate')}
         <div class="field">
           <label class="field-label">${t('当前目录')}</label>
           <div class="field-desc mono break">${currentPath || '—'}</div>
@@ -1386,7 +1387,7 @@ export async function render(container, ctx) {
             <input class="input" id="detail-migrate-dest" data-detail-migrate-dest type="text" placeholder="${t('新的目录绝对路径，例如 /opt/tool')}" autocomplete="off" spellcheck="false">
             <button class="btn btn-ghost" type="button" data-detail-migrate-browse>${icon('folder', 15)}<span>${t('浏览…')}</span></button>
           </div>
-          <div class="field-desc">${opts.description}</div>
+          <div class="field-desc">${t(opts.description)}</div>
         </div>
         <label class="checkbox-card">
           <input type="checkbox" data-detail-migrate-remove-old>
@@ -1454,13 +1455,13 @@ export async function render(container, ctx) {
       body: html`
         ${infoBanner(t('配置会写入当前用户环境变量（不修改系统级配置）；已打开的终端需要重新启动才能生效。'), 'info', 'config')}
         <div class="field">
-          <label class="field-label" for="detail-env-config-value">${spec.label || spec.key}</label>
+          <label class="field-label" for="detail-env-config-value">${t(spec.label || spec.key)}</label>
           <div class="input-group">
-            <input class="input" id="detail-env-config-value" data-detail-env-value type="text" value="${current}" placeholder="${spec.placeholder || ''}" autocomplete="off" spellcheck="false">
+            <input class="input" id="detail-env-config-value" data-detail-env-value type="text" value="${current}" placeholder="${t(spec.placeholder || '')}" autocomplete="off" spellcheck="false">
             ${spec.path ? html`<button class="btn btn-ghost" type="button" data-detail-env-browse>${icon('folder', 15)}<span>${t('浏览…')}</span></button>` : ''}
             ${spec.path ? html`<button class="btn btn-ghost" type="button" data-detail-env-clear title="${t('清空以恢复默认值')}" aria-label="${t('清空以恢复默认值')}">${t('清空')}</button>` : ''}
           </div>
-          ${spec.description ? html`<div class="field-desc">${spec.description}</div>` : ''}
+          ${spec.description ? html`<div class="field-desc">${t(spec.description)}</div>` : ''}
           ${current ? html`<div class="field-desc mono break">${t('当前值：{value}', { value: current })}</div>` : ''}
         </div>
         <div data-detail-env-error></div>`,
@@ -1520,18 +1521,18 @@ export async function render(container, ctx) {
   function openTargetFieldConfigModal(spec, currentValue) {
     const current = String(currentValue ?? '');
     const modal = openModal({
-      title: t('配置 {label}', { label: spec.label || spec.field }),
+      title: t('配置 {label}', { label: t(spec.label || spec.field) }),
       size: 'md',
       body: html`
         ${infoBanner(t('修改会写入对应的配置文件并自动创建快照；其他配置项保持不变。'), 'info', 'config')}
         <div class="field">
-          <label class="field-label" for="detail-target-config-value">${spec.label || spec.field}</label>
+          <label class="field-label" for="detail-target-config-value">${t(spec.label || spec.field)}</label>
           <div class="input-group">
-            <input class="input" id="detail-target-config-value" data-detail-target-value type="text" value="${current}" placeholder="${spec.placeholder || ''}" autocomplete="off" spellcheck="false">
+            <input class="input" id="detail-target-config-value" data-detail-target-value type="text" value="${current}" placeholder="${t(spec.placeholder || '')}" autocomplete="off" spellcheck="false">
             ${spec.path ? html`<button class="btn btn-ghost" type="button" data-detail-target-browse>${icon('folder', 15)}<span>${t('浏览…')}</span></button>` : ''}
             <button class="btn btn-ghost" type="button" data-detail-target-clear title="${t('清空以恢复默认值')}" aria-label="${t('清空以恢复默认值')}">${t('清空')}</button>
           </div>
-          ${spec.description ? html`<div class="field-desc">${spec.description}</div>` : ''}
+          ${spec.description ? html`<div class="field-desc">${t(spec.description)}</div>` : ''}
           ${current ? html`<div class="field-desc mono break">${t('当前值：{value}', { value: current })}</div>` : ''}
         </div>
         <div data-detail-target-error></div>`,
@@ -1592,8 +1593,9 @@ export async function render(container, ctx) {
     const notes = inst.notes || [];
     const act = inst.activation;
     const envEntries = act && act.env ? Object.entries(act.env) : [];
+    const instName = inst.name ? t(inst.name) : (inst.version || inst.id);
     openModal({
-      title: t('安装详情 — {name}', { name: inst.version || inst.name || inst.id }),
+      title: t('安装详情 — {name}', { name: instName }),
       size: 'lg',
       body: html`
         <div class="detail-grid">
@@ -1618,12 +1620,12 @@ export async function render(container, ctx) {
               <div class="detail-item"><div class="detail-key">${t('PATH 目录')}</div>${act.pathDirs.map((d) => html`<div class="detail-val mono">${d}</div>`)}</div>` : ''}
             ${envEntries.length > 0 ? html`
               <div class="detail-item"><div class="detail-key">${t('环境变量')}</div>${envEntries.map(([k, v]) => html`<div class="detail-val mono">${k}=${v}</div>`)}</div>` : ''}
-            ${(act.notes || []).length > 0 ? infoBanner(act.notes.join('；'), 'info', 'info') : ''}
+            ${(act.notes || []).length > 0 ? infoBanner(act.notes.map((n) => t(n)).join(t('；')), 'info', 'info') : ''}
           </section>` : ''}
         ${notes.length > 0 ? html`
           <section class="plan-section">
             <h3 class="plan-section-title">${t('说明')}</h3>
-            <ul class="banner-list" style="margin:0">${notes.map((n) => html`<li>${n}</li>`)}</ul>
+            <ul class="banner-list" style="margin:0">${notes.map((n) => html`<li>${t(n)}</li>`)}</ul>
           </section>` : ''}`,
       footer: html`<button class="btn btn-ghost" type="button" data-modal-close>${t('关闭')}</button>`,
     });

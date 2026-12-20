@@ -2,6 +2,8 @@
 // English translations are keyed by the Chinese source text so any missing
 // entry falls back to readable Chinese instead of a blank label.
 
+import { BACKEND_MESSAGES } from './i18n.backend.js';
+
 const STORAGE_KEY = 'lambda.localeMode';
 const SUPPORTED = ['zh-CN', 'en'];
 
@@ -688,6 +690,13 @@ const EN = {
   '配置 {label}': 'Configure {label}',
   '配置会写入当前用户环境变量（不修改系统级配置）；已打开的终端需要重新启动才能生效。': 'The configuration is written to a current-user environment variable (system-level settings are not modified); open terminals must be restarted to take effect.',
   '默认工具链': 'Default toolchain',
+  '；': '; ',
+  '/opt/go-cache 或 off': '/opt/go-cache or off',
+  '：': ': ',
+  '。': '.',
+  '{name}（{id}）': '{name} ({id})',
+  '{name}（{provider}）— {size}': '{name} ({provider}) — {size}',
+  '{action}（{n}）': '{action} ({n})',
 };
 
 let mode = 'system';
@@ -733,6 +742,7 @@ export function initLocale() {
     } catch { /* ignore */ }
   }
   locale = resolveLocale(mode);
+  dynamicCache = new Map();
   applyDocumentLocale();
   return locale;
 }
@@ -752,6 +762,7 @@ export function getSupportedLocales() {
 export function setLocaleMode(next) {
   mode = normalizeMode(next);
   locale = resolveLocale(mode);
+  dynamicCache = new Map();
   if (typeof localStorage !== 'undefined') {
     try {
       if (mode === 'system') localStorage.removeItem(STORAGE_KEY);
@@ -771,19 +782,209 @@ export function onLocaleChange(fn) {
   return () => listeners.delete(fn);
 }
 
+// ---- Backend message templates ------------------------------------------
+
+// Backend DTOs (plans, tasks, diagnostics, provider metadata, errors and
+// config results) are produced in Chinese by the Go core. Most of them contain
+// runtime placeholders, either Go fmt verbs (%s / %d / %q / %w ...) or named
+// `{name}` slots. Compile those keys into anchored patterns so dynamic text
+// can be translated without per-call-site dictionaries.
+
+const TEMPLATE_PLACEHOLDER_RE = /\{(\w+)\}|%(?:\[\d+\])?[-+#0 ]*(?:\d+|\*)?(?:\.(?:\d+|\*))?[vTtbcdoOqxXUeEfFgGspw]/g;
+
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function hasTemplatePlaceholder(key) {
+  TEMPLATE_PLACEHOLDER_RE.lastIndex = 0;
+  return TEMPLATE_PLACEHOLDER_RE.test(key);
+}
+
+function compileBackendTemplate(key, value) {
+  TEMPLATE_PLACEHOLDER_RE.lastIndex = 0;
+  const refs = [];
+  let regex = '^';
+  let literalLength = 0;
+  let goIndex = 0;
+  let lastIndex = 0;
+  let match;
+  while ((match = TEMPLATE_PLACEHOLDER_RE.exec(key))) {
+    const literal = key.slice(lastIndex, match.index).replace(/%%/g, '%');
+    literalLength += literal.length;
+    regex += escapeRegExp(literal);
+    const ref = match[1] !== undefined ? match[1] : String(goIndex++);
+    refs.push(ref);
+    const trailingLiteral = match.index + match[0].length >= key.length;
+    regex += trailingLiteral ? '([\\s\\S]*)' : '([\\s\\S]*?)';
+    lastIndex = match.index + match[0].length;
+  }
+  const tail = key.slice(lastIndex).replace(/%%/g, '%');
+  literalLength += tail.length;
+  regex += escapeRegExp(tail) + '$';
+  return {
+    key,
+    value,
+    refs,
+    regex: new RegExp(regex),
+    literalLength,
+    startsWithPlaceholder: /^\{|^%/.test(key),
+  };
+}
+
+let dynamicCache = new Map();
+
+const BACKEND_EXACT = new Map();
+const BACKEND_TEMPLATES = [];
+for (const [key, value] of Object.entries(BACKEND_MESSAGES)) {
+  if (typeof value !== 'string' || key === '') continue;
+  if (hasTemplatePlaceholder(key)) {
+    const compiled = compileBackendTemplate(key, value);
+    // A template with no literal anchor would match unrelated text; skip it.
+    if (compiled.literalLength > 0) BACKEND_TEMPLATES.push(compiled);
+  } else {
+    BACKEND_EXACT.set(key, value);
+  }
+}
+// Backend code builds some messages by appending an annotation or suffix
+// fragment (for example `msg += "（新位置副本已清理）"`). Keys that start with
+// Chinese punctuation, plus a few known appended phrases, become suffix
+// templates so `prefix + annotation` translates both halves recursively.
+const SUFFIX_KEY_RE = /^[；，。、（]/;
+const EXTRA_SUFFIX_KEYS = new Set(['并清理新位置副本']);
+for (const [key, value] of Object.entries(BACKEND_MESSAGES)) {
+  if (typeof value !== 'string' || key === '') continue;
+  if (!SUFFIX_KEY_RE.test(key) && !EXTRA_SUFFIX_KEYS.has(key)) continue;
+  let join = '';
+  if (key.startsWith('（') && !value.startsWith(' ')) join = ' ';
+  if (EXTRA_SUFFIX_KEYS.has(key)) join = ' ';
+  const compiled = compileBackendTemplate(`{prefix}${key}`, `{prefix}${join}${value}`);
+  if (compiled.literalLength > 0) BACKEND_TEMPLATES.push(compiled);
+}
+// Backend code also builds prefixed titles/messages by concatenating a literal
+// ending with ": " with a dynamic value (for example `titlePrefix := "迁移缓存: "`).
+// Synthesize `<key>{0}` templates for those literals unless an explicit
+// template already exists.
+for (const [key, value] of Object.entries(BACKEND_MESSAGES)) {
+  if (typeof value !== 'string' || key === '') continue;
+  if (!key.endsWith(': ') || !value.endsWith(': ')) continue;
+  if (Object.prototype.hasOwnProperty.call(BACKEND_MESSAGES, `${key}{0}`)) continue;
+  const compiled = compileBackendTemplate(`${key}{0}`, `${value}{0}`);
+  if (compiled.literalLength > 0) BACKEND_TEMPLATES.push(compiled);
+}
+BACKEND_TEMPLATES.sort((a, b) => b.literalLength - a.literalLength);
+const BACKEND_TEMPLATES_BY_FIRST = new Map();
+const BACKEND_WILDCARD_TEMPLATES = [];
+for (const tpl of BACKEND_TEMPLATES) {
+  if (tpl.startsWithPlaceholder) {
+    BACKEND_WILDCARD_TEMPLATES.push(tpl);
+    continue;
+  }
+  const first = tpl.key[0];
+  const list = BACKEND_TEMPLATES_BY_FIRST.get(first) || [];
+  list.push(tpl);
+  BACKEND_TEMPLATES_BY_FIRST.set(first, list);
+}
+
+const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+
+function findBackendTemplate(source) {
+  const bucket = BACKEND_TEMPLATES_BY_FIRST.get(source[0]) || [];
+  let i = 0;
+  let j = 0;
+  while (i < bucket.length || j < BACKEND_WILDCARD_TEMPLATES.length) {
+    let tpl;
+    if (j >= BACKEND_WILDCARD_TEMPLATES.length
+      || (i < bucket.length && bucket[i].literalLength >= BACKEND_WILDCARD_TEMPLATES[j].literalLength)) {
+      tpl = bucket[i++];
+    } else {
+      tpl = BACKEND_WILDCARD_TEMPLATES[j++];
+    }
+    const match = tpl.regex.exec(source);
+    if (match) return { tpl, match };
+  }
+  return null;
+}
+
+function applyBackendTemplate(source, hit, depth, seen) {
+  const { tpl, match } = hit;
+  seen.add(source);
+  const captures = Object.create(null);
+  for (let index = 0; index < tpl.refs.length; index += 1) {
+    const raw = match[index + 1] ?? '';
+    captures[tpl.refs[index]] = translateDynamicValue(raw, depth + 1, seen);
+  }
+  seen.delete(source);
+  return tpl.value.replace(/\{(\w+)\}/g, (token, name) => (
+    hasOwn(captures, name) ? captures[name] : token
+  ));
+}
+
+function translateSegmented(source, depth, seen) {
+  const separators = [['；', '; '], ['：', ': '], ['、', ', ']];
+  for (const [sep, outSep] of separators) {
+    if (!source.includes(sep)) continue;
+    const parts = source.split(sep);
+    let out = translateDynamicValue(parts[0], depth + 1, seen);
+    for (let index = 1; index < parts.length; index += 1) {
+      const withSep = sep + parts[index];
+      let suffix = null;
+      if (hasOwn(EN, withSep)) {
+        suffix = EN[withSep];
+      } else if (BACKEND_EXACT.has(withSep)) {
+        suffix = BACKEND_EXACT.get(withSep);
+      } else if (/[　-〿㐀-鿿＀-￯]/.test(withSep)) {
+        const hit = findBackendTemplate(withSep);
+        if (hit) suffix = applyBackendTemplate(withSep, hit, depth + 1, seen);
+      }
+      if (suffix !== null && suffix !== withSep) {
+        out += suffix;
+      } else {
+        out += outSep + translateDynamicValue(parts[index], depth + 1, seen);
+      }
+    }
+    if (parts.length > 1) return out;
+  }
+  return null;
+}
+
+function translateDynamicValue(source, depth, seen) {
+  if (locale !== 'en' || depth > 8 || source === '') return source;
+  if (seen.has(source)) return source;
+  const cached = depth === 0 ? dynamicCache.get(source) : undefined;
+  if (cached !== undefined) return cached;
+
+  let out = source;
+  if (hasOwn(EN, source)) {
+    out = EN[source];
+  } else if (BACKEND_EXACT.has(source)) {
+    out = BACKEND_EXACT.get(source);
+  } else if (/[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]/.test(source)) {
+    const hit = findBackendTemplate(source);
+    if (hit) {
+      out = applyBackendTemplate(source, hit, depth, seen);
+    } else {
+      out = translateSegmented(source, depth, seen) ?? source;
+    }
+  }
+  if (depth === 0) {
+    if (dynamicCache.size >= 4000) dynamicCache.clear();
+    dynamicCache.set(source, out);
+  }
+  return out;
+}
+
 /** Translate a source string, interpolating {name} placeholders when given. */
 export function t(text, vars) {
   const source = String(text ?? '');
-  let out = source;
-  if (locale === 'en' && Object.prototype.hasOwnProperty.call(EN, source)) {
-    out = EN[source];
-  }
+  const out = translateDynamicValue(source, 0, new Set());
   if (vars && typeof vars === 'object') {
-    out = out.replace(/\{(\w+)\}/g, (match, key) => (
-      Object.prototype.hasOwnProperty.call(vars, key) ? String(vars[key]) : match
+    return out.replace(/\{(\w+)\}/g, (match, key) => (
+      hasOwn(vars, key) ? String(vars[key]) : match
     ));
   }
   return out;
 }
 
 export const translations = EN;
+export const backendTranslations = BACKEND_MESSAGES;

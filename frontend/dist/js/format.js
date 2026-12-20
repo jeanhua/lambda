@@ -55,6 +55,14 @@ export function formatVersion(value) {
 }
 
 /** Relative time such as "3 分钟前"; `now` is injectable for tests. */
+/** Translate the message of a persisted or live log line, keeping its prefix. */
+export function translateLogLine(line) {
+  const text = String(line ?? '');
+  const match = text.match(/^((?:\d{4}-\d{2}-\d{2} )?\d{2}:\d{2}:\d{2}) \[([A-Za-z]+)\] ([\s\S]*)$/);
+  if (!match) return t(text);
+  return `${match[1]} [${match[2]}] ${t(match[3])}`;
+}
+
 export function formatRelative(value, now = Date.now()) {
   const d = toDate(value);
   if (!d) return '—';

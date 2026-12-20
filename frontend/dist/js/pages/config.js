@@ -386,10 +386,10 @@ export async function render(container, ctx) {
             ? providerGlyph(group.id)
             : html`<span class="provider-glyph" aria-hidden="true">${icon('config', 15)}</span>`;
           return html`
-            <button class="target-item ${active ? 'active' : ''}" type="button" data-target="${item.id}" aria-current="${active ? 'true' : 'false'}" title="${item.name || item.id}">
+            <button class="target-item ${active ? 'active' : ''}" type="button" data-target="${item.id}" aria-current="${active ? 'true' : 'false'}" title="${item.name ? t(item.name) : item.id}">
               ${glyph}
               <span class="target-item-text">
-                <span class="target-item-name">${item.name || item.id}</span>
+                <span class="target-item-name">${item.name ? t(item.name) : item.id}</span>
                 <span class="target-item-sub">${meta}</span>
                 ${item.path ? html`<span class="target-item-path" title="${item.path}">${item.path}</span>` : ''}
               </span>
@@ -461,8 +461,8 @@ export async function render(container, ctx) {
     const key = field.key;
     const value = String(formValues[key] ?? '');
     const dirty = value !== String(initialValues[key] ?? '');
-    const origin = configState?.origins?.[key] || '';
-    const placeholder = field.placeholder || (field.sensitive ? t('未设置（留空保持不变）') : t('未设置'));
+    const origin = configState?.origins?.[key] ? t(configState.origins[key]) : '';
+    const placeholder = field.placeholder ? t(field.placeholder) : (field.sensitive ? t('未设置（留空保持不变）') : t('未设置'));
     let control;
     if (field.type === 'bool') {
       const known = ['', 'true', 'false'].includes(value);
@@ -485,14 +485,14 @@ export async function render(container, ctx) {
     return html`
       <div class="field" data-field-wrap="${key}">
         <div class="field-label">
-          <span>${field.label || key}</span>
+          <span>${field.label ? t(field.label) : key}</span>
           ${field.required ? html`<span class="req" title="${t('必填')}">*</span>` : ''}
           ${field.sensitive ? html`<span class="tag tag-muted">${t('敏感')}</span>` : ''}
           ${origin ? html`<span class="tag tag-muted" title="${t('当前值来源')}">${origin}</span>` : ''}
           <span class="tag tag-warning" data-dirty-for="${key}" ${dirty ? '' : 'hidden'}>${t('已修改')}</span>
         </div>
         ${control}
-        ${field.description ? html`<div class="field-desc">${field.description}</div>` : ''}
+        ${field.description ? html`<div class="field-desc">${t(field.description)}</div>` : ''}
         <div class="field-desc mono" style="font-size:11px;opacity:.75">${key}</div>
       </div>`;
   }
@@ -507,7 +507,7 @@ export async function render(container, ctx) {
         ${testResult.endpoint ? html`<span class="mono break">${testResult.endpoint}</span>` : ''}
         ${testResult.statusCode ? html`<span class="tag tag-muted">HTTP ${testResult.statusCode}</span>` : ''}
         ${testResult.latencyMs > 0 ? html`<span class="tag tag-muted">${testResult.latencyMs} ms</span>` : ''}
-        ${testResult.message ? html`<span class="text-2 muted">${testResult.message}</span>` : ''}
+        ${testResult.message ? html`<span class="text-2 muted">${t(testResult.message)}</span>` : ''}
         <span class="muted" style="font-size:11.5px;margin-left:auto">${formatTime(testResult.testedAt, true)}</span>
       </div>`;
   }
@@ -530,11 +530,11 @@ export async function render(container, ctx) {
             ${presets.map((p) => html`
               <button class="preset-card ${active === p.id ? 'active' : ''}" type="button" data-preset="${p.id}">
                 <span class="preset-card-name">
-                  <span>${p.name || p.id}</span>
+                  <span>${p.name ? t(p.name) : p.id}</span>
                   ${p.recommended ? badge(t('推荐'), 'ok') : ''}
                   ${active === p.id ? badge(t('当前生效'), 'brand') : ''}
                 </span>
-                ${p.description ? html`<span class="preset-card-desc">${p.description}</span>` : ''}
+                ${p.description ? html`<span class="preset-card-desc">${t(p.description)}</span>` : ''}
                 <span class="preset-card-desc mono" style="font-size:11px">${Object.entries(p.values || {}).map(([k, v]) => `${k}=${v}`).join(' · ')}</span>
               </button>`)}
           </div>
@@ -559,7 +559,8 @@ export async function render(container, ctx) {
     }
     const state = configState;
     const target = state.target;
-    const presetName = (target.presets || []).find((p) => p.id === state.activePreset)?.name || state.activePreset;
+    const rawPresetName = (target.presets || []).find((p) => p.id === state.activePreset)?.name || state.activePreset;
+    const presetName = rawPresetName ? t(rawPresetName) : '';
     const dirty = dirtyKeys();
     const dirtyCount = dirty.length;
     const fieldList = target.fields || [];
@@ -569,11 +570,11 @@ export async function render(container, ctx) {
         <div class="card-head">
           <div>
             <div class="card-title">
-              <span>${target.name || target.id}</span>
+              <span>${target.name ? t(target.name) : target.id}</span>
               ${state.exists ? badge(t('配置文件已存在'), 'ok') : badge(t('尚未创建'), 'muted')}
               ${state.activePreset ? badge(t('当前预设：{name}', { name: presetName }), 'brand') : ''}
             </div>
-            <div class="card-sub">${target.description || ''}</div>
+            <div class="card-sub">${target.description ? t(target.description) : ''}</div>
             ${target.path ? html`
               <div class="row" style="margin-top:8px">
                 <code class="path-code">${target.path}</code>
@@ -589,11 +590,11 @@ export async function render(container, ctx) {
                 <span class="banner-icon">${icon('alert', 18)}</span>
                 <div class="banner-body">
                   <div class="banner-title">${t('注意事项')}</div>
-                  <ul class="banner-list">${state.warnings.map((w) => html`<li>${w}</li>`)}</ul>
+                  <ul class="banner-list">${state.warnings.map((w) => html`<li>${t(w)}</li>`)}</ul>
                 </div>
               </div>` : ''}
             ${(target.notes || []).length > 0 ? html`
-              <ul class="banner-list" style="margin:0;padding-left:18px;font-size:12.5px;color:var(--muted)">${target.notes.map((n) => html`<li>${n}</li>`)}</ul>` : ''}
+              <ul class="banner-list" style="margin:0;padding-left:18px;font-size:12.5px;color:var(--muted)">${target.notes.map((n) => html`<li>${t(n)}</li>`)}</ul>` : ''}
           </div>` : ''}
       </section>
 
@@ -649,7 +650,7 @@ export async function render(container, ctx) {
                     <span class="snapshot-time">${formatTime(s.createdAt, true)}</span>
                     ${s.missing ? badge(t('当时文件不存在'), 'muted') : badge(formatBytes(s.sizeBytes), 'muted')}
                   </div>
-                  <div class="snapshot-sub">${s.reason || t('修改前自动备份')} · <span class="mono">${s.id}</span></div>
+                  <div class="snapshot-sub">${s.reason ? t(s.reason) : t('修改前自动备份')} · <span class="mono">${s.id}</span></div>
                 </div>
                 <button class="btn btn-ghost btn-sm" type="button" data-action="restore-snapshot" data-id="${s.id}">${icon('refresh', 13)}<span>${t('恢复')}</span></button>
               </div>`)}

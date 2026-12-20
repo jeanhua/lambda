@@ -106,7 +106,7 @@ export async function render(container, ctx) {
     for (const p of providers) {
       if (p && p.id && !seen.has(p.id)) {
         seen.add(p.id);
-        entries.push({ id: p.id, name: p.name || providerName(p.id) || p.id });
+        entries.push({ id: p.id, name: p.name ? t(p.name) : (providerName(p.id) || p.id) });
       }
     }
     for (const id of Object.keys(settings?.scanDirs || {})) {
@@ -266,7 +266,7 @@ export async function render(container, ctx) {
               : html`
                 <div class="input-group" style="flex-wrap:wrap">
                   <select class="select" data-scan-provider aria-label="${t('选择工具链')}" style="flex:0 1 220px">
-                    ${entries.map((entry) => html`<option value="${entry.id}" ${entry.id === scanProvider ? 'selected' : ''}>${entry.name}（${entry.id}）</option>`)}
+                    ${entries.map((entry) => html`<option value="${entry.id}" ${entry.id === scanProvider ? 'selected' : ''}>${t('{name}（{id}）', { name: entry.name, id: entry.id })}</option>`)}
                   </select>
                   <input class="input" data-scan-input type="text" placeholder="${scanInputPlaceholder(scanProvider)}" autocomplete="off" spellcheck="false">
                   <button class="btn btn-ghost" type="button" data-action="browse-scan-dir">${icon('folder', 15)}<span>${t('选择目录…')}</span></button>
@@ -352,8 +352,8 @@ export async function render(container, ctx) {
           </div>
         </div>
         <div class="card-body stack" style="gap:10px;font-size:13px;line-height:1.7">
-          <div><span class="mono">LAMBDA_HOME</span>：${t('便携模式，固定使用')} <span class="mono">&lt;root&gt;/{config,data,cache}</span>。</div>
-          <div><span class="mono">LAMBDA_USER_HOME</span>：${t('覆盖用户主目录，便于测试或隔离环境。')}</div>
+          <div><span class="mono">LAMBDA_HOME</span>${t('：')}${t('便携模式，固定使用')} <span class="mono">&lt;root&gt;/{config,data,cache}</span>${t('。')}</div>
+          <div><span class="mono">LAMBDA_USER_HOME</span>${t('：')}${t('覆盖用户主目录，便于测试或隔离环境。')}</div>
           <div class="field-desc">${t('修改数据目录后立即生效，其他已打开窗口刷新后同步。')}</div>
         </div>
       </section>`;
@@ -415,7 +415,7 @@ export async function render(container, ctx) {
           <div class="about-logo">
             <img class="brand-mark" src="./logo.png" alt="" aria-hidden="true" draggable="false">
             <div>
-              <h3>${info?.name || 'Lambda'}</h3>
+              <h3>${t(info?.name || 'Lambda')}</h3>
               <p>${t('工具链管理器 · 检测、安装、配置与清理')}</p>
             </div>
           </div>

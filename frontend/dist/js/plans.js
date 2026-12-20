@@ -13,7 +13,7 @@ import {
   riskTone,
 } from './format.js';
 import { badge, copyText, copyWithToast, openModal, toast, toastError } from './ui.js';
-import { api } from './api.js';
+import { api, errorText } from './api.js';
 import { trackTask } from './taskstore.js';
 import { t } from './i18n.js';
 
@@ -37,11 +37,11 @@ function stepsBlock(steps) {
             <span class="plan-step-index">${idx + 1}</span>
             <div class="plan-step-main">
               <div class="plan-step-head">
-                <span class="plan-step-title">${step.title || t('步骤')}</span>
+                <span class="plan-step-title">${step.title ? t(step.title) : t('步骤')}</span>
                 ${step.kind ? html`<span class="tag tag-muted">${step.kind}</span>` : ''}
                 ${step.risk ? html`<span class="tag tag-${riskTone(step.risk)}">${riskLabel(step.risk)}</span>` : ''}
               </div>
-              ${step.description ? html`<div class="plan-step-desc">${step.description}</div>` : ''}
+              ${step.description ? html`<div class="plan-step-desc">${t(step.description)}</div>` : ''}
               ${step.target ? html`<code class="plan-step-target">${step.target}</code>` : ''}
             </div>
           </li>`)}
@@ -91,10 +91,10 @@ export function showPlan(plan, opts = {}) {
         ${plan.provider ? badge(providerName(plan.provider), 'muted') : ''}
         ${flagBadges(plan)}
       </div>
-      <div class="plan-title">${plan.title || t('执行方案')}</div>
-      ${plan.summary ? html`<p class="plan-summary">${plan.summary}</p>` : ''}
+      <div class="plan-title">${plan.title ? t(plan.title) : t('执行方案')}</div>
+      ${plan.summary ? html`<p class="plan-summary">${t(plan.summary)}</p>` : ''}
       <div class="plan-meta">
-        ${plan.targetDescription ? html`<span class="plan-meta-item" title="${plan.targetDescription}">${icon('folder', 14)}<span class="plan-target">${plan.targetDescription}</span></span>` : ''}
+        ${plan.targetDescription ? html`<span class="plan-meta-item" title="${t(plan.targetDescription)}">${icon('folder', 14)}<span class="plan-target">${t(plan.targetDescription)}</span></span>` : ''}
         ${sizes}
         <span class="plan-meta-item">${icon('clock', 14)}<span>${formatTime(plan.createdAt)}</span></span>
         <span class="plan-meta-item"><span class="mono">${plan.id}</span></span>
@@ -105,7 +105,7 @@ export function showPlan(plan, opts = {}) {
         <span class="banner-icon">${icon('alert', 18)}</span>
         <div class="banner-body">
           <div class="banner-title">${t('注意事项')}</div>
-          <ul class="banner-list">${plan.warnings.map((w) => html`<li>${w}</li>`)}</ul>
+          <ul class="banner-list">${plan.warnings.map((w) => html`<li>${t(w)}</li>`)}</ul>
         </div>
       </div>` : ''}
     ${destructive && !manual ? html`
@@ -192,11 +192,12 @@ export function showPlan(plan, opts = {}) {
       try {
         const task = await api.apply(plan.id);
         trackTask(task);
-        toast(task.status === 'succeeded' ? t('任务完成：{title}', { title: task.title }) : t('任务已提交：{title}', { title: task.title }), 'info', 2600);
+        const title = task.title ? t(task.title) : t('任务');
+        toast(task.status === 'succeeded' ? t('任务完成：{title}', { title }) : t('任务已提交：{title}', { title }), 'info', 2600);
         modal.close('applied');
         if (typeof opts.onApplied === 'function') opts.onApplied(task);
       } catch (err) {
-        showError(t('执行失败：{message}', { message: err && err.message ? err.message : String(err) }));
+        showError(t('执行失败：{message}', { message: errorText(err) }));
         toastError(err, t('应用方案失败'));
         applyBtn.disabled = destructive && ack ? !ack.checked : false;
         applyBtn.classList.remove('is-busy');

@@ -81,18 +81,25 @@ export function ecosystemLabel(ecosystem) {
   return ECOSYSTEM_LABELS[id] || String(ecosystem ?? '');
 }
 
+function pushSearchPart(parts, value) {
+  if (value == null || value === '') return;
+  const raw = String(value);
+  parts.push(raw);
+  const translated = t(raw);
+  if (translated !== raw) parts.push(translated);
+}
+
 function providerHaystack(provider) {
-  const parts = [
-    provider.name,
-    provider.id,
-    providerName(provider.id),
-    provider.description,
-    provider.category,
-    categoryLabel(providerCategory(provider)),
-    provider.ecosystem,
-    ecosystemLabel(providerEcosystem(provider)),
-  ];
-  return parts.filter((part) => part != null && part !== '').join(' ').toLowerCase();
+  const parts = [];
+  pushSearchPart(parts, provider.name);
+  pushSearchPart(parts, provider.id);
+  pushSearchPart(parts, providerName(provider.id));
+  pushSearchPart(parts, provider.description);
+  pushSearchPart(parts, provider.category);
+  pushSearchPart(parts, categoryLabel(providerCategory(provider)));
+  pushSearchPart(parts, provider.ecosystem);
+  pushSearchPart(parts, ecosystemLabel(providerEcosystem(provider)));
+  return parts.join(' ').toLowerCase();
 }
 
 /** Filter providers by a whitespace-separated, case-insensitive query. */
@@ -142,23 +149,24 @@ export function relatedProviders(providers, currentId) {
 }
 
 function targetHaystack(target) {
-  const parts = [
-    target.name,
-    target.id,
-    target.provider,
-    providerName(target.provider),
-    target.path,
-    target.description,
-  ];
+  const parts = [];
+  pushSearchPart(parts, target.name);
+  pushSearchPart(parts, target.id);
+  pushSearchPart(parts, target.provider);
+  pushSearchPart(parts, providerName(target.provider));
+  pushSearchPart(parts, target.path);
+  pushSearchPart(parts, target.description);
   for (const field of Array.isArray(target.fields) ? target.fields : []) {
     if (!field) continue;
-    parts.push(field.label, field.key);
+    pushSearchPart(parts, field.label);
+    pushSearchPart(parts, field.key);
   }
   for (const preset of Array.isArray(target.presets) ? target.presets : []) {
     if (!preset) continue;
-    parts.push(preset.name, preset.description);
+    pushSearchPart(parts, preset.name);
+    pushSearchPart(parts, preset.description);
   }
-  return parts.filter((part) => part != null && part !== '').join(' ').toLowerCase();
+  return parts.join(' ').toLowerCase();
 }
 
 /** Filter config targets by name, provider, path, field labels or presets. */

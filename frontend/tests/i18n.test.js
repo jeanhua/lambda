@@ -10,6 +10,7 @@ import {
   resolveLocale,
   setLocaleMode,
   t,
+  backendTranslations,
   translations,
 } from '../dist/js/i18n.js';
 
@@ -132,4 +133,129 @@ test('getSupportedLocales returns a defensive copy', () => {
   assert.deepEqual(locales, ['zh-CN', 'en']);
   locales.push('xx');
   assert.deepEqual(getSupportedLocales(), ['zh-CN', 'en']);
+});
+
+test('backend translations are populated and contain only English values', () => {
+  const entries = Object.entries(backendTranslations);
+  assert.ok(entries.length > 1000, `expected a populated backend dictionary, got ${entries.length} entries`);
+  const cjk = /[　-〿㐀-鿿＀-￯]/;
+  for (const [key, value] of entries) {
+    assert.equal(typeof key, 'string');
+    assert.equal(typeof value, 'string', `translation for ${key} must be a string`);
+    assert.ok(value.trim().length > 0, `translation for ${key} must not be empty`);
+    assert.ok(!cjk.test(value), `translation for ${key} still contains CJK text: ${value}`);
+  }
+});
+
+test('t translates backend exact messages and format templates', () => {
+  setLocaleMode('en');
+  try {
+    assert.equal(t('配置没有变化'), 'Configuration has no changes');
+    // Go fmt verbs are matched as runtime values, including literal %% signs.
+    assert.equal(t('无效的 Node.js 版本号 "18"'), 'Invalid Node.js version "18"');
+    assert.equal(t('下载 Maven v3.9.9 (50%)'), 'Downloading Maven v3.9.9 (50%)');
+    assert.equal(t('激活 Go 1.24.0'), 'Activate Go 1.24.0');
+    assert.equal(t('应用「安装 Go 1.24.0」前自动备份'), 'Automatic backup before applying "Install Go 1.24.0"');
+  } finally {
+    setLocaleMode('zh-CN');
+  }
+});
+
+test('t translates nested backend errors and joined lists recursively', () => {
+  setLocaleMode('en');
+  try {
+    assert.equal(
+      t('操作已完成，但激活环境失败: 执行 go env -w GOPROXY 失败: exit status 1；回滚失败：rollback boom'),
+      'Operation completed, but activating the environment failed: Failed to run go env -w GOPROXY: exit status 1; Rollback failed: rollback boom',
+    );
+    assert.equal(t('Visual Studio Build Tools、CMake'), 'Visual Studio Build Tools, CMake');
+    assert.equal(t('应用 2 项诊断优化：未检测到 CMake、未检测到 C/C++ 编译器'),
+      'Apply 2 diagnostic fixes: CMake not detected, No C/C++ compiler detected');
+  } finally {
+    setLocaleMode('zh-CN');
+  }
+});
+
+test('t handles fullwidth punctuation, parenthetical values and optimizer messages', () => {
+  setLocaleMode('en');
+  try {
+    assert.equal(t('Go 1.24.0（linux/amd64）'), 'Go 1.24.0 (linux/amd64)');
+    assert.equal(t('stable（Rust 1.80.0）'), 'stable (Rust 1.80.0)');
+    assert.equal(t('手动优化：未检测到 C/C++ 编译器'), 'Manual fix: No C/C++ compiler detected');
+    assert.equal(t('已优化：未检测到 CMake；另有 2 项已跳过'), 'Fixed CMake not detected; 2 more skipped');
+    assert.equal(t('诊断项「未检测到 CMake」没有可用的优化方案'),
+      'Diagnostic item "CMake not detected" has no available fix plan');
+  } finally {
+    setLocaleMode('zh-CN');
+  }
+});
+
+test('t translates runtime suffix annotations and composed relocation messages', () => {
+  setLocaleMode('en');
+  try {
+    assert.equal(
+      t('Go 1.24.0 已安装到 /opt/go；已激活'),
+      'Go 1.24.0 installed to /opt/go; activated',
+    );
+    assert.equal(
+      t('已将「npm 缓存」迁移到 /opt/new（约 12.3 MB）；旧目录未能完全删除，请手动检查'),
+      'Relocated "npm cache" to /opt/new (about 12.3 MB); old directory could not be fully deleted; check it manually',
+    );
+    assert.equal(
+      t('已将「npm 缓存」迁移到 /opt/new（约 12.3 MB），并已删除旧目录'),
+      'Relocated "npm cache" to /opt/new (about 12.3 MB), and old directory deleted',
+    );
+    assert.equal(
+      t('环境变量 GOPROXY 校验失败（期望 /opt/new，实际 /old）；已恢复原环境变量与工具链选择'),
+      'Environment variable GOPROXY verification failed (expected /opt/new, actual /old); original environment variables and toolchain selections restored',
+    );
+    assert.equal(
+      t('读取 /opt/new 失败: boom（已恢复原配置并清理新位置副本）'),
+      'Failed to read /opt/new: boom (original configuration restored and copy at new location cleaned up)',
+    );
+  } finally {
+    setLocaleMode('zh-CN');
+  }
+});
+
+test('t translates dynamically composed install plan titles', () => {
+  setLocaleMode('en');
+  try {
+    assert.equal(t('安装 GCC（MSYS2 MinGW-w64）'), 'Install GCC (MSYS2 MinGW-w64)');
+    assert.equal(t('手动安装 MSVC Build Tools'), 'Manually install MSVC Build Tools');
+    assert.equal(t('安装推荐的 CMake'), 'Install recommended CMake');
+    assert.equal(t('手动安装推荐的 C / C++ 工具链'), 'Manually install recommended C / C++ toolchain');
+    assert.equal(
+      t('通过 Homebrew 安装推荐的 C / C++ 工具链'),
+      'Install recommended C / C++ toolchain via Homebrew',
+    );
+  } finally {
+    setLocaleMode('zh-CN');
+  }
+});
+
+test('t translates concatenated title prefixes and activation notes', () => {
+  setLocaleMode('en');
+  try {
+    assert.equal(t('迁移缓存: Go 构建缓存'), 'Relocate cache: Go build cache');
+    assert.equal(t('迁移目录: Go 工作区（GOPATH）'), 'Relocate directory: Go workspace (GOPATH)');
+    assert.equal(
+      t('开始执行: 迁移缓存: Go 构建缓存'),
+      'Started: Relocate cache: Go build cache',
+    );
+    assert.equal(
+      t('该安装不支持自动激活：由官方 .NET SDK 发行包安装；激活时会设置 DOTNET_ROOT 并加入 PATH。'),
+      'This installation does not support automatic activation: Installed from the official .NET SDK release package; activation sets DOTNET_ROOT and adds it to PATH.',
+    );
+  } finally {
+    setLocaleMode('zh-CN');
+  }
+});
+
+test('backend translations restore Chinese after switching back to zh-CN', () => {
+  setLocaleMode('en');
+  assert.equal(t('配置没有变化'), 'Configuration has no changes');
+  setLocaleMode('zh-CN');
+  assert.equal(t('配置没有变化'), '配置没有变化');
+  assert.equal(t('Go 1.24.0（linux/amd64）'), 'Go 1.24.0（linux/amd64）');
 });

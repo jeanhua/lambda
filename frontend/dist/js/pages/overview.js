@@ -59,7 +59,7 @@ function providerCardHtml(p, det) {
       <div class="provider-card-head">
         ${providerGlyph(p.id)}
         <div class="grow">
-          <div class="provider-card-name">${p.name || providerName(p.id)}</div>
+          <div class="provider-card-name">${p.name ? t(p.name) : providerName(p.id)}</div>
           <div class="provider-card-sub">${det?.found ? t('当前版本 {version}', { version: active?.version || installs[0]?.version || t('未知') }) : t('未检测到安装')}</div>
         </div>
         ${det?.found ? badge(t('已就绪'), 'ok', 'check') : badge(t('未找到'), 'muted')}
@@ -99,7 +99,7 @@ function recentTasksHtml() {
         <div class="list-row" data-open-task="${task.id}" role="button" tabindex="0">
           <span class="dot ${task.status === 'running' ? 'dot-ok' : task.status === 'failed' ? 'dot-danger' : task.status === 'succeeded' ? 'dot-ok' : 'dot-muted'}"></span>
           <div class="grow">
-            <div class="list-row-title">${task.title || t('任务')}</div>
+            <div class="list-row-title">${task.title ? t(task.title) : t('任务')}</div>
             <div class="list-row-sub">${operationLabel(task.kind)} · ${formatTime(task.createdAt)}${task.status === 'running' ? ` · ${task.progress}%` : ''}</div>
           </div>
           ${badge(statusLabel(task.status), statusTone(task.status))}
@@ -123,7 +123,7 @@ function updatesHtml(report, checking, error) {
             <div class="grow">
               <div class="list-row-title">${providerName(item.provider)} ${item.current ? html`<span class="muted">· ${t('当前 {version}', { version: item.current })}</span>` : ''}</div>
               <div class="list-row-sub">
-                ${item.error ? item.error : item.updateAvailable ? t('最新版本 {version}', { version: item.latest || item.latestLts || t('未知') }) : t('最新 {version}', { version: item.latest || item.latestLts || item.current || '—' })}
+                ${item.error ? t(item.error) : item.updateAvailable ? t('最新版本 {version}', { version: item.latest || item.latestLts || t('未知') }) : t('最新 {version}', { version: item.latest || item.latestLts || item.current || '—' })}
               </div>
             </div>
             ${badge(label, tone)}

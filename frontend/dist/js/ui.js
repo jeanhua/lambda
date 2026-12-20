@@ -52,10 +52,11 @@ export function openModal(opts) {
   const dismissible = opts.dismissible !== false;
   const wrap = document.createElement('div');
   wrap.className = 'modal-backdrop';
+  const title = opts.title ? t(opts.title) : '';
   wrap.innerHTML = toHtml(html`
-    <div class="modal modal-${size}" role="dialog" aria-modal="true" aria-label="${opts.title || t('对话框')}">
+    <div class="modal modal-${size}" role="dialog" aria-modal="true" aria-label="${title || t('对话框')}">
       <div class="modal-head">
-        <h2 class="modal-title">${opts.title || ''}</h2>
+        <h2 class="modal-title">${title}</h2>
         ${dismissible ? html`<button class="icon-btn" type="button" data-modal-close aria-label="${t('关闭')}">${icon('close', 18)}</button>` : ''}
       </div>
       <div class="modal-body">${opts.body ?? ''}</div>

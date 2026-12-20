@@ -3,7 +3,7 @@
 
 import { html, toHtml } from '../html.js';
 import { icon } from '../icons.js';
-import { api, errorText } from '../api.js';
+import { api, errorText, rawErrorText } from '../api.js';
 import {
   badge,
   copyWithToast,
@@ -20,6 +20,7 @@ import {
   providerName,
   statusLabel,
   statusTone,
+  translateLogLine,
 } from '../format.js';
 import {
   getTaskEntry,
@@ -33,11 +34,12 @@ import { t } from '../i18n.js';
 const ACTIVE = new Set(['pending', 'running']);
 
 function logLineHtml(line) {
+  const raw = String(line ?? '');
   let cls = '';
-  if (/\[(ERROR|FATAL)\]/.test(line)) cls = 'lvl-error';
-  else if (/\[(WARN|WARNING)\]/.test(line)) cls = 'lvl-warn';
-  else if (/\[(INFO|DEBUG|TRACE)\]/i.test(line)) cls = 'lvl-info';
-  return html`<span class="log-line ${cls}">${line}</span>`;
+  if (/\[(ERROR|FATAL)\]/.test(raw)) cls = 'lvl-error';
+  else if (/\[(WARN|WARNING)\]/.test(raw)) cls = 'lvl-warn';
+  else if (/\[(INFO|DEBUG|TRACE)\]/i.test(raw)) cls = 'lvl-info';
+  return html`<span class="log-line ${cls}">${translateLogLine(raw)}</span>`;
 }
 
 export async function render(container, ctx) {
@@ -123,7 +125,7 @@ export async function render(container, ctx) {
           return html`
             <button class="task-item ${task.id === selectedId ? 'active' : ''}" type="button" data-task-id="${task.id}">
               <div class="task-item-top">
-                <span class="task-item-title">${task.title || t('任务')}</span>
+                <span class="task-item-title">${task.title ? t(task.title) : t('任务')}</span>
                 ${badge(statusLabel(task.status), statusTone(task.status))}
               </div>
               <div class="task-item-sub">
@@ -162,7 +164,7 @@ export async function render(container, ctx) {
           <div class="card-head">
             <div>
               <div class="card-title">
-                <span>${task.title || t('任务')}</span>
+                <span>${task.title ? t(task.title) : t('任务')}</span>
                 ${badge(statusLabel(task.status), statusTone(task.status))}
               </div>
               <div class="card-sub">${operationLabel(task.kind)}${task.provider ? ` · ${providerName(task.provider)}` : ''}</div>
@@ -176,12 +178,12 @@ export async function render(container, ctx) {
           <div class="card-body stack" style="gap:14px">
             <div class="stack" style="gap:6px">
               <div class="row-between" style="font-size:12.5px">
-                <span class="text-2">${task.message || (isActive ? t('正在执行…') : statusLabel(task.status))}</span>
+                <span class="text-2">${task.message ? t(task.message) : (isActive ? t('正在执行…') : statusLabel(task.status))}</span>
                 <strong>${Math.max(0, Math.min(100, Math.round(Number(task.progress) || 0)))}%</strong>
               </div>
               ${progressBar(task.progress, task.status === 'failed' ? 'danger' : task.status === 'succeeded' ? 'ok' : 'brand')}
             </div>
-            ${task.error ? errorBanner(task.error, t('任务失败')) : ''}
+            ${task.error ? errorBanner(t(task.error), t('任务失败')) : ''}
             <div class="task-meta-grid">
               <div class="detail-item"><div class="detail-key">${t('任务 ID')}</div><div class="detail-val mono">${task.id}</div></div>
               <div class="detail-item"><div class="detail-key">${t('操作类型')}</div><div class="detail-val">${operationLabel(task.kind)} <span class="muted mono" style="font-size:11px">${task.kind || ''}</span></div></div>
@@ -234,7 +236,7 @@ export async function render(container, ctx) {
       .catch((err) => {
         if (!alive) return;
         failedDetail.add(id);
-        if (errorText(err).includes('不存在')) {
+        if (rawErrorText(err).includes('不存在') || errorText(err).includes(t('不存在'))) {
           // Task vanished; keep the empty state without spamming toasts.
           return;
         }
@@ -332,7 +334,7 @@ export async function render(container, ctx) {
       }
       case 'copy-logs': {
         const entry = getTaskEntry(id);
-        const text = (entry?.logs || []).join('\n');
+        const text = (entry?.logs || []).map(translateLogLine).join('\n');
         if (!text) {
           toast(t('该任务暂无日志'), 'info', 2200);
           break;

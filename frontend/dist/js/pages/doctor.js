@@ -79,8 +79,8 @@ export async function render(container, ctx) {
     if (!hasOptimizeAction(f)) return '';
     const fix = f.fix || null;
     const manual = isManualFix(fix);
-    const label = (fix && fix.label) || (manual ? t('查看命令') : t('立即优化'));
-    const summary = (fix && fix.summary) || (manual ? t('生成手动执行命令的方案') : t('生成可预览的优化方案'));
+    const label = fix && fix.label ? t(fix.label) : (manual ? t('查看命令') : t('立即优化'));
+    const summary = fix && fix.summary ? t(fix.summary) : (manual ? t('生成手动执行命令的方案') : t('生成可预览的优化方案'));
     return html`
       <div class="finding-actions">
         <button class="btn ${manual ? 'btn-ghost' : 'btn-soft'} btn-sm" type="button"
@@ -106,13 +106,13 @@ export async function render(container, ctx) {
             <div class="finding-icon">${icon(SEV_ICON[f.severity] || 'info', 17)}</div>
             <div class="finding-main">
               <div class="finding-head">
-                <span class="finding-title">${f.title || t('诊断结果')}</span>
+                <span class="finding-title">${f.title ? t(f.title) : t('诊断结果')}</span>
                 ${badge(severityLabel(f.severity), SEV_TONE[f.severity] || 'info')}
                 ${f.provider ? badge(providerName(f.provider), 'muted') : ''}
                 ${f.id ? html`<span class="muted mono" style="font-size:11px">${f.id}</span>` : ''}
               </div>
-              ${f.detail ? html`<div class="finding-detail">${f.detail}</div>` : ''}
-              ${f.suggestion ? html`<div class="finding-suggestion">${t('建议：{text}', { text: f.suggestion })}</div>` : ''}
+              ${f.detail ? html`<div class="finding-detail">${t(f.detail)}</div>` : ''}
+              ${f.suggestion ? html`<div class="finding-suggestion">${t('建议：{text}', { text: t(f.suggestion) })}</div>` : ''}
               ${(f.commands || []).length > 0 ? html`
                 <div class="finding-commands">
                   ${f.commands.map((cmd) => html`

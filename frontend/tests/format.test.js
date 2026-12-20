@@ -20,7 +20,9 @@ import {
   statusTone,
   toolKindLabel,
   truncate,
+  translateLogLine,
 } from '../dist/js/format.js';
+import { setLocaleMode } from '../dist/js/i18n.js';
 import { icon } from '../dist/js/icons.js';
 
 test('formatBytes uses binary units and trims noise', () => {
@@ -156,4 +158,30 @@ test('icon renders static inline SVG and never reflects unknown names', () => {
   const evil = String(icon('"><script>alert(1)</script>', 16));
   assert.ok(!evil.includes('<script>'));
   assert.ok(evil.includes('<circle cx="12" cy="12" r="9"/>'));
+});
+
+test('translateLogLine translates the message while preserving timestamp and level', () => {
+  setLocaleMode('en');
+  try {
+    assert.equal(
+      translateLogLine('2026-01-02 03:04:05 [info] 正在刷新 Lambda 运行环境...'),
+      '2026-01-02 03:04:05 [info] Refreshing Lambda runtime environment...',
+    );
+    assert.equal(
+      translateLogLine('03:04:05 [info] 已激活 Go 1.24.0'),
+      '03:04:05 [info] Activated Go 1.24.0',
+    );
+    // Lines without a timestamp/level prefix are translated as-is.
+    assert.equal(
+      translateLogLine('开始执行: 安装 Go 1.24.0'),
+      'Started: Install Go 1.24.0',
+    );
+    // Already-English lines are left untouched.
+    assert.equal(
+      translateLogLine('2026-01-02 03:04:05 [info] plain output'),
+      '2026-01-02 03:04:05 [info] plain output',
+    );
+  } finally {
+    setLocaleMode('zh-CN');
+  }
 });
