@@ -160,6 +160,12 @@ func (s *Service) PlanInstall(ctx context.Context, req domain.InstallRequest) (d
 	return s.app.Engine.PlanInstall(ctx, req)
 }
 
+// PlanAdopt builds a plan to import an external installation into Lambda's
+// managed directory.
+func (s *Service) PlanAdopt(ctx context.Context, req domain.AdoptRequest) (domain.Plan, error) {
+	return s.app.Engine.PlanAdopt(ctx, req)
+}
+
 // PlanUpgrade builds an upgrade plan for an installation.
 func (s *Service) PlanUpgrade(ctx context.Context, provider, installationID string) (domain.Plan, error) {
 	return s.app.Engine.PlanUpgrade(ctx, provider, installationID)

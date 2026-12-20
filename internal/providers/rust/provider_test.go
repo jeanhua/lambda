@@ -36,6 +36,7 @@ func TestProviderInfo(t *testing.T) {
 		domain.CapUpgrade,
 		domain.CapUninstall,
 		domain.CapActivate,
+		domain.CapAdopt,
 		domain.CapConfig,
 		domain.CapStorage,
 		domain.CapGlobalPackages,
@@ -62,6 +63,9 @@ func TestProviderImplementsOptionalInterfaces(t *testing.T) {
 	}
 	if _, ok := p.(core.Installer); !ok {
 		t.Error("provider does not implement Installer")
+	}
+	if _, ok := p.(core.Adopter); !ok {
+		t.Error("provider does not implement Adopter")
 	}
 	if _, ok := p.(core.ConfigSource); !ok {
 		t.Error("provider does not implement ConfigSource")

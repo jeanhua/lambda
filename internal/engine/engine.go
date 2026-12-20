@@ -403,6 +403,75 @@ func (e *Engine) PlanInstall(ctx context.Context, req domain.InstallRequest) (do
 	return e.registerPlan(plan), nil
 }
 
+// PlanAdopt builds a plan that copies an existing non-managed installation
+// into Lambda's managed directory. Planning is strictly read-only; the plan
+// verifies the managed copy before optionally deleting the source.
+func (e *Engine) PlanAdopt(ctx context.Context, req domain.AdoptRequest) (domain.Plan, error) {
+	req.Provider = strings.TrimSpace(req.Provider)
+	req.InstallationID = strings.TrimSpace(req.InstallationID)
+	p, err := e.requireProvider(req.Provider)
+	if err != nil {
+		return domain.Plan{}, err
+	}
+	adopter, ok := p.(core.Adopter)
+	if !ok {
+		return domain.Plan{}, fmt.Errorf("工具链 %s 不支持转入托管", req.Provider)
+	}
+	if req.InstallationID == "" {
+		return domain.Plan{}, fmt.Errorf("缺少要转入托管的安装 ID")
+	}
+	inst, err := e.findInstallation(ctx, req.Provider, req.InstallationID)
+	if err != nil {
+		return domain.Plan{}, err
+	}
+	if inst.Managed || core.IsWithin(e.Runtime.Paths.ManagedDir, inst.Path) {
+		return domain.Plan{}, fmt.Errorf("安装 %q 已由 Lambda 托管，无需转入", inst.Name)
+	}
+	plan, err := adopter.PlanAdopt(ctx, e.Runtime, inst, req)
+	if err != nil {
+		return domain.Plan{}, err
+	}
+	if plan == nil {
+		return domain.Plan{}, fmt.Errorf("工具链 %s 未返回转入托管方案", req.Provider)
+	}
+	if plan.Provider == "" {
+		plan.Provider = req.Provider
+	}
+	if plan.Operation == "" {
+		plan.Operation = "adopt"
+	}
+	if plan.Target == nil || strings.TrimSpace(plan.Target.Path) == "" {
+		return domain.Plan{}, fmt.Errorf("工具链 %s 返回的转入托管方案缺少目标安装信息", req.Provider)
+	}
+	if !core.IsWithin(e.Runtime.Paths.ManagedDir, plan.Target.Path) ||
+		core.SamePath(e.Runtime.Paths.ManagedDir, plan.Target.Path) {
+		return domain.Plan{}, fmt.Errorf("工具链 %s 返回的托管目标不在 Lambda 托管目录内: %s", req.Provider, plan.Target.Path)
+	}
+	if plan.Target.Provider == "" {
+		plan.Target.Provider = req.Provider
+	}
+	if plan.Target.ID == "" {
+		plan.Target.ID = core.InstallationID(plan.Target.Provider, core.CanonicalPath(plan.Target.Path))
+	}
+	if plan.Target.Source == "" {
+		plan.Target.Source = "managed"
+	}
+	plan.Target.Managed = true
+	plan.Target.Provider = req.Provider
+	if req.RemoveSource {
+		plan.Destructive = true
+	}
+	// Preserve an existing Lambda selection when adopting the selected
+	// installation; otherwise only activate when explicitly requested.
+	if req.Activate || inst.Selected {
+		plan.ActivateAfter = true
+	}
+	if req.RemoveSource && inst.Active && !plan.ActivateAfter {
+		plan.Warnings = append(plan.Warnings, "原安装当前在 PATH 中处于激活状态；删除原目录后需重新激活托管安装或手动更新 PATH，否则相关命令可能失效。")
+	}
+	return e.registerPlan(plan), nil
+}
+
 // PlanUpgrade builds an upgrade plan for an installation.
 func (e *Engine) PlanUpgrade(ctx context.Context, provider, installationID string) (domain.Plan, error) {
 	p, err := e.requireProvider(provider)

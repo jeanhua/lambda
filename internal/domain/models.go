@@ -39,6 +39,7 @@ const (
 	CapUpgrade        = "upgrade"
 	CapUninstall      = "uninstall"
 	CapActivate       = "activate"
+	CapAdopt          = "adopt"
 	CapConfig         = "config"
 	CapStorage        = "storage"
 	CapGlobalPackages = "packages"
@@ -143,6 +144,18 @@ type InstallRequest struct {
 	// InstallRoot optionally overrides the provider installation root
 	// directory. Empty uses the default directory under Lambda's managed tree.
 	InstallRoot string `json:"installRoot,omitempty"`
+}
+
+// AdoptRequest asks a provider to import an existing non-managed installation
+// into Lambda's managed directory.
+type AdoptRequest struct {
+	Provider       string `json:"provider"`
+	InstallationID string `json:"installationId"`
+	// RemoveSource deletes the original installation directory after the
+	// managed copy has been created and verified.
+	RemoveSource bool `json:"removeSource,omitempty"`
+	// Activate selects the new managed installation after adoption.
+	Activate bool `json:"activate,omitempty"`
 }
 
 // UpdateInfo is the result of an update check for one provider.

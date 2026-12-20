@@ -72,6 +72,7 @@ func (p *Provider) Info() domain.ProviderInfo {
 			domain.CapUpgrade,
 			domain.CapUninstall,
 			domain.CapActivate,
+			domain.CapAdopt,
 			domain.CapConfig,
 			domain.CapStorage,
 			domain.CapDoctor,

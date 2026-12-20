@@ -37,8 +37,8 @@ cmd/lambda (Cobra)          cmd/lambda-gui (Wails v3 + 静态前端)
 ### Provider SPI（`internal/core`）
 
 - `Provider`：必需接口，提供元信息 `Info()` 与只读检测 `Detect()`。
-- 可选能力接口：`VersionLister`、`Installer`、`ConfigSource`、`StorageSource`、`PackageManager`、`Diagnoser`。注册表根据接口实现情况自动计算能力列表，供 CLI/GUI 展示与启用相应功能。
-- Provider 只依赖 `core.Runtime`（路径、执行器、HTTP 客户端、环境变量查询、下载锁、时钟）与 `internal/{domain,config,planner,fetch,fsutil}`，不直接访问引擎或全局状态。
+- 可选能力接口：`VersionLister`、`Installer`、`Adopter`、`ConfigSource`、`StorageSource`、`PackageManager`、`Diagnoser`。注册表根据接口实现情况自动计算能力列表，供 CLI/GUI 展示与启用相应功能。
+- Provider 只依赖 `core.Runtime`（路径、执行器、HTTP 客户端、环境变量查询、下载锁、时钟）与 `internal/{domain,config,planner,fetch,fsutil,adopt}`，不直接访问引擎或全局状态。
 - `core.Runtime.Getenv(key)` 优先级：显式覆盖（`overrides`）> 当前选中安装的激活环境 > 进程环境变量。这样在安装/激活后无需重启 Lambda 即可让 provider 解析到新的工具路径。
 - `internal/providers/all` 是唯一的聚合注册点：`all.Register(reg)` 注册全部内置 provider。新增 provider 只需在此追加一行。
 

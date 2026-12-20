@@ -498,6 +498,7 @@ func TestProviderInfoCapabilities(t *testing.T) {
 		domain.CapUpgrade,
 		domain.CapUninstall,
 		domain.CapActivate,
+		domain.CapAdopt,
 		domain.CapConfig,
 		domain.CapStorage,
 		domain.CapGlobalPackages,

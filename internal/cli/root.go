@@ -234,6 +234,7 @@ func NewRootCommand(version, commit, buildDate string) *cobra.Command {
 		newListCommand(env),
 		newVersionsCommand(env),
 		newInstallCommand(env),
+		newAdoptCommand(env),
 		newUpgradeCommand(env),
 		newUninstallCommand(env),
 		newActivateCommand(env),

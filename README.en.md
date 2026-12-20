@@ -18,6 +18,7 @@ Lambda is a modular, extensible local development toolchain manager. It ships bo
 ### Toolchain management
 - **Discovery and detection**: detects Go, Rust, Node.js, Java, Python, uv, Flutter and .NET toolchains, Maven, Gradle, CMake, vcpkg, Git, GitHub CLI, Git LFS, plus companion tools such as npm, pnpm, yarn, pip, cargo, dart, pub, mvn, gradle, cmake, ninja, make, msbuild and ccache. Extra scan directories can be added per provider.
 - **Install, upgrade and uninstall**: fetches version lists and release archives from official sources, verifies SHA-256 / SHA-512, and atomically installs into Lambda's managed directory. One-click upgrades and uninstalls are supported.
+- **Adopt into managed storage**: copies an externally installed toolchain into Lambda's managed directory and registers it as a managed installation (CLI `lambda adopt` or the toolchain detail page), optionally removing the source and activating it. Supports Go, Rust (rustup toolchains only), Node.js, Java, Python, uv, Flutter, .NET, Maven, Gradle, CMake, vcpkg, Git, GitHub CLI and Git LFS.
 - **Activation and deactivation**: manages user-level PATH and environment variables reversibly, with automatic backups before changes.
 - **Manual plans**: operations that need a system package manager or elevation produce command guidance instead of running automatically.
 - **Plan first**: every change is previewed as a plan (steps, scope, estimated size, risks and warnings) before you confirm; results are verified afterwards.

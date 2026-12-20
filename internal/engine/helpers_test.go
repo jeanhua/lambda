@@ -101,6 +101,7 @@ type fakeProvider struct {
 	planInstallFn       func(ctx context.Context, rt *core.Runtime, req domain.InstallRequest) (*planner.Plan, error)
 	planUpgradeFn       func(ctx context.Context, rt *core.Runtime, inst domain.Installation) (*planner.Plan, error)
 	planUninstallFn     func(ctx context.Context, rt *core.Runtime, inst domain.Installation) (*planner.Plan, error)
+	planAdoptFn         func(ctx context.Context, rt *core.Runtime, inst domain.Installation, req domain.AdoptRequest) (*planner.Plan, error)
 	configFn            func(ctx context.Context, rt *core.Runtime) ([]*config.Target, error)
 	storageFn           func(ctx context.Context, rt *core.Runtime) ([]domain.StorageLocation, error)
 	resolveRelocationFn func(ctx context.Context, rt *core.Runtime, key string) (domain.StorageLocation, bool, error)
@@ -155,6 +156,13 @@ func (p *fakeProvider) PlanUninstall(ctx context.Context, rt *core.Runtime, inst
 		return nil, fmt.Errorf("uninstall not supported")
 	}
 	return p.planUninstallFn(ctx, rt, inst)
+}
+
+func (p *fakeProvider) PlanAdopt(ctx context.Context, rt *core.Runtime, inst domain.Installation, req domain.AdoptRequest) (*planner.Plan, error) {
+	if p.planAdoptFn == nil {
+		return nil, fmt.Errorf("adopt not supported")
+	}
+	return p.planAdoptFn(ctx, rt, inst, req)
 }
 
 func (p *fakeProvider) ConfigTargets(ctx context.Context, rt *core.Runtime) ([]*config.Target, error) {

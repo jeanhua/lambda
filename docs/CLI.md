@@ -49,6 +49,10 @@ lambda upgrade go go:<installation-id>
 # 卸载 Lambda 托管的安装（破坏性；当前激活的安装会被拒绝）
 lambda uninstall go go:<installation-id>
 
+# 将外部安装转入 Lambda 托管（复制到托管目录并登记为 managed 安装）
+lambda adopt go go:<installation-id> --activate
+lambda adopt uv uv:<installation-id> --remove-source
+
 # 激活 / 停用（修改用户 PATH 与环境变量，修改前自动备份）
 lambda activate go go:<installation-id>
 lambda deactivate go
@@ -56,6 +60,7 @@ lambda deactivate go
 
 - 对于系统级或需要提权的操作，命令会输出「手动方案」（`Manual=true`，`Commands` 列出命令）并以 0 退出，不会自动执行。
 - `install` 的 `--activate` 会在安装成功后自动生成并执行激活步骤。
+- `adopt` 将外部（非 Lambda 托管）安装复制到 `<DataDir>/toolchains/<provider>/...` 并登记为托管安装。`--remove-source` 会在托管副本校验成功并落盘后永久删除原安装目录（破坏性方案，需要完整确认；删除失败时保留已落盘的托管副本并给出警告），`--activate` 或在原安装已选中时自动激活托管安装。方案阶段严格只读：不复制、不删除，若目标版本目录已存在则直接拒绝。Rust 仅支持由外部 rustup 管理的工具链，uv 共享目录只复制/删除 uv 自身组件。
 
 ## 配置与镜像
 

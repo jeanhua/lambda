@@ -25,6 +25,10 @@ type Installer interface {
     PlanUninstall(ctx context.Context, rt *Runtime, inst domain.Installation) (*planner.Plan, error)
 }
 
+type Adopter interface {
+    PlanAdopt(ctx context.Context, rt *Runtime, inst domain.Installation, req domain.AdoptRequest) (*planner.Plan, error)
+}
+
 type ConfigSource interface {
     ConfigTargets(ctx context.Context, rt *Runtime) ([]*config.Target, error)
 }
@@ -85,6 +89,16 @@ type Diagnoser interface {
 - `PlanUpgrade`：仅针对 Lambda 托管安装生成升级方案（通常等价于安装新版本 + 返回新 `Target`，然后由引擎/用户激活并移除旧版本）；不要对非托管安装返回自动方案，可返回 `planner.ManualPlan` 或明确错误。
 - `PlanUninstall`：只能自动卸载 `inst.Managed == true` 且位于 `rt.Paths.ManagedDir` 内的安装；其他情况返回 `planner.ManualPlan` 或错误。校验路径在托管目录内，使用 `fsutil.SafeRemoveAll`，不要删除 Lambda 目录之外的路径。卸载当前激活安装在引擎层会被拒绝。
 - 无法自动安装的工具链（例如需要系统包管理器、提权或安装器的场景）应返回 `planner.ManualPlan(domain.Plan{...}, commands, summary)`：仅列出用户可执行的命令与说明，绝不自动提权。
+
+### 转入托管（Adopter）
+
+- 实现 `core.Adopter` 会由注册表自动声明 `adopt` 能力。`Engine.PlanAdopt` 只接受非托管且不在 `rt.Paths.ManagedDir` 内的安装；引擎会校验方案目标位于托管目录内，并规范化 `Target`（`Provider`、`Source="managed"`、`Managed=true`）。
+- `PlanAdopt` **严格只读**：校验 `inst` 非托管、版本有效、源路径可安全转入（`core.ValidateAdoptSourcePath`，拒绝空/相对路径、受保护目录、WindowsApps、系统共享目录、托管目录内路径、符号链接根目录等）、目标版本目录尚不存在、托管根目录有效、源可执行文件存在。规划阶段不得创建目录或复制文件。
+- 推荐使用 `internal/adopt.Build`，传入 `adopt.Options`：`Provider`、`Name`、`Label`、`Version`、`SourcePath`、`ManagedRoot`、`TargetPath`、`ExecutableRel`、`Activation`、`Details`、`Warnings`、`RemoveSource` 等。特殊布局（如 uv 仅复制组件文件、Rust 需要准备 rustup 代理入口）可通过 `CopyFn`、`VerifyFn`、`AfterCommit`、`RemoveSourceFn`、`MeasureSize` 定制。
+- `Apply` 将源复制到托管根目录下的随机暂存目录，校验可执行文件/目录结构后原子重命名为 `TargetPath`；任何步骤失败都会回滚暂存目录或已落盘目标。`AfterCommit` 失败时删除已落盘目标，适合初始化配套目录（如 Rust 的托管 `RUSTUP_HOME`/`CARGO_HOME` 代理入口）。
+- 设置 `RemoveSource` 时方案为破坏性操作；仅在托管副本校验成功并落盘后删除原目录。原目录删除失败时保留托管副本并以警告结束，不做静默回滚。删除源前不要修改源目录内容。
+- 返回的 `Plan.Target` 应指向托管安装（`Managed=true`、`Source="managed"`），并填写托管目录下推导的 `Activation` 与必要 `Details`；引擎在请求 `Activate` 或原安装已选中时自动激活。
+- 常见布局：`<ManagedDir>/<provider>/<version>`；Rust 使用独立的托管 `rustup`/`cargo` 目录，仅支持转入外部 rustup 工具链；uv 若源目录包含其他工具则只复制/删除 `uv`、`uvx`、`uvw` 组件。
 
 ### 激活信息（Activation）
 
@@ -187,6 +201,7 @@ func Register(reg *core.Registry) error {
 - [ ] `Detect` 严格只读、尊重 `ctx`、去重、填充 `Activation`、不因工具缺失返回错误。
 - [ ] 安装方案：官方源 + SHA-256 + 暂存/原子落盘 + 失败清理；进度与日志完整；`Target` 正确。
 - [ ] 卸载/升级仅限托管安装；不安全场景返回手动方案或错误。
+- [ ] 若实现 `Adopter`：`PlanAdopt` 严格只读，经 `internal/adopt.Build` 完成暂存复制、校验、原子落盘与失败回滚；`RemoveSource` 为破坏性且仅在成功后删除源；`Target` 指向托管安装。
 - [ ] 配置方案：保留未知内容、原子写入并回读、`SnapshotPaths` 正确、无变化时返回包含「没有变化」的错误。
 - [ ] 存储位置不包含受保护目录；仅安全的缓存/工具目录标记 `Cleanable`。
 - [ ] 全局包通过原生包管理器操作。

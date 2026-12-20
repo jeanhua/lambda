@@ -707,6 +707,16 @@ const EN = {
   "pub 缓存": "pub cache",
   "将复制 pub 缓存目录并更新当前用户环境变量 PUB_CACHE。": "Copies the pub cache directory and updates the current user environment variable PUB_CACHE.",
   "Flutter SDK 安装根目录；若该变量由已激活工具链管理，需先移除激活。": "Flutter SDK installation root directory; if this variable is managed by an activated toolchain, deactivate it first.",
+  '转入托管': 'Adopt into Lambda',
+  '将 {name} 转入 Lambda 托管': 'Adopt {name} into Lambda managed storage',
+  '会先将原安装目录完整复制到 Lambda 托管目录并校验，成功后再登记为受管安装；默认保留原目录。': 'Copies the original installation into Lambda managed storage and verifies it before registering it as managed; the original directory is kept by default.',
+  '原安装目录': 'Original installation directory',
+  '转入完成后激活托管安装': 'Activate the managed installation after adoption',
+  '激活会更新用户 PATH 与环境变量，已打开的终端需要重新启动才能生效。': 'Activation updates the user PATH and environment variables; open terminals must be restarted to take effect.',
+  '托管副本校验通过后删除原安装目录': 'Delete the original installation after the managed copy is verified',
+  '默认保留原目录；勾选后会在校验成功后永久删除原目录，无法恢复。': 'The original directory is kept by default; when checked, it is permanently deleted after verification and cannot be restored.',
+  '生成转入方案': 'Generate adoption plan',
+  '生成转入托管方案失败': 'Failed to generate adoption plan',
 };
 
 let mode = 'system';

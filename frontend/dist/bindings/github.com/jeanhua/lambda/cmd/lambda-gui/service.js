@@ -281,6 +281,18 @@ export function PlanActivate(provider, installationID) {
 }
 
 /**
+ * PlanAdopt builds a plan to import an external installation into Lambda's
+ * managed directory.
+ * @param {domain$0.AdoptRequest} req
+ * @returns {$CancellablePromise<domain$0.Plan>}
+ */
+export function PlanAdopt(req) {
+    return $Call.ByID(3754966308, req).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType13($result);
+    }));
+}
+
+/**
  * PlanAppUpdate builds a plan to download, verify and replace the running
  * executable with the latest release. Applying the plan restarts the app.
  * @returns {$CancellablePromise<domain$0.Plan>}

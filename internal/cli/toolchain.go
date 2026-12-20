@@ -170,6 +170,35 @@ func newInstallCommand(env *cliEnv) *cobra.Command {
 	return cmd
 }
 
+func newAdoptCommand(env *cliEnv) *cobra.Command {
+	var removeSource bool
+	var activate bool
+	cmd := &cobra.Command{
+		Use:   "adopt <provider> <installation-id>",
+		Short: "将外部工具链安装转入 Lambda 托管目录（先生成可预览方案）",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			a, err := env.getApp()
+			if err != nil {
+				return err
+			}
+			plan, err := a.Engine.PlanAdopt(cmd.Context(), domain.AdoptRequest{
+				Provider:       args[0],
+				InstallationID: args[1],
+				RemoveSource:   removeSource,
+				Activate:       activate,
+			})
+			if err != nil {
+				return err
+			}
+			return env.runPlan(cmd.Context(), plan, "转入托管")
+		},
+	}
+	cmd.Flags().BoolVar(&removeSource, "remove-source", false, "托管副本校验通过后删除原安装目录（不可撤销）")
+	cmd.Flags().BoolVar(&activate, "activate", false, "转入完成后激活新的托管安装")
+	return cmd
+}
+
 func newUpgradeCommand(env *cliEnv) *cobra.Command {
 	return &cobra.Command{
 		Use:   "upgrade <provider> <installation-id>",

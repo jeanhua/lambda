@@ -65,6 +65,62 @@ export class Activation {
 }
 
 /**
+ * AdoptRequest asks a provider to import an existing non-managed installation
+ * into Lambda's managed directory.
+ */
+export class AdoptRequest {
+    /**
+     * Creates a new AdoptRequest instance.
+     * @param {Partial<AdoptRequest>} [$$source = {}] - The source object to create the AdoptRequest.
+     */
+    constructor($$source = {}) {
+        if (!("provider" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["provider"] = "";
+        }
+        if (!("installationId" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["installationId"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * RemoveSource deletes the original installation directory after the
+             * managed copy has been created and verified.
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["removeSource"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * Activate selects the new managed installation after adoption.
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["activate"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new AdoptRequest instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {AdoptRequest}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new AdoptRequest(/** @type {Partial<AdoptRequest>} */($$parsedSource));
+    }
+}
+
+/**
  * AppInfo identifies the running application.
  */
 export class AppInfo {
@@ -1542,7 +1598,7 @@ export class GlobalPackage {
         }
         if (!("manager" in $$source)) {
             /**
-             * npm, cargo, go
+             * npm, cargo, go, pub
              * @member
              * @type {string}
              */
@@ -2481,7 +2537,7 @@ export class StorageLocation {
         }
         if (/** @type {any} */(false)) {
             /**
-             * go.modcache, go.cache, go.gobin, go.gopath, npm.cache, cargo.home
+             * go.modcache, go.cache, go.gobin, go.gopath, npm.cache, npm.prefix, cargo.home, maven.repository, or env:<ENV_KEY>
              * @member
              * @type {string | undefined}
              */

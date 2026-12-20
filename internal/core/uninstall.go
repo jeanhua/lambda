@@ -48,6 +48,67 @@ func ValidateManualUninstallPath(rt *Runtime, rawPath string) (string, error) {
 	return clean, nil
 }
 
+// ValidateAdoptSourcePath validates the source directory of an external
+// installation before it is copied into Lambda's managed directory. It
+// rejects empty, relative, volume root, Lambda protected and managed paths,
+// broad system directories, symlink roots and non-directory paths.
+func ValidateAdoptSourcePath(rt *Runtime, rawPath string) (string, error) {
+	raw := strings.TrimSpace(rawPath)
+	if raw == "" {
+		return "", errors.New("拒绝转入托管：安装路径为空")
+	}
+	if !filepath.IsAbs(raw) {
+		return "", fmt.Errorf("拒绝转入托管：安装路径必须是绝对路径: %s", rawPath)
+	}
+	clean := filepath.Clean(raw)
+	if filepath.Dir(clean) == clean {
+		return "", fmt.Errorf("拒绝转入托管：不能复制磁盘根目录: %s", clean)
+	}
+	info, err := os.Lstat(clean)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", fmt.Errorf("拒绝转入托管：源目录不存在: %s", clean)
+		}
+		return "", fmt.Errorf("检查转入托管源目录失败: %w", err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return "", fmt.Errorf("拒绝转入托管：源目录本身不能是符号链接，请使用其实际路径: %s", clean)
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("拒绝转入托管：源路径不是目录: %s", clean)
+	}
+	check := func(path, display string) error {
+		if label, protected := isProtectedDir(rt, path); protected {
+			return fmt.Errorf("拒绝转入托管：安装路径是 Lambda 的%s: %s", label, display)
+		}
+		if IsWindowsAppsPath(path) {
+			return fmt.Errorf("拒绝转入托管：安装路径位于 WindowsApps 目录内: %s", display)
+		}
+		if isBroadSystemDir(runtimeGOOS(rt), path) {
+			return fmt.Errorf("拒绝转入托管：安装路径位于系统目录或范围过大: %s，请使用系统包管理器或官方安装器管理", display)
+		}
+		if rt != nil && strings.TrimSpace(rt.Paths.ManagedDir) != "" {
+			managedDir := filepath.Clean(rt.Paths.ManagedDir)
+			if IsWithin(managedDir, path) {
+				return fmt.Errorf("拒绝转入托管：该安装已位于 Lambda 托管目录内: %s", display)
+			}
+		}
+		return nil
+	}
+	if err := check(clean, clean); err != nil {
+		return "", err
+	}
+	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
+		resolved = filepath.Clean(resolved)
+		if CanonicalPath(resolved) != CanonicalPath(clean) {
+			if err := check(resolved, clean); err != nil {
+				return "", err
+			}
+		}
+	}
+	return clean, nil
+}
+
 func runtimeGOOS(rt *Runtime) string {
 	if rt != nil && strings.TrimSpace(rt.GOOS) != "" {
 		return rt.GOOS

@@ -14,6 +14,7 @@ export const api = {
   versions: (provider) => Service.Versions(provider),
 
   planInstall: (req) => Service.PlanInstall(req),
+  planAdopt: (req) => Service.PlanAdopt(req),
   planUpgrade: (provider, installationID) => Service.PlanUpgrade(provider, installationID),
   planUninstall: (provider, installationID) => Service.PlanUninstall(provider, installationID),
   planActivate: (provider, installationID) => Service.PlanActivate(provider, installationID),

@@ -18,6 +18,7 @@ Lambda 是一个模块化、可扩展的本地开发工具链管理器，提供 
 ### 工具链管理
 - **发现与检测**：自动检测 Go、Rust、Node.js、Java、Python、uv、Flutter、.NET 工具链，Maven、Gradle、CMake、vcpkg、Git、GitHub CLI、Git LFS，以及 npm、pnpm、yarn、pip、cargo、dart、pub、mvn、gradle、cmake、ninja、make、msbuild、ccache 等配套工具；可为每个 provider 手动添加检测目录。
 - **安装、升级与卸载**：从官方源获取版本列表与发行包，校验 SHA-256 / SHA-512 后原子安装到 Lambda 托管目录；支持一键升级与卸载。
+- **转入托管**：可将外部安装的工具链复制到 Lambda 托管目录并登记为托管安装（CLI `lambda adopt` 或桌面端工具链详情页），可选删除原目录并自动激活；支持 Go、Rust（仅 rustup 工具链）、Node.js、Java、Python、uv、Flutter、.NET、Maven、Gradle、CMake、vcpkg、Git、GitHub CLI 与 Git LFS。
 - **激活与停用**：以可逆方式管理用户级 PATH 与环境变量，修改前自动备份。
 - **手动方案**：需要系统包管理器或提权的操作只生成命令指导，由你自行执行。
 - **计划先行**：每次变更都先生成方案（步骤、影响范围、预计占用、风险与警告），确认后执行并校验。

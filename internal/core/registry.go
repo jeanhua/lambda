@@ -81,6 +81,9 @@ func capabilitiesFor(p Provider) []string {
 	if _, ok := p.(Installer); ok {
 		caps = append(caps, domain.CapInstall, domain.CapUpgrade, domain.CapUninstall)
 	}
+	if _, ok := p.(Adopter); ok {
+		caps = append(caps, domain.CapAdopt)
+	}
 	if _, ok := p.(ConfigSource); ok {
 		caps = append(caps, domain.CapConfig)
 	}

@@ -164,6 +164,7 @@ export function providerName(id) {
 
 const OPERATION_LABELS = {
   install: '安装',
+  adopt: '转入托管',
   upgrade: '升级',
   uninstall: '卸载',
   activate: '激活',
@@ -193,6 +194,7 @@ const CAP_LABELS = {
   detect: '检测',
   versions: '版本列表',
   install: '安装',
+  adopt: '转入托管',
   upgrade: '升级',
   uninstall: '卸载',
   activate: '激活',

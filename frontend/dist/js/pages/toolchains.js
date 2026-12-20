@@ -417,6 +417,9 @@ export async function render(container, ctx) {
     if (caps.includes('activate') && !inst.active && !inst.selected) {
       buttons.push(html`<button class="btn btn-soft btn-xs" type="button" data-action="activate" data-id="${inst.id}">${icon('check', 12)}<span>${t('激活')}</span></button>`);
     }
+    if (caps.includes('adopt') && !inst.managed) {
+      buttons.push(html`<button class="btn btn-soft btn-xs" type="button" data-action="adopt" data-id="${inst.id}">${icon('migrate', 12)}<span>${t('转入托管')}</span></button>`);
+    }
     if (caps.includes('upgrade')) {
       buttons.push(html`<button class="btn btn-ghost btn-xs" type="button" data-action="upgrade" data-id="${inst.id}">${icon('upload', 12)}<span>${t('升级')}</span></button>`);
     }
@@ -1424,6 +1427,65 @@ export async function render(container, ctx) {
     });
   }
 
+  function openAdoptModal(inst) {
+    const instName = inst.name ? t(inst.name) : (inst.version || inst.id);
+    const currentPath = String(inst.path || '').trim();
+    const defaultActivate = !!inst.selected;
+    const modal = openModal({
+      title: t('将 {name} 转入 Lambda 托管', { name: instName }),
+      size: 'md',
+      body: html`
+        ${infoBanner(t('会先将原安装目录完整复制到 Lambda 托管目录并校验，成功后再登记为受管安装；默认保留原目录。'), 'info', 'migrate')}
+        <div class="detail-grid">
+          <div class="detail-item"><div class="detail-key">${t('版本')}</div><div class="detail-val mono">${inst.version || '—'}</div></div>
+          <div class="detail-item"><div class="detail-key">${t('来源')}</div><div class="detail-val">${sourceLabel(inst.source)}</div></div>
+        </div>
+        <div class="field">
+          <label class="field-label">${t('原安装目录')}</label>
+          <div class="field-desc mono break">${currentPath || '—'}</div>
+        </div>
+        <label class="checkbox-card">
+          <input type="checkbox" data-adopt-activate ${defaultActivate ? 'checked' : ''}>
+          <span>
+            <strong>${t('转入完成后激活托管安装')}</strong>
+            <small>${t('激活会更新用户 PATH 与环境变量，已打开的终端需要重新启动才能生效。')}</small>
+          </span>
+        </label>
+        <label class="checkbox-card">
+          <input type="checkbox" data-adopt-remove-source>
+          <span>
+            <strong>${t('托管副本校验通过后删除原安装目录')}</strong>
+            <small>${t('默认保留原目录；勾选后会在校验成功后永久删除原目录，无法恢复。')}</small>
+          </span>
+        </label>
+        <div data-adopt-error></div>`,
+      footer: html`
+        <button class="btn btn-ghost" type="button" data-modal-close>${t('取消')}</button>
+        <button class="btn btn-primary" type="button" data-adopt-submit>${icon('migrate', 15)}<span>${t('生成转入方案')}</span></button>`,
+    });
+
+    const activateBox = modal.bodyEl.querySelector('[data-adopt-activate]');
+    const removeBox = modal.bodyEl.querySelector('[data-adopt-remove-source]');
+    const errorEl = modal.bodyEl.querySelector('[data-adopt-error]');
+    const submitBtn = modal.footEl.querySelector('[data-adopt-submit]');
+    submitBtn.addEventListener('click', async () => {
+      errorEl.innerHTML = '';
+      let plan = null;
+      await runAction(submitBtn, t('生成方案中…'), async () => {
+        plan = await api.planAdopt({
+          provider: current,
+          installationId: inst.id,
+          removeSource: removeBox.checked,
+          activate: activateBox.checked,
+        });
+      }, { errorPrefix: t('生成转入托管方案失败') });
+      if (plan) {
+        modal.close('planned');
+        showPlan(plan);
+      }
+    });
+  }
+
   function openRelocateModal(opts) {
     const currentPath = String(opts.currentPath ?? '').trim();
     const modal = openModal({
@@ -1726,6 +1788,9 @@ export async function render(container, ctx) {
         break;
       case 'activate':
         if (inst) await planAndShow(actionBtn, t('正在生成方案…'), () => api.planActivate(current, inst.id));
+        break;
+      case 'adopt':
+        if (inst) openAdoptModal(inst);
         break;
       case 'upgrade':
         if (inst) await planAndShow(actionBtn, t('正在生成方案…'), () => api.planUpgrade(current, inst.id));

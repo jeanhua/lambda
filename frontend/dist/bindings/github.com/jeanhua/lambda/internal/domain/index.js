@@ -4,6 +4,7 @@
 
 export {
     Activation,
+    AdoptRequest,
     AppInfo,
     AppPaths,
     AppUpdateInfo,
