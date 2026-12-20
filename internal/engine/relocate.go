@@ -79,6 +79,32 @@ func (e *Engine) findGoBinary() (string, error) {
 	return "", fmt.Errorf("未找到 go 可执行文件，无法更新 go env 配置")
 }
 
+// checkRelocateDestination allows a destination that does not exist yet or an
+// existing empty directory; a non-empty directory, file or symlink is refused.
+func checkRelocateDestination(dest string) error {
+	info, err := os.Lstat(dest)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("无法检查目标路径: %w", err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("目标路径不能是符号链接: %s", dest)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("目标路径已存在且不是目录: %s", dest)
+	}
+	entries, err := os.ReadDir(dest)
+	if err != nil {
+		return fmt.Errorf("无法读取目标目录 %s: %w", dest, err)
+	}
+	if len(entries) > 0 {
+		return fmt.Errorf("目标目录已存在且不为空，请选择一个空目录或尚不存在的路径: %s", dest)
+	}
+	return nil
+}
+
 func validateRelocationDestination(dest, src string, paths core.Paths) error {
 	if strings.TrimSpace(dest) == "" {
 		return fmt.Errorf("目标路径不能为空")
@@ -221,10 +247,8 @@ func (e *Engine) PlanRelocate(ctx context.Context, req domain.RelocateRequest) (
 	if err := validateRelocationDestination(dest, src, e.Runtime.Paths); err != nil {
 		return domain.Plan{}, err
 	}
-	if _, err := os.Lstat(dest); err == nil {
-		return domain.Plan{}, fmt.Errorf("目标目录已存在，请选择一个尚不存在的路径: %s", dest)
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return domain.Plan{}, fmt.Errorf("无法检查目标路径: %w", err)
+	if err := checkRelocateDestination(dest); err != nil {
+		return domain.Plan{}, err
 	}
 	stats, err := fsutil.MeasureDir(ctx, src)
 	if err != nil {
@@ -542,15 +566,36 @@ func (e *Engine) copyToNewDestination(ctx context.Context, src, dest string, tot
 		_ = fsutil.SafeRemoveAll(staging)
 		return err
 	}
-	if _, err := os.Lstat(dest); err == nil {
-		_ = fsutil.SafeRemoveAll(staging)
-		return fmt.Errorf("目标路径在复制期间被创建: %s", dest)
+	removedEmptyDest := false
+	if info, err := os.Lstat(dest); err == nil {
+		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+			_ = fsutil.SafeRemoveAll(staging)
+			return fmt.Errorf("目标路径在复制期间被创建且不是目录: %s", dest)
+		}
+		entries, readErr := os.ReadDir(dest)
+		if readErr != nil {
+			_ = fsutil.SafeRemoveAll(staging)
+			return fmt.Errorf("无法读取目标目录 %s: %w", dest, readErr)
+		}
+		if len(entries) > 0 {
+			_ = fsutil.SafeRemoveAll(staging)
+			return fmt.Errorf("目标路径在复制期间被创建且不为空: %s", dest)
+		}
+		// os.Rename cannot replace an existing empty directory on Windows.
+		if rmErr := os.Remove(dest); rmErr != nil {
+			_ = fsutil.SafeRemoveAll(staging)
+			return fmt.Errorf("无法移除空目标目录 %s: %w", dest, rmErr)
+		}
+		removedEmptyDest = true
 	} else if !errors.Is(err, os.ErrNotExist) {
 		_ = fsutil.SafeRemoveAll(staging)
 		return fmt.Errorf("无法检查目标路径: %w", err)
 	}
 	if err := os.Rename(staging, dest); err != nil {
 		_ = fsutil.SafeRemoveAll(staging)
+		if removedEmptyDest {
+			_ = os.MkdirAll(dest, 0o755)
+		}
 		return fmt.Errorf("将复制结果移动到 %s 失败: %w", dest, err)
 	}
 	return nil
@@ -629,10 +674,8 @@ func (e *Engine) applyRelocate(ctx context.Context, spec relocateSpec, rep plann
 	if err := ctx.Err(); err != nil {
 		return domain.PlanResult{}, err
 	}
-	if _, err := os.Lstat(spec.dest); err == nil {
-		return domain.PlanResult{}, fmt.Errorf("目标目录已存在: %s", spec.dest)
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return domain.PlanResult{}, fmt.Errorf("无法检查目标路径: %w", err)
+	if err := checkRelocateDestination(spec.dest); err != nil {
+		return domain.PlanResult{}, err
 	}
 	info, err := os.Lstat(spec.src)
 	if err != nil {

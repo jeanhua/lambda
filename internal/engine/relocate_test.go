@@ -356,6 +356,8 @@ func TestRelocateGoModCache(t *testing.T) {
 	rt.SetOverrides(map[string]string{"GOMODCACHE": "", "GOCACHE": ""})
 
 	// Destination validation.
+	nonEmptyDest := t.TempDir()
+	writeFile(t, filepath.Join(nonEmptyDest, "keep.txt"), "x")
 	cases := []struct {
 		name string
 		dest string
@@ -366,7 +368,7 @@ func TestRelocateGoModCache(t *testing.T) {
 		{"equal source", src, "不能互相包含"},
 		{"inside source", filepath.Join(src, "nested"), "不能互相包含"},
 		{"parent of source", filepath.Dir(src), "不能"},
-		{"existing destination", t.TempDir(), "已存在"},
+		{"existing non-empty destination", nonEmptyDest, "已存在"},
 		{"relative destination", "relative-cache", "绝对路径"},
 	}
 	for _, tc := range cases {
@@ -376,6 +378,19 @@ func TestRelocateGoModCache(t *testing.T) {
 	}
 	if _, err := eng.PlanRelocate(ctx, domain.RelocateRequest{LocationID: "missing-id", Destination: filepath.Join(t.TempDir(), "x")}); err == nil || !strings.Contains(err.Error(), "不存在") {
 		t.Fatalf("expected missing location error, got %v", err)
+	}
+
+	// An existing empty destination directory is accepted.
+	emptyDest := t.TempDir()
+	emptyPlan, err := eng.PlanRelocate(ctx, domain.RelocateRequest{LocationID: loc.ID, Destination: emptyDest})
+	if err != nil {
+		t.Fatalf("PlanRelocate with empty existing destination: %v", err)
+	}
+	if _, err := eng.ApplyAndWait(ctx, emptyPlan.ID); err != nil {
+		t.Fatalf("apply relocate into empty existing destination: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(emptyDest, "example.com", "mod@v1.0.0", "go.mod")); err != nil || string(got) != "module example.com/mod\n" {
+		t.Fatalf("copied module missing in empty destination: %q err=%v", string(got), err)
 	}
 
 	// Non-relocatable locations are rejected.

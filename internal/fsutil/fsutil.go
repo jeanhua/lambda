@@ -9,6 +9,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
+	"sync"
 	"time"
 )
 
@@ -170,6 +172,8 @@ func CopyFile(src, dst string, perm os.FileMode) error {
 // Directories and read-only files are created writable first and have their
 // original permission bits restored after the copy completes, so read-only
 // caches (such as Go module caches) can be copied on every platform.
+// Regular files are copied concurrently without per-file fsync, which keeps
+// large caches with many small files fast on Windows.
 func CopyDir(ctx context.Context, src, dst string, progress func(copied int64)) error {
 	info, err := os.Stat(src)
 	if err != nil {
@@ -190,13 +194,72 @@ func CopyDir(ctx context.Context, src, dst string, progress func(copied int64)) 
 		path string
 		mode os.FileMode
 	}
+	type copyJob struct {
+		src  string
+		dst  string
+		mode os.FileMode
+	}
 	var dirModes []dirMode
-	var copied int64
-	err = filepath.WalkDir(src, func(path string, d fs.DirEntry, walkErr error) error {
+
+	copyCtx, cancelCopy := context.WithCancel(ctx)
+	defer cancelCopy()
+
+	workers := runtime.GOMAXPROCS(0)
+	if workers < 1 {
+		workers = 1
+	}
+	if workers > 8 {
+		workers = 8
+	}
+	jobs := make(chan copyJob, workers*4)
+
+	var (
+		firstErr    error
+		errOnce     sync.Once
+		progressMu  sync.Mutex
+		copiedBytes int64
+		wg          sync.WaitGroup
+	)
+	recordErr := func(err error) {
+		errOnce.Do(func() {
+			firstErr = err
+			cancelCopy()
+		})
+	}
+	addProgress := func(n int64) {
+		if progress == nil {
+			progressMu.Lock()
+			copiedBytes += n
+			progressMu.Unlock()
+			return
+		}
+		progressMu.Lock()
+		copiedBytes += n
+		progress(copiedBytes)
+		progressMu.Unlock()
+	}
+
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			buf := make([]byte, 256*1024)
+			for job := range jobs {
+				if copyCtx.Err() != nil {
+					continue
+				}
+				if err := copyFileNoSync(copyCtx, job.src, job.dst, job.mode, buf, addProgress); err != nil {
+					recordErr(err)
+				}
+			}
+		}()
+	}
+
+	walkErr := filepath.WalkDir(src, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
-		if err := ctx.Err(); err != nil {
+		if err := copyCtx.Err(); err != nil {
 			return err
 		}
 		rel, err := filepath.Rel(src, path)
@@ -225,62 +288,20 @@ func CopyDir(ctx context.Context, src, dst string, progress func(copied int64)) 
 			dirModes = append(dirModes, dirMode{path: target, mode: info.Mode().Perm()})
 			return nil
 		}
-		in, err := os.Open(path)
-		if err != nil {
-			return err
+		select {
+		case jobs <- copyJob{src: path, dst: target, mode: info.Mode().Perm()}:
+			return nil
+		case <-copyCtx.Done():
+			return copyCtx.Err()
 		}
-		out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-		if err != nil {
-			_ = in.Close()
-			return err
-		}
-		buf := make([]byte, 256*1024)
-		for {
-			if err := ctx.Err(); err != nil {
-				_ = out.Close()
-				_ = in.Close()
-				return err
-			}
-			n, readErr := in.Read(buf)
-			if n > 0 {
-				if _, wErr := out.Write(buf[:n]); wErr != nil {
-					_ = out.Close()
-					_ = in.Close()
-					return wErr
-				}
-				copied += int64(n)
-				if progress != nil {
-					progress(copied)
-				}
-			}
-			if readErr == io.EOF {
-				break
-			}
-			if readErr != nil {
-				_ = out.Close()
-				_ = in.Close()
-				return readErr
-			}
-		}
-		if err := out.Sync(); err != nil {
-			_ = out.Close()
-			_ = in.Close()
-			return err
-		}
-		if err := out.Close(); err != nil {
-			_ = in.Close()
-			return err
-		}
-		if err := in.Close(); err != nil {
-			return err
-		}
-		if err := os.Chmod(target, info.Mode().Perm()); err != nil {
-			return err
-		}
-		return nil
 	})
-	if err != nil {
-		return err
+	close(jobs)
+	wg.Wait()
+	if firstErr != nil {
+		return firstErr
+	}
+	if walkErr != nil {
+		return walkErr
 	}
 	if err := os.Chmod(dst, info.Mode().Perm()); err != nil {
 		return err
@@ -291,4 +312,50 @@ func CopyDir(ctx context.Context, src, dst string, progress func(copied int64)) 
 		}
 	}
 	return nil
+}
+
+// copyFileNoSync copies one regular file using buf as scratch space. It skips
+// fsync because callers only rename the completed tree into place after the
+// whole copy succeeds, and cache data does not need per-file durability.
+func copyFileNoSync(ctx context.Context, src, dst string, perm os.FileMode, buf []byte, addProgress func(int64)) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		_ = in.Close()
+		return err
+	}
+	fail := func(err error) error {
+		_ = out.Close()
+		_ = in.Close()
+		return err
+	}
+	for {
+		if err := ctx.Err(); err != nil {
+			return fail(err)
+		}
+		n, readErr := in.Read(buf)
+		if n > 0 {
+			if _, wErr := out.Write(buf[:n]); wErr != nil {
+				return fail(wErr)
+			}
+			addProgress(int64(n))
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			return fail(readErr)
+		}
+	}
+	if err := out.Close(); err != nil {
+		_ = in.Close()
+		return err
+	}
+	if err := in.Close(); err != nil {
+		return err
+	}
+	return os.Chmod(dst, perm)
 }
