@@ -2,7 +2,8 @@
 // offline and stay crisp at any size. Sources: Go gopher (Renee French /
 // Devicon), Rust, Node.js, Java and C++ (SVG Logos), Apache Maven (Simple
 // Icons, brand red), Gradle (SVG Logos), CMake (Devicon), the official vcpkg
-// mark (vcpkg.io), Git and GitHub CLI (Simple Icons). Gradient/clip IDs are
+// mark (vcpkg.io), .NET wordmark (Microsoft brand purple), Git and GitHub CLI
+// (Simple Icons). Gradient/clip IDs are
 // namespaced per provider so several icons can share one document without
 // clashing.
 
@@ -60,7 +61,7 @@ const BRANDS = {
   },
   dotnet: {
     viewBox: "0 0 24 24",
-    body: "<rect x=\"2\" y=\"3\" width=\"20\" height=\"18\" rx=\"3\" fill=\"#512BD4\"/><path fill=\"#FFFFFF\" d=\"M6.2 8.4h1.4l1.6 4.2 1.6-4.2h1.4l-2.4 6H8.6L6.2 8.4zm6.4 0h5.1v1.2h-1.8v4.8h-1.4v-4.8h-1.9V8.4z\"/>",
+    body: "<rect x=\"2\" y=\"3\" width=\"20\" height=\"18\" rx=\"3\" fill=\"#512BD4\"/><rect x=\"3.9\" y=\"14.2\" width=\"1.8\" height=\"1.8\" rx=\"0.4\" fill=\"#FFFFFF\"/><rect x=\"6.9\" y=\"8\" width=\"1.15\" height=\"8\" fill=\"#FFFFFF\"/><rect x=\"9.75\" y=\"8\" width=\"1.15\" height=\"8\" fill=\"#FFFFFF\"/><path fill=\"#FFFFFF\" d=\"M7.4 8h0.9l2.1 8H9.5z\"/><rect x=\"11.8\" y=\"8\" width=\"1.15\" height=\"8\" fill=\"#FFFFFF\"/><rect x=\"11.8\" y=\"8\" width=\"3.4\" height=\"1.15\" fill=\"#FFFFFF\"/><rect x=\"11.8\" y=\"11.425\" width=\"2.7\" height=\"1.15\" fill=\"#FFFFFF\"/><rect x=\"11.8\" y=\"14.85\" width=\"3.4\" height=\"1.15\" fill=\"#FFFFFF\"/><rect x=\"16\" y=\"8\" width=\"4\" height=\"1.15\" fill=\"#FFFFFF\"/><rect x=\"17.425\" y=\"8\" width=\"1.15\" height=\"8\" fill=\"#FFFFFF\"/>",
   },
 };
 
