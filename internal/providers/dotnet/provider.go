@@ -51,6 +51,7 @@ var (
 	_ core.Provider      = (*Provider)(nil)
 	_ core.VersionLister = (*Provider)(nil)
 	_ core.Installer     = (*Provider)(nil)
+	_ core.ConfigSource  = (*Provider)(nil)
 	_ core.StorageSource = (*Provider)(nil)
 	_ core.Diagnoser     = (*Provider)(nil)
 )
@@ -60,7 +61,7 @@ func (p *Provider) Info() domain.ProviderInfo {
 	return domain.ProviderInfo{
 		ID:          providerID,
 		Name:        providerName,
-		Description: "管理 .NET SDK 的检测、安装、升级、卸载、环境诊断，以及 NuGet 缓存清理。",
+		Description: "管理 .NET SDK 的检测、安装、升级、卸载、NuGet 镜像配置、环境诊断，以及 NuGet 缓存清理。",
 		Homepage:    "https://dotnet.microsoft.com/",
 		Category:    domain.CategoryToolchain,
 		Ecosystem:   "dotnet",
@@ -71,6 +72,7 @@ func (p *Provider) Info() domain.ProviderInfo {
 			domain.CapUpgrade,
 			domain.CapUninstall,
 			domain.CapActivate,
+			domain.CapConfig,
 			domain.CapStorage,
 			domain.CapDoctor,
 		},

@@ -169,3 +169,17 @@ func ValidHTTPURL(s string) bool {
 	s = strings.TrimSpace(s)
 	return strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "http://")
 }
+
+// validMirrorURL reports whether s is an absolute http(s) URL that is safe to
+// write into a configuration file: no spaces or control characters.
+func validMirrorURL(s string) bool {
+	if !ValidHTTPURL(s) {
+		return false
+	}
+	for _, r := range s {
+		if r <= 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}

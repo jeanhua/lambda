@@ -23,9 +23,9 @@ Lambda 是一个模块化、可扩展的本地开发工具链管理器，提供 
 - **计划先行**：每次变更都先生成方案（步骤、影响范围、预计占用、风险与警告），确认后执行并校验。
 
 ### 镜像与配置管理
-- 自动发现并编辑 npm、pnpm、Cargo、Rustup、Go、Maven、Gradle 配置。
+- 自动发现并编辑 npm、pnpm、pip、Cargo、Rustup、Go、Maven、Gradle、NuGet 配置。
 - 工具链详情页可直接配置并迁移各生态常用目录与环境变量（如 `CARGO_HOME`、`RUSTUP_HOME`、`PIP_CACHE_DIR`、`NUGET_PACKAGES` 等）。
-- 内置 npmmirror、rsproxy、goproxy.cn、阿里云 Maven 等常用镜像预设，支持自定义值与连通性测试。
+- 内置 npmmirror、rsproxy、goproxy.cn、阿里云 Maven、清华 PyPI、华为云 NuGet 等常用镜像预设，支持自定义值与连通性测试。
 - 保留注释、未知字段与行尾风格；写入前自动生成快照，可随时恢复。
 - 支持配置 JSON 导出与导入，默认隐藏敏感字段。
 
@@ -58,8 +58,8 @@ Lambda 是一个模块化、可扩展的本地开发工具链管理器，提供 
 | **Rust** (`rust`) | ✅ PATH、`~/.cargo`、`rustup`、`RUSTUP_HOME`、Lambda 托管 | ✅ rustup 稳定通道，管理 rustup/cargo 目录 | ✅ `config.toml` 镜像与 `rustup/settings.toml` 默认工具链 | ✅ registry/git/bin 缓存、Cargo/Rustup 主目录（可迁移） | ✅ `cargo install` 全局工具卸载/升级 | ✅ |
 | **Node.js** (`node`) | ✅ PATH、nvm/fnm/volta 常见位置、Lambda 托管；npm/pnpm/yarn | ✅ nodejs.org/dist（含 LTS），托管安装 | ✅ `.npmrc`（registry/proxy/prefix/cache）与 pnpm 配置（registry） | ✅ npm 缓存与全局目录（可迁移）、pnpm/yarn 缓存 | ✅ `npm ls -g`、通过 npm 卸载/升级 | ✅ |
 | **Java** (`java`) | ✅ PATH、`JAVA_HOME`、常见安装目录、SDKMAN、jabba、Lambda 托管；mvn/gradle | ✅ Adoptium Temurin API | ✅ Maven `settings.xml` 镜像与 `localRepository` | ✅ `~/.m2/repository`（可迁移，支持自定义 `localRepository`）、`~/.gradle/caches` | —（由 Maven/Gradle 管理） | ✅ |
-| **Python** (`python`) | ✅ PATH、`PYTHONHOME`、pyenv/asdf/uv/conda 常见位置、常见安装目录、Lambda 托管；pip | ✅ python-build-standalone（GitHub Releases，含 3.x 稳定版/预发布版） | ✅ 详情页可配置 `PIP_CACHE_DIR` | ✅ pip 缓存（可迁移） | — | ✅（含 `PYTHONHOME` 校验与 pip 检查） |
-| **.NET** (`dotnet`) | ✅ PATH、`DOTNET_ROOT` / `DOTNET_ROOT(x86|X64|ARM64)`、`~/.dotnet`、常见安装目录、Lambda 托管；仅运行时安装也会列出 | ✅ 官方 `releases-index.json` 版本清单 + 安装包（SHA-512，含 LTS / 预览标签） | ✅ 详情页可配置 `NUGET_PACKAGES` 与 `NUGET_HTTP_CACHE_PATH` | ✅ NuGet 全局包与 HTTP 缓存（可迁移） | — | ✅（含 `DOTNET_ROOT` 校验与运行时/SDK 检查） |
+| **Python** (`python`) | ✅ PATH、`PYTHONHOME`、pyenv/asdf/uv/conda 常见位置、常见安装目录、Lambda 托管；pip | ✅ python-build-standalone（GitHub Releases，含 3.x 稳定版/预发布版） | ✅ pip 配置（`pip.conf`/`pip.ini` 的 `index-url` 镜像）与详情页 `PIP_CACHE_DIR` | ✅ pip 缓存（可迁移） | — | ✅（含 `PYTHONHOME` 校验与 pip 检查） |
+| **.NET** (`dotnet`) | ✅ PATH、`DOTNET_ROOT` / `DOTNET_ROOT(x86|X64|ARM64)`、`~/.dotnet`、常见安装目录、Lambda 托管；仅运行时安装也会列出 | ✅ 官方 `releases-index.json` 版本清单 + 安装包（SHA-512，含 LTS / 预览标签） | ✅ NuGet `NuGet.Config` 镜像（`nuget.org` 包源地址）与详情页 `NUGET_PACKAGES` / `NUGET_HTTP_CACHE_PATH` | ✅ NuGet 全局包与 HTTP 缓存（可迁移） | — | ✅（含 `DOTNET_ROOT` 校验与运行时/SDK 检查） |
 | **C/C++** (`cpp`) | ✅ gcc/g++/clang/clang++/cl、vswhere 定位 MSVC；cmake/ninja/make/msbuild/ccache/vcpkg | ⚠️ 组件目标 + 手动方案（winget/brew/apt 等） | — | — | — | ✅ |
 | **Apache Maven** (`maven`) | ✅ PATH、`MAVEN_HOME` / `M2_HOME`、SDKMAN、Homebrew、Program Files、Lambda 托管 | ✅ Maven Central 元数据 + Apache 官方发行包（SHA-512，主站失败时回退 archive） | —（镜像由 Java provider 的 `settings.xml` 管理） | — | — | ✅（含 JDK 依赖与激活一致性检查） |
 | **Gradle** (`gradle`) | ✅ PATH、`GRADLE_HOME`、SDKMAN、Homebrew、Program Files、Lambda 托管 | ✅ services.gradle.org 版本清单 + 官方分发包（SHA-256） | ✅ `~/.gradle/init.d/lambda-repositories.gradle`（Maven Central 镜像重写） | — | — | ✅（含 JDK 依赖与激活一致性检查） |
@@ -74,6 +74,7 @@ Lambda 是一个模块化、可扩展的本地开发工具链管理器，提供 
 - C/C++ 工具链通常由系统包管理器或 Visual Studio Build Tools 管理，Lambda 不会自动提权或静默修改系统，提供组件目标与手动方案，并支持激活（PATH）与诊断；CMake 与 vcpkg 则作为独立构建工具直接由 Lambda 管理。
 - Maven 与 Gradle 需要可用的 JDK；检测到安装但缺少 JDK 时，Doctor 会给出提示。Gradle 镜像通过在 `init.d` 写入受管初始化脚本实现，切换或删除镜像时会清理该脚本。
 - pnpm 配置会按 `PNPM_CONFIG_HOME`（Windows 支持 `%VAR%` 展开）、`$XDG_CONFIG_HOME/pnpm` 与平台默认目录自动定位，在保留注释、认证条目与其他字段的前提下仅更新 `registry`；尚无配置文件时会根据 pnpm 版本选择写入 `rc`、`auth.ini` 或 `config.yaml`。
+- pip 配置会按 `PIP_CONFIG_FILE`、`%APPDATA%\pip\pip.ini`（Windows）或 `$XDG_CONFIG_HOME/pip/pip.conf`、`~/.config/pip/pip.conf`、`~/.pip/pip.conf`（Unix）自动定位，仅同步各节的 `index-url`（缺失时写入 `[global]`）；NuGet 用户配置位于 `%APPDATA%\NuGet\NuGet.Config`（Windows）或 `~/.nuget/NuGet/NuGet.Config`（macOS/Linux），仅更新 `<packageSources>` 中 key 为 `nuget.org` 的包源，保留其他包源与注释。
 - Windows 上的 Git 使用官方 Git for Windows MinGit 便携包（仅含 `cmd` 目录加入 PATH）；Linux/macOS 上的 Git、GitHub CLI、Git LFS 通常由系统包管理器维护，安装与升级会给出手动命令。GitHub CLI 与 Git LFS 的归档会规范化为 `<安装目录>/bin/<可执行文件>`，校验和分别取自官方 `checksums.txt` 与 clearsigned `sha256sums.asc`。
 - macOS 上安装官方 `CMake.app` 时会展开 `CMake.app/Contents`，与 Linux/Windows 保持一致的 `<安装目录>/bin/cmake` 布局。
 - Python 安装包来自 python-build-standalone（`install_only` 归档），仅将解释器所在目录加入 PATH；.NET 安装包来自官方发行清单，激活时同时写入 `DOTNET_ROOT` 并将可执行文件目录加入 PATH。

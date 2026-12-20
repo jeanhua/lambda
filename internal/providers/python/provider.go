@@ -50,6 +50,7 @@ var (
 	_ core.Provider      = (*Provider)(nil)
 	_ core.VersionLister = (*Provider)(nil)
 	_ core.Installer     = (*Provider)(nil)
+	_ core.ConfigSource  = (*Provider)(nil)
 	_ core.StorageSource = (*Provider)(nil)
 	_ core.Diagnoser     = (*Provider)(nil)
 )
@@ -59,7 +60,7 @@ func (p *Provider) Info() domain.ProviderInfo {
 	return domain.ProviderInfo{
 		ID:          providerID,
 		Name:        providerName,
-		Description: "管理 Python 工具链的检测、安装、升级、卸载、环境诊断与 pip 缓存清理。",
+		Description: "管理 Python 工具链的检测、安装、升级、卸载、pip 镜像配置、环境诊断与 pip 缓存清理。",
 		Homepage:    "https://www.python.org/",
 		Category:    domain.CategoryToolchain,
 		Ecosystem:   "python",
@@ -70,6 +71,7 @@ func (p *Provider) Info() domain.ProviderInfo {
 			domain.CapUpgrade,
 			domain.CapUninstall,
 			domain.CapActivate,
+			domain.CapConfig,
 			domain.CapStorage,
 			domain.CapDoctor,
 		},

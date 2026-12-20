@@ -97,7 +97,7 @@ type Diagnoser interface {
 ### 配置（ConfigSource）
 
 - 使用 `internal/config` 提供的构造器/编辑器，或自行实现 `config.Target`：
-  - `Info`：`ID`（全局唯一，约定 `<tool>.<scope>`，如 `npm.user`、`pnpm.registry`、`cargo.user`、`go.env`、`maven.settings`、`gradle.init`）、`Name`、`Description`、`Path`、`Fields`（`Key`/`Label`/`Description`/`Type`/`Placeholder`/`Sensitive`/`Required`）、`Presets`、`Notes`。
+  - `Info`：`ID`（全局唯一，约定 `<tool>.<scope>`，如 `npm.user`、`pnpm.registry`、`pip.config`、`cargo.user`、`go.env`、`maven.settings`、`gradle.init`、`nuget.config`）、`Name`、`Description`、`Path`、`Fields`（`Key`/`Label`/`Description`/`Type`/`Placeholder`/`Sensitive`/`Required`）、`Presets`、`Notes`。
   - 一个 provider 可以返回多个目标（如 Node 同时返回 npm 与 pnpm 配置），前端会按 provider 自动分组并支持搜索。若某个 provider 只有部分变体需要配置能力，可用包装类型仅在该变体上实现 `ConfigSource`（参考 `buildtools.GradleProvider`）。
   - `Read`：返回当前有效值、来源、是否存在、警告（默认值也要返回，便于 UI 展示）。
   - `PlanWrite(desired)`：合并后的完整期望值 → 只读校验，无变化返回 `fmt.Errorf("配置没有变化")`（导入逻辑依赖此判断），否则返回 `*planner.Plan`。方案应设置 `SnapshotPaths`（要备份的配置文件）；`TargetDescription` 为文件路径。写入时保留注释/未知字段，原子写入并回读校验。

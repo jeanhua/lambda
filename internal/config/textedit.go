@@ -54,6 +54,15 @@ func stripLineEnding(line string) string {
 	return strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
 }
 
+// leadingWhitespace returns the leading spaces and tabs of s.
+func leadingWhitespace(s string) string {
+	i := 0
+	for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
+		i++
+	}
+	return s[:i]
+}
+
 // splitLeadingBOM separates a leading UTF-8 BOM from content so parsers can
 // treat it as encoding metadata while writers preserve it.
 func splitLeadingBOM(s string) (bom, body string) {

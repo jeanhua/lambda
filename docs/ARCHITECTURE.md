@@ -25,7 +25,7 @@ cmd/lambda (Cobra)          cmd/lambda-gui (Wails v3 + 静态前端)
 
 - `internal/domain`：所有可序列化 DTO 与常量（Plan、Task、Config、Storage、Doctor 等）。
 - `internal/planner`：`Plan`（可序列化元数据 + 内存中的 `Apply` 闭包）与 `Reporter`。
-- `internal/config`：配置目标抽象 `Target`、预设合并 `MergePreset`、文件编辑器（INI 风格行编辑、YAML 顶层标量、Cargo TOML 镜像、Maven XML、Gradle 初始化脚本、`go env` 命令封装）、HTTP 连通性测试。
+- `internal/config`：配置目标抽象 `Target`、预设合并 `MergePreset`、文件编辑器（INI 风格行编辑、pip 分节 INI、YAML 顶层标量、Cargo TOML 镜像、Maven / NuGet XML、Gradle 初始化脚本、`go env` 命令封装）、HTTP 连通性测试。
 - `internal/fetch`：带大小上限的 HTTP GET、SHA-256 / SHA-512 校验下载、安全归档解压（zip / tar / tar.gz）。
 - `internal/fsutil`：原子写入、递归复制（保留权限与符号链接）、目录测量、只读安全删除。
 - `internal/platform`：路径解析（`LAMBDA_HOME` / `LAMBDA_USER_HOME`）、子进程执行（Windows `.cmd` 处理）、HTTP 代理发现（代理环境变量优先，其次 Windows 注册表 Internet Settings / macOS `scutil --proxy` 系统代理，回环地址直连）、用户环境修改（Windows 注册表 / Unix shell 配置块）。
@@ -118,7 +118,7 @@ cmd/lambda (Cobra)          cmd/lambda-gui (Wails v3 + 静态前端)
   - 复制流程：先复制到目标同级的临时目录（`.lambda-partial-*`），完成后原子重命名为目标；源目录可以是只读缓存（复制过程先写后恢复权限）。可选 `RemoveOld`（标记破坏性）仅在配置校验通过后删除旧目录，否则提示手动清理。
   - 目标路径必须为绝对路径、非根目录、不能与受保护路径重叠、不能位于 Lambda 自身目录内、不能与源目录互相包含、且目标必须不存在。
 - Go 环境目标（`go.env`）除代理/校验外还包含 `GOPATH`、`GOBIN`、`GOCACHE`、`GOMODCACHE`；`GoEnvHooks` 提供运行时 `Getenv` 与 `UpdateUserEnv` 回调，用于展示环境变量覆盖并在写入时同步用户环境变量，校验失败同时回滚 `go env` 与用户环境变量。provider 的可选 `RelocationResolver` 接口与 `Runtime.EffectiveEnv` 用于让探测/迁移命令看到最新的环境覆盖。
-- 配置目标还包括 npm `.npmrc` 的 `prefix`/`cache`、Rust `rustup/settings.toml` 的 `default_toolchain`（`rustup.user`/`rustup.managed`，保留 TOML 注释与 `[overrides]`）以及 Maven `settings.xml` 的 `localRepository`。
+- 配置目标还包括 npm `.npmrc` 的 `prefix`/`cache`、Rust `rustup/settings.toml` 的 `default_toolchain`（`rustup.user`/`rustup.managed`，保留 TOML 注释与 `[overrides]`）、Maven `settings.xml` 的 `localRepository`、pip 配置的 `index-url`（`pip.config`，同步更新已有节并补写 `[global]`，保留注释与行尾）以及 NuGet `NuGet.Config` 的 `nuget.org` 包源（`nuget.config`，保留其他包源、认证与注释）。
 - 工具链详情页的通用环境变量配置通过 `Engine.PlanSetUserEnv`（操作 `env.set`）完成：只修改当前用户环境变量，拒绝 `PATH`、非法变量名以及由已激活工具链管理的键，设置 `RequiresRestart=true`。
 - 全局包：`PlanPackageUninstall` / `PlanPackageUpgrade` 根据包 ID 前缀确定 provider，重新枚举 `GlobalPackages` 找到对应包（防止使用过期信息），调用 provider 的原生包管理器方案（卸载标记为破坏性）。
 

@@ -69,9 +69,12 @@ lambda config set go.env --preset goproxy.cn
 lambda config set maven.settings --preset aliyun
 lambda config set pnpm.registry --preset npmmirror
 lambda config set gradle.init --preset aliyun
+lambda config set pip.config --preset tsinghua
+lambda config set nuget.config --preset huawei
 lambda config test pnpm.registry
 lambda config test npm.user
 lambda config test npm.user --set registry=https://registry.npmmirror.com/
+lambda config test pip.config --set index-url=https://pypi.tuna.tsinghua.edu.cn/simple
 lambda config snapshots [npm.user]
 lambda config restore <snapshot-id>
 
