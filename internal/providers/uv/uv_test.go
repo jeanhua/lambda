@@ -489,6 +489,28 @@ func TestHostAssetNamesAndListVersions(t *testing.T) {
 	}
 }
 
+func TestProviderInfoCapabilities(t *testing.T) {
+	info := (&Provider{}).Info()
+	want := []string{
+		domain.CapDetect,
+		domain.CapVersions,
+		domain.CapInstall,
+		domain.CapUpgrade,
+		domain.CapUninstall,
+		domain.CapActivate,
+		domain.CapConfig,
+		domain.CapStorage,
+		domain.CapGlobalPackages,
+		domain.CapDoctor,
+	}
+	if strings.Join(info.Capabilities, ",") != strings.Join(want, ",") {
+		t.Fatalf("capabilities = %v, want %v", info.Capabilities, want)
+	}
+	if info.ID != providerID || info.Name != providerName || info.Category != domain.CategoryTool || info.Ecosystem != "python" {
+		t.Fatalf("info = %+v", info)
+	}
+}
+
 func TestTruncateTextRuneBoundary(t *testing.T) {
 	s := strings.Repeat("中", 200)
 	got := truncateText(s, 400)

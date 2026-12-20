@@ -68,13 +68,24 @@ var (
 // Info returns provider metadata.
 func (p *Provider) Info() domain.ProviderInfo {
 	return domain.ProviderInfo{
-		ID:           providerID,
-		Name:         providerName,
-		Description:  "管理 uv（Astral 的 Python 包与项目管理器）的检测、安装、升级、卸载、镜像配置、缓存清理与迁移、全局工具管理和环境诊断。",
-		Homepage:     "https://github.com/astral-sh/uv",
-		Category:     domain.CategoryTool,
-		Ecosystem:    "python",
-		Capabilities: []string{domain.CapDetect},
+		ID:          providerID,
+		Name:        providerName,
+		Description: "管理 uv（Astral 的 Python 包与项目管理器）的检测、安装、升级、卸载、镜像配置、缓存清理与迁移、全局工具管理和环境诊断。",
+		Homepage:    "https://github.com/astral-sh/uv",
+		Category:    domain.CategoryTool,
+		Ecosystem:   "python",
+		Capabilities: []string{
+			domain.CapDetect,
+			domain.CapVersions,
+			domain.CapInstall,
+			domain.CapUpgrade,
+			domain.CapUninstall,
+			domain.CapActivate,
+			domain.CapConfig,
+			domain.CapStorage,
+			domain.CapGlobalPackages,
+			domain.CapDoctor,
+		},
 	}
 }
 
