@@ -89,7 +89,7 @@ func ValidateAdoptSourcePath(rt *Runtime, rawPath string) (string, error) {
 		}
 		if rt != nil && strings.TrimSpace(rt.Paths.ManagedDir) != "" {
 			managedDir := filepath.Clean(rt.Paths.ManagedDir)
-			if IsWithin(managedDir, path) {
+			if pathWithinResolved(managedDir, path) {
 				return fmt.Errorf("拒绝转入托管：该安装已位于 Lambda 托管目录内: %s", display)
 			}
 		}

@@ -440,3 +440,31 @@ func IsWithin(root, path string) bool {
 	}
 	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
+
+// pathWithinResolved reports whether path is inside root (or equals root)
+// after resolving symlinks on both paths (or their longest existing prefix).
+// Without this, a configured directory reached through a symlinked ancestor
+// (e.g. /var -> /private/var on macOS or 8.3 short names on Windows) does not
+// string-match the resolved path of an existing target.
+func pathWithinResolved(root, path string) bool {
+	return IsWithin(resolvePathBestEffort(root), resolvePathBestEffort(path))
+}
+
+func resolvePathBestEffort(path string) string {
+	clean := filepath.Clean(path)
+	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
+		return resolved
+	}
+	var suffix []string
+	for cur := clean; ; {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return clean
+		}
+		suffix = append([]string{filepath.Base(cur)}, suffix...)
+		cur = parent
+		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
+			return filepath.Join(append([]string{resolved}, suffix...)...)
+		}
+	}
+}

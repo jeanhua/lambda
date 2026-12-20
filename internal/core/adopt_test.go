@@ -114,4 +114,23 @@ func TestValidateAdoptSourcePath(t *testing.T) {
 			t.Errorf("symlinked parent path %q should be rejected", viaLink)
 		}
 	}
+
+	// The same must hold when configured paths themselves contain symlinked
+	// ancestors (e.g. /var on macOS or 8.3 short paths on Windows runners):
+	// literal prefix matching against the configured managed dir is not enough.
+	aliasRoot := filepath.Join(root, "alias-root")
+	if err := os.Symlink(root, aliasRoot); err == nil {
+		aliasPaths := Paths{
+			Home:       filepath.Join(aliasRoot, "home"),
+			ConfigDir:  filepath.Join(aliasRoot, "config"),
+			DataDir:    filepath.Join(aliasRoot, "data"),
+			CacheDir:   filepath.Join(aliasRoot, "cache"),
+			ManagedDir: filepath.Join(aliasRoot, "data", "toolchains"),
+		}
+		aliasRT := NewRuntime(aliasPaths, nil, nil, "test")
+		aliasRT.GOOS = runtime.GOOS
+		if _, err := ValidateAdoptSourcePath(aliasRT, filepath.Join(aliasRoot, "parent-link", "smuggled")); err == nil {
+			t.Errorf("symlinked parent path via aliased root %q should be rejected", aliasRoot)
+		}
+	}
 }
