@@ -462,7 +462,7 @@ export async function render(container, ctx) {
                   ${inst.path && inst.executable && inst.path !== inst.executable ? html`<div class="cell-sub cell-path" title="${inst.path}">${inst.path}</div>` : ''}
                 </td>
                 <td class="col-actions">
-                  <div class="row" style="justify-content:flex-end;gap:4px">${installationActions(inst)}</div>
+                  <div class="cell-actions">${installationActions(inst)}</div>
                 </td>
               </tr>`)}
           </tbody>

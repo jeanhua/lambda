@@ -364,7 +364,7 @@ export async function render(container, ctx) {
                       <td><span class="cell-path">${pkg.path || '—'}</span></td>
                       <td class="nowrap">${pkg.sizeBytes ? formatBytes(pkg.sizeBytes) : html`<span class="muted">—</span>`}</td>
                       <td class="col-actions">
-                        <div class="row" style="justify-content:flex-end;gap:4px">
+                        <div class="cell-actions">
                           ${pkg.latestVersion && !pkg.outdated
                             ? badge(t('已是最新'), 'muted', 'check')
                             : html`<button class="btn btn-ghost btn-xs" type="button" data-action="pkg-upgrade" data-id="${pkg.id}">${icon('upload', 12)}<span>${t('升级')}</span></button>`}
@@ -415,7 +415,7 @@ export async function render(container, ctx) {
                         <td>${formatBytes(rec.sizeBytes)}</td>
                         <td>${formatTime(rec.createdAt)}</td>
                         <td class="col-actions">
-                          <div class="row" style="justify-content:flex-end;gap:4px">
+                          <div class="cell-actions">
                             <button class="btn btn-soft btn-xs" type="button" data-action="q-restore" data-id="${rec.id}">${icon('refresh', 12)}<span>${t('恢复')}</span></button>
                             <button class="btn btn-danger-ghost btn-xs" type="button" data-action="q-purge" data-id="${rec.id}">${icon('trash', 12)}<span>${t('永久删除')}</span></button>
                           </div>

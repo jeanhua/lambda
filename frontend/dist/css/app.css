@@ -1221,8 +1221,14 @@ input[type="radio"] {
 }
 
 .data-table .col-check { width: 42px; padding-right: 0; }
-.data-table .col-actions { text-align: right; white-space: nowrap; }
-.data-table .col-actions .row { flex-wrap: nowrap; }
+.data-table .col-actions { text-align: right; white-space: nowrap; width: 1%; }
+.data-table .col-actions .cell-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.data-table .col-actions .btn { flex: 0 0 auto; }
 .data-table .cell-main { font-weight: 600; color: var(--text); }
 .data-table .cell-sub { font-size: 12px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
 .data-table .cell-path {
