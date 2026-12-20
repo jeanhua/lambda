@@ -116,6 +116,7 @@ test('label helpers cover known values and fall back gracefully', () => {
   assert.equal(providerName('rust'), 'Rust');
   assert.equal(providerName('node'), 'Node.js');
   assert.equal(providerName('java'), 'Java');
+  assert.equal(providerName('uv'), 'uv');
   assert.equal(providerName('flutter'), 'Flutter');
   assert.equal(providerName('cpp'), 'C/C++');
   assert.equal(providerName('maven'), 'Apache Maven');

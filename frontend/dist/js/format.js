@@ -145,6 +145,7 @@ const PROVIDER_NAMES = {
   node: 'Node.js',
   java: 'Java',
   python: 'Python',
+  uv: 'uv',
   flutter: 'Flutter',
   dotnet: '.NET',
   cpp: 'C/C++',

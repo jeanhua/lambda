@@ -12,7 +12,7 @@ export const PROVIDER_GROUP_LABELS = {
 };
 
 const GROUP_ORDER = ['toolchain', 'tool', 'vcs'];
-const TOOL_PROVIDER_IDS = new Set(['maven', 'gradle', 'cmake', 'vcpkg']);
+const TOOL_PROVIDER_IDS = new Set(['maven', 'gradle', 'cmake', 'vcpkg', 'uv']);
 const VCS_PROVIDER_IDS = new Set(['git', 'gh', 'git-lfs']);
 const ECOSYSTEM_BY_PROVIDER = {
   go: 'go',
@@ -20,6 +20,7 @@ const ECOSYSTEM_BY_PROVIDER = {
   node: 'node',
   java: 'java',
   python: 'python',
+  uv: 'python',
   flutter: 'flutter',
   dotnet: 'dotnet',
   cpp: 'cpp',

@@ -17,6 +17,7 @@ import (
 	"github.com/jeanhua/lambda/internal/providers/node"
 	"github.com/jeanhua/lambda/internal/providers/python"
 	"github.com/jeanhua/lambda/internal/providers/rust"
+	"github.com/jeanhua/lambda/internal/providers/uv"
 )
 
 // Providers returns a fresh instance of every built-in provider.
@@ -27,6 +28,7 @@ func Providers() []core.Provider {
 		node.New(),
 		java.New(),
 		python.New(),
+		uv.New(),
 		flutter.New(),
 		dotnet.New(),
 		cpp.New(),

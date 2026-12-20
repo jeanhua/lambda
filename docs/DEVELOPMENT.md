@@ -57,7 +57,7 @@ internal/
   engine/             编排核心：检测、安装、激活、配置、依赖、隔离、迁移、诊断、任务
   providers/
     all/              内置 provider 聚合注册
-    golang/ rust/ node/ java/ python/ dotnet/ cpp/ buildtools/ gittools/
+    golang/ rust/ node/ java/ python/ uv/ flutter/ dotnet/ cpp/ buildtools/ gittools/
   fetch/              经校验的 HTTP 下载、GitHub 镜像降级与安全归档解压
   fsutil/             原子写入、复制、测量、只读安全删除
   platform/           OS 路径、进程执行、系统/环境代理发现、用户环境修改（注册表 / shell 配置块）

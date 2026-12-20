@@ -739,6 +739,27 @@ export async function render(container, ctx) {
         };
       }
     }
+    if (current === 'uv') {
+      if (key === 'uvCache') {
+        return {
+          config: {
+            kind: 'env',
+            key: 'UV_CACHE_DIR',
+            label: 'UV_CACHE_DIR',
+            path: true,
+            placeholder: '/opt/uv-cache',
+            description: t('uv 缓存目录；留空恢复默认缓存位置。'),
+          },
+          migrate: v ? {
+            provider: 'uv',
+            envKey: 'uvCache',
+            label: t('uv 缓存'),
+            description: t('将复制 uv 缓存目录并更新当前用户环境变量 UV_CACHE_DIR。'),
+            infoText: t('先复制目录并校验，再更新当前用户环境变量；失败时自动回滚并清理新位置副本。'),
+          } : null,
+        };
+      }
+    }
     if (current === 'flutter') {
       if (key === 'pubCache') {
         return {

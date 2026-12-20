@@ -10,6 +10,7 @@ const (
 	ProviderNode      = "node"
 	ProviderJava      = "java"
 	ProviderPython    = "python"
+	ProviderUV        = "uv"
 	ProviderFlutter   = "flutter"
 	ProviderDotnet    = "dotnet"
 	ProviderCPP       = "cpp"

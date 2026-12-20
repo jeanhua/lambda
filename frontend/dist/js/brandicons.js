@@ -2,7 +2,7 @@
 // offline and stay crisp at any size. Sources: Go gopher (Renee French /
 // Devicon), Rust, Node.js, Java and C++ (SVG Logos), Apache Maven (Simple
 // Icons, brand red), Gradle (SVG Logos), CMake (Devicon), the official vcpkg
-// mark (vcpkg.io), .NET wordmark (Microsoft brand purple), Git and GitHub CLI
+// mark (vcpkg.io), .NET wordmark (Microsoft brand purple), Git, GitHub CLI and uv
 // (Simple Icons). Gradient/clip IDs are
 // namespaced per provider so several icons can share one document without
 // clashing.
@@ -59,6 +59,10 @@ const BRANDS = {
     viewBox: "0 0 24 24",
     body: "<path fill=\"#3776AB\" d=\"M12 2c-3.3 0-6 1-6 3.5V8h6v1H5.5C3 9 2 11 2 13.5S3 18 5.5 18H7v-3c0-2 1.5-3.5 3.5-3.5h5c1.6 0 3-1.2 3-2.8V5.5C18.5 3.2 15.3 2 12 2zm-2.3 2a1 1 0 1 1 0 2 1 1 0 0 1 0-2z\"/><path fill=\"#FFD43B\" d=\"M12 22c3.3 0 6-1 6-3.5V16h-6v-1h6.5C21 15 22 13 22 10.5S21 6 18.5 6H17v3c0 2-1.5 3.5-3.5 3.5h-5c-1.6 0-3 1.2-3 2.8v1.2C5.5 20.8 8.7 22 12 22zm2.3-2a1 1 0 1 1 0-2 1 1 0 0 1 0 2z\"/>",
   },
+  uv: {
+    viewBox: "0 0 24 24",
+    body: "<path fill=\"#DE5FE9\" d=\"m0 .1058.0504 11.9496.0403 9.5597c.0055 1.3199 1.08 2.3854 2.4 2.3798l9.5596-.0403 5.9749-.0252.6075-.0026c1.316-.0056 2.3799-1.0963 2.3799-2.4123h1.0946v2.3894L24 23.9042 23.8992.005 12.9056.0513l.0463 9.5245v5.9637h-1.9583L11.04 9.584 10.9936.0594Z\"/>",
+  },
   flutter: {
     viewBox: "0 0 24 24",
     body: "<path fill=\"#54C5F8\" d=\"M14.314 0L2.3 12 6 15.7 21.684.013h-7.357z\"/><path fill=\"#02569B\" d=\"M14.328 11.072L7.857 17.53l6.47 6.47H21.7l-6.46-6.468 6.46-6.46h-7.37z\"/>",
@@ -69,7 +73,7 @@ const BRANDS = {
   },
 };
 
-export const BRAND_PROVIDERS = Object.freeze(["go", "rust", "node", "java", "python", "flutter", "dotnet", "cpp", "maven", "gradle", "cmake", "vcpkg", "git", "gh"]);
+export const BRAND_PROVIDERS = Object.freeze(["go", "rust", "node", "java", "python", "uv", "flutter", "dotnet", "cpp", "maven", "gradle", "cmake", "vcpkg", "git", "gh"]);
 
 export function hasBrandIcon(id) {
   return Object.prototype.hasOwnProperty.call(BRANDS, String(id || ""));

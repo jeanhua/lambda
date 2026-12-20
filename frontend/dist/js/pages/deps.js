@@ -338,12 +338,12 @@ export async function render(container, ctx) {
         <div class="card-head">
           <div>
             <div class="card-title">${icon('package', 17)}<span>${t('全局包')}</span><span class="count-pill">${packages.length}</span></div>
-            <div class="card-sub">${t('通过 npm、cargo、go、pub 全局安装的工具包，由原生包管理器升级或卸载。')}</div>
+            <div class="card-sub">${t('通过 npm、cargo、go、pub、uv 全局安装的工具包，由原生包管理器升级或卸载。')}</div>
           </div>
         </div>
         <div class="card-body flush">
           ${packages.length === 0
-            ? emptyState(t('未发现全局安装的工具包'), t('使用 npm install -g、cargo install、go install 或 dart pub global activate 安装的工具会显示在这里。'), 'package')
+            ? emptyState(t('未发现全局安装的工具包'), t('使用 npm install -g、cargo install、go install、dart pub global activate 或 uv tool install 安装的工具会显示在这里。'), 'package')
             : html`
             <div class="table-wrap">
               <table class="data-table">

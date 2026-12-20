@@ -70,12 +70,14 @@ lambda config set maven.settings --preset aliyun
 lambda config set pnpm.registry --preset npmmirror
 lambda config set gradle.init --preset aliyun
 lambda config set pip.config --preset tsinghua
+lambda config set uv.config --preset tsinghua
 lambda config set nuget.config --preset huawei
 lambda config set pub.mirror --preset flutter-io-cn
 lambda config test pnpm.registry
 lambda config test npm.user
 lambda config test npm.user --set registry=https://registry.npmmirror.com/
 lambda config test pip.config --set index-url=https://pypi.tuna.tsinghua.edu.cn/simple
+lambda config test uv.config --set index-url=https://pypi.tuna.tsinghua.edu.cn/simple
 lambda config test pub.mirror --set PUB_HOSTED_URL=https://pub.flutter-io.cn
 lambda config snapshots [npm.user]
 lambda config restore <snapshot-id>
@@ -109,6 +111,7 @@ lambda deps relocate rust:CARGO_HOME /abs/new/cargo
 lambda deps relocate node:NPM_CONFIG_PREFIX /abs/new/npm-global
 lambda deps relocate java:MAVEN_REPOSITORY /abs/new/m2
 lambda deps relocate python:PIP_CACHE_DIR /abs/new/pip-cache
+lambda deps relocate uv:UV_CACHE_DIR /abs/new/uv-cache
 lambda deps relocate dotnet:NUGET_PACKAGES /abs/new/nuget
 lambda deps relocate flutter:PUB_CACHE /abs/new/pub-cache
 
@@ -122,7 +125,7 @@ lambda deps package upgrade <package-id>
 
 - `deps scan` 会为存储位置、全局包与工作区产物生成稳定 ID；请使用扫描结果中的 ID 调用后续命令。
 - 清理前会重新校验安全规则：拒绝根目录、用户主目录、Lambda 数据/配置/托管目录及其上级目录；项目产物必须位于已添加的工作区目录内。
-- `deps relocate` 会复制到新位置并更新对应配置（Go `go env`、npm `.npmrc`、Maven `settings.xml` 或当前用户环境变量）；默认保留旧目录。加 `--remove-old` 时计划会被标记为破坏性，仅当配置校验成功后才删除旧目录。可用 `<provider>:<KEY>` 直接定位，如 `go:GOPATH`、`rust:CARGO_HOME`、`node:NPM_CONFIG_PREFIX`、`java:MAVEN_REPOSITORY`、`python:PIP_CACHE_DIR`、`dotnet:NUGET_PACKAGES`、`flutter:PUB_CACHE`；迁移 `GOPATH` 时会同步更新位于旧 `GOPATH` 内的缓存/工具目录配置，迁移 `CARGO_HOME`/`RUSTUP_HOME` 时会同步已激活 Rust 工具链中的路径。若 Go 目录被环境变量覆盖，计划会同步更新当前用户环境变量（不修改系统级配置），失败时连同 `go env` 一起回滚；`npm_config_cache`/`npm_config_prefix`（或大写形式）覆盖 `.npmrc` 时仍会拒绝迁移并提示先移除。
+- `deps relocate` 会复制到新位置并更新对应配置（Go `go env`、npm `.npmrc`、Maven `settings.xml` 或当前用户环境变量）；默认保留旧目录。加 `--remove-old` 时计划会被标记为破坏性，仅当配置校验成功后才删除旧目录。可用 `<provider>:<KEY>` 直接定位，如 `go:GOPATH`、`rust:CARGO_HOME`、`node:NPM_CONFIG_PREFIX`、`java:MAVEN_REPOSITORY`、`python:PIP_CACHE_DIR`、`uv:UV_CACHE_DIR`、`dotnet:NUGET_PACKAGES`、`flutter:PUB_CACHE`；迁移 `GOPATH` 时会同步更新位于旧 `GOPATH` 内的缓存/工具目录配置，迁移 `CARGO_HOME`/`RUSTUP_HOME` 时会同步已激活 Rust 工具链中的路径。若 Go 目录被环境变量覆盖，计划会同步更新当前用户环境变量（不修改系统级配置），失败时连同 `go env` 一起回滚；`npm_config_cache`/`npm_config_prefix`（或大写形式）覆盖 `.npmrc` 时仍会拒绝迁移并提示先移除。
 
 ## 设置
 

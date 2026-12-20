@@ -35,6 +35,7 @@ test('providerCategory and categoryLabel honor explicit and legacy categories', 
   assert.equal(providerCategory({ id: 'git' }), 'vcs');
   assert.equal(providerCategory({ id: 'gh' }), 'vcs');
   assert.equal(providerCategory({ id: 'go' }), 'toolchain');
+  assert.equal(providerCategory({ id: 'uv' }), 'tool');
   assert.equal(providerCategory({ id: 'go', category: 'tool' }), 'tool');
   assert.equal(providerCategory({ id: 'docker', category: 'container' }), 'container');
   assert.equal(categoryLabel('toolchain'), '语言工具链');
@@ -48,6 +49,7 @@ test('providerEcosystem and ecosystemLabel fall back for legacy payloads', () =>
   assert.equal(providerEcosystem({ id: 'maven' }), '');
   assert.equal(providerEcosystem({ id: 'maven', ecosystem: 'Java' }), 'java');
   assert.equal(providerEcosystem({ id: 'cpp' }), 'cpp');
+  assert.equal(providerEcosystem({ id: 'uv' }), 'python');
   assert.equal(providerEcosystem({ id: 'flutter' }), 'flutter');
   assert.equal(providerEcosystem({ id: 'git' }), 'git');
   assert.equal(providerEcosystem({ id: 'gh' }), 'git');

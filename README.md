@@ -16,23 +16,23 @@ Lambda 是一个模块化、可扩展的本地开发工具链管理器，提供 
 ## 功能特性
 
 ### 工具链管理
-- **发现与检测**：自动检测 Go、Rust、Node.js、Java、Python、Flutter、.NET 工具链，Maven、Gradle、CMake、vcpkg、Git、GitHub CLI、Git LFS，以及 npm、pnpm、yarn、pip、cargo、dart、pub、mvn、gradle、cmake、ninja、make、msbuild、ccache 等配套工具；可为每个 provider 手动添加检测目录。
+- **发现与检测**：自动检测 Go、Rust、Node.js、Java、Python、uv、Flutter、.NET 工具链，Maven、Gradle、CMake、vcpkg、Git、GitHub CLI、Git LFS，以及 npm、pnpm、yarn、pip、cargo、dart、pub、mvn、gradle、cmake、ninja、make、msbuild、ccache 等配套工具；可为每个 provider 手动添加检测目录。
 - **安装、升级与卸载**：从官方源获取版本列表与发行包，校验 SHA-256 / SHA-512 后原子安装到 Lambda 托管目录；支持一键升级与卸载。
 - **激活与停用**：以可逆方式管理用户级 PATH 与环境变量，修改前自动备份。
 - **手动方案**：需要系统包管理器或提权的操作只生成命令指导，由你自行执行。
 - **计划先行**：每次变更都先生成方案（步骤、影响范围、预计占用、风险与警告），确认后执行并校验。
 
 ### 镜像与配置管理
-- 自动发现并编辑 npm、pnpm、pip、Cargo、Rustup、Go、Maven、Gradle、NuGet 配置，以及通过用户环境变量生效的 pub / Flutter 镜像配置。
-- 工具链详情页可直接配置并迁移各生态常用目录与环境变量（如 `CARGO_HOME`、`RUSTUP_HOME`、`PIP_CACHE_DIR`、`PUB_CACHE`、`NUGET_PACKAGES` 等）。
-- 内置 npmmirror、rsproxy、goproxy.cn、阿里云 Maven、清华 PyPI、华为云 NuGet、Flutter 中国社区镜像、清华 TUNA、上海交大、中科大 pub 镜像等常用预设，支持自定义值与连通性测试。
+- 自动发现并编辑 npm、pnpm、pip、Cargo、Rustup、Go、Maven、Gradle、NuGet、uv 配置，以及通过用户环境变量生效的 pub / Flutter 镜像配置。
+- 工具链详情页可直接配置并迁移各生态常用目录与环境变量（如 `CARGO_HOME`、`RUSTUP_HOME`、`PIP_CACHE_DIR`、`UV_CACHE_DIR`、`PUB_CACHE`、`NUGET_PACKAGES` 等）。
+- 内置 npmmirror、rsproxy、goproxy.cn、阿里云 Maven、清华 PyPI（含 uv）、华为云 NuGet、Flutter 中国社区镜像、清华 TUNA、上海交大、中科大 pub 镜像等常用预设，支持自定义值与连通性测试。
 - 保留注释、未知字段与行尾风格；写入前自动生成快照，可随时恢复。
 - 支持配置 JSON 导出与导入，默认隐藏敏感字段。
 
 ### 依赖与存储管理
-- 扫描 Go、npm、Cargo、Maven、Gradle、pub 缓存、全局包与工作区项目产物的磁盘占用。
+- 扫描 Go、npm、Cargo、Maven、Gradle、pub、uv 缓存、全局包与工作区项目产物的磁盘占用。
 - 清理默认移入可恢复的隔离区，永久删除需显式确认。
-- 支持 Go、Rust、Node.js、Java、Python、Flutter、.NET 常用目录迁移，并同步更新工具配置或当前用户环境变量。
+- 支持 Go、Rust、Node.js、Java、Python、uv、Flutter、.NET 常用目录迁移，并同步更新工具配置或当前用户环境变量。
 - 缓存统计结果在有效期内复用，桌面端启动后在后台定期刷新，也可手动重新扫描。
 
 ### 健康诊断与任务
@@ -59,6 +59,7 @@ Lambda 是一个模块化、可扩展的本地开发工具链管理器，提供 
 | **Node.js** (`node`) | ✅ PATH、nvm/fnm/volta 常见位置、Lambda 托管；npm/pnpm/yarn | ✅ nodejs.org/dist（含 LTS），托管安装 | ✅ `.npmrc`（registry/proxy/prefix/cache）与 pnpm 配置（registry） | ✅ npm 缓存与全局目录（可迁移）、pnpm/yarn 缓存 | ✅ `npm ls -g`、通过 npm 卸载/升级 | ✅ |
 | **Java** (`java`) | ✅ PATH、`JAVA_HOME`、常见安装目录、SDKMAN、jabba、Lambda 托管；mvn/gradle | ✅ Adoptium Temurin API | ✅ Maven `settings.xml` 镜像与 `localRepository` | ✅ `~/.m2/repository`（可迁移，支持自定义 `localRepository`）、`~/.gradle/caches` | —（由 Maven/Gradle 管理） | ✅ |
 | **Python** (`python`) | ✅ PATH、`PYTHONHOME`、pyenv/asdf/uv/conda 常见位置、常见安装目录、Lambda 托管；pip | ✅ python-build-standalone（GitHub Releases，含 3.x 稳定版/预发布版） | ✅ pip 配置（`pip.conf`/`pip.ini` 的 `index-url` 镜像）与详情页 `PIP_CACHE_DIR` | ✅ pip 缓存（可迁移） | — | ✅（含 `PYTHONHOME` 校验与 pip 检查） |
+| **uv** (`uv`) | ✅ PATH、`UV_INSTALL_DIR`、常见安装目录（pipx、cargo、Scoop、Homebrew 等）、Lambda 托管；uvx | ✅ astral-sh/uv GitHub Releases（按平台映射官方归档，校验 SHA-256） | ✅ `uv.toml` 镜像配置（`[[index]]` 默认索引与 `python-install-mirror`）与详情页 `UV_CACHE_DIR` | ✅ uv 缓存（可迁移） | ✅ `uv tool list --show-paths`，通过 `uv tool upgrade` 升级、`uv tool uninstall` 卸载 | ✅（含 `UV_INSTALL_DIR` 与 PATH 一致性检查） |
 | **Flutter** (`flutter`) | ✅ PATH、`FLUTTER_ROOT`、FVM 常见位置、常见安装目录、Lambda 托管；内置 Dart SDK 与 pub | ✅ Flutter 官方发行索引 `releases_<platform>.json`（stable 通道，Windows/macOS `.zip`、Linux `.tar.xz`，SHA-256） | ✅ pub / Flutter 镜像配置（用户环境变量 `PUB_HOSTED_URL` / `FLUTTER_STORAGE_BASE_URL`，支持官方、Flutter 中国社区、清华、上海交大、中科大预设）与详情页 `PUB_CACHE` / `FLUTTER_ROOT` | ✅ pub 缓存（可迁移） | ✅ `dart pub global list`，通过 `dart pub global activate` 升级、`dart pub global deactivate` 卸载 | ✅（含 `FLUTTER_ROOT`、内置 Dart SDK、PATH 一致性检查） |
 | **.NET** (`dotnet`) | ✅ PATH、`DOTNET_ROOT` / `DOTNET_ROOT(x86|X64|ARM64)`、`~/.dotnet`、常见安装目录、Lambda 托管；仅运行时安装也会列出 | ✅ 官方 `releases-index.json` 版本清单 + 安装包（SHA-512，含 LTS / 预览标签） | ✅ NuGet `NuGet.Config` 镜像（`nuget.org` 包源地址）与详情页 `NUGET_PACKAGES` / `NUGET_HTTP_CACHE_PATH` | ✅ NuGet 全局包与 HTTP 缓存（可迁移） | — | ✅（含 `DOTNET_ROOT` 校验与运行时/SDK 检查） |
 | **C/C++** (`cpp`) | ✅ gcc/g++/clang/clang++/cl、vswhere 定位 MSVC；cmake/ninja/make/msbuild/ccache/vcpkg | ⚠️ 组件目标 + 手动方案（winget/brew/apt 等） | — | — | — | ✅ |
@@ -79,6 +80,8 @@ Lambda 是一个模块化、可扩展的本地开发工具链管理器，提供 
 - Windows 上的 Git 使用官方 Git for Windows MinGit 便携包（仅含 `cmd` 目录加入 PATH）；Linux/macOS 上的 Git、GitHub CLI、Git LFS 通常由系统包管理器维护，安装与升级会给出手动命令。GitHub CLI 与 Git LFS 的归档会规范化为 `<安装目录>/bin/<可执行文件>`，校验和分别取自官方 `checksums.txt` 与 clearsigned `sha256sums.asc`。
 - macOS 上安装官方 `CMake.app` 时会展开 `CMake.app/Contents`，与 Linux/Windows 保持一致的 `<安装目录>/bin/cmake` 布局。
 - Python 安装包来自 python-build-standalone（`install_only` 归档），仅将解释器所在目录加入 PATH；.NET 安装包来自官方发行清单，激活时同时写入 `DOTNET_ROOT` 并将可执行文件目录加入 PATH。
+- uv 配置会按 `UV_CONFIG_FILE`（空设备路径表示禁用）、`%APPDATA%\uv\uv.toml`（Windows）或 `$XDG_CONFIG_HOME/uv/uv.toml`、`~/.config/uv/uv.toml`（Unix）定位，默认镜像写入 `[[index]]`（`name = "lambda-mirror"`、`default = true`），并保留注释与其他字段；设置 `UV_DEFAULT_INDEX` / `UV_INDEX_URL` / `UV_PYTHON_INSTALL_MIRROR` 环境变量时会提示其优先级更高。
+- uv 安装包取自 astral-sh/uv GitHub Releases 对应平台归档（Windows `.zip`，Linux/macOS `.tar.gz`），优先使用 Release 资产中的 SHA-256 digest，缺失时回退到同名 `.sha256` 校验文件；无法取得有效校验值时拒绝安装。uv 缓存默认位于 `%LOCALAPPDATA%\uv\cache`（Windows）或 `$XDG_CACHE_HOME/uv`、`~/.cache/uv`（Unix），可通过 `UV_CACHE_DIR` 迁移。
 - Flutter 检测仅读取 SDK 版本文件（不执行 `flutter --version`），Dart SDK 与 pub 随 Flutter SDK 一同提供；Linux 发行包为 `.tar.xz`。激活会将 SDK 的 `bin` 目录加入 PATH；pub 镜像配置通过用户环境变量生效，不修改系统级配置。
 - 其他工具链或版本管理器（如 Deno）可通过 Provider SPI 扩展，见 [docs/PROVIDERS.md](docs/PROVIDERS.md)。
 
