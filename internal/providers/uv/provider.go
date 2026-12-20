@@ -402,7 +402,7 @@ func lookPathUV(rt *core.Runtime, name string) string {
 		names = append(names, name+".exe")
 	}
 	for _, candidate := range names {
-		found, err := rt.Exec.LookPath(candidate)
+		found, err := rt.LookPath(candidate)
 		if err != nil {
 			continue
 		}

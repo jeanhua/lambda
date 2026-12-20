@@ -141,10 +141,10 @@ func (p *provider) Detect(ctx context.Context, rt *core.Runtime) (domain.Detecti
 		return det, err
 	}
 
-	cargoPath, cargoErr := rt.Exec.LookPath("cargo")
+	cargoPath, cargoErr := rt.LookPath("cargo")
 	cargoPath = strings.TrimSpace(cargoPath)
 	cargoOnPath := cargoErr == nil && cargoPath != ""
-	rustcRaw, rustcErr := rt.Exec.LookPath("rustc")
+	rustcRaw, rustcErr := rt.LookPath("rustc")
 	rustcPath := strings.TrimSpace(rustcRaw)
 	rustcOnPath := rustcErr == nil && rustcPath != ""
 	envToolchain := strings.TrimSpace(rt.Getenv("RUSTUP_TOOLCHAIN"))
@@ -538,7 +538,7 @@ func discoverTool(ctx context.Context, rt *core.Runtime, catalogs []*rustupCatal
 	}
 
 	for _, base := range baseNames {
-		p, err := rt.Exec.LookPath(base)
+		p, err := rt.LookPath(base)
 		p = strings.TrimSpace(p)
 		if err != nil || p == "" {
 			continue
@@ -578,7 +578,7 @@ func discoverRustupTool(ctx context.Context, rt *core.Runtime, catalogs []*rustu
 			}
 		}
 	}
-	if p, err := rt.Exec.LookPath("rustup"); err == nil && strings.TrimSpace(p) != "" {
+	if p, err := rt.LookPath("rustup"); err == nil && strings.TrimSpace(p) != "" {
 		p = strings.TrimSpace(p)
 		add(p, envForPathExecution(rt, catalogs, installs, chosen, p, triple))
 	}

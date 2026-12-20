@@ -225,7 +225,7 @@ func resolvePathPython(rt *core.Runtime, goos string) (exe, root string) {
 		names = []string{"python", "python3", "py"}
 	}
 	for _, name := range names {
-		found, err := rt.Exec.LookPath(name)
+		found, err := rt.LookPath(name)
 		if err != nil {
 			continue
 		}
@@ -585,7 +585,7 @@ func lookPathTool(rt *core.Runtime, name string) string {
 	if rt == nil || rt.Exec == nil {
 		return ""
 	}
-	p, err := rt.Exec.LookPath(name)
+	p, err := rt.LookPath(name)
 	if err != nil {
 		return ""
 	}

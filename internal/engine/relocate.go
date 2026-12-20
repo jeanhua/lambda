@@ -73,7 +73,7 @@ func (e *Engine) findGoBinary() (string, error) {
 			}
 		}
 	}
-	if p, err := e.Runtime.Exec.LookPath("go"); err == nil && strings.TrimSpace(p) != "" {
+	if p, err := e.Runtime.LookPath("go"); err == nil && strings.TrimSpace(p) != "" {
 		return p, nil
 	}
 	return "", fmt.Errorf("未找到 go 可执行文件，无法更新 go env 配置")

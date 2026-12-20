@@ -243,7 +243,7 @@ func resolvePathGo(rt *core.Runtime) (exe, home string) {
 	if rt == nil || rt.Exec == nil {
 		return "", ""
 	}
-	found, err := rt.Exec.LookPath("go")
+	found, err := rt.LookPath("go")
 	if err != nil {
 		return "", ""
 	}

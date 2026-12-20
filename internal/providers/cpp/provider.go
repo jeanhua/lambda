@@ -109,7 +109,7 @@ func lookPath(rt *core.Runtime, name string) string {
 	if rt == nil || rt.Exec == nil {
 		return ""
 	}
-	found, err := rt.Exec.LookPath(name)
+	found, err := rt.LookPath(name)
 	if err != nil {
 		return ""
 	}

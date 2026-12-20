@@ -261,10 +261,10 @@ func lookPathTool(rt *core.Runtime, name string) (string, error) {
 	if name == "" {
 		return "", fmt.Errorf("可执行文件名称为空")
 	}
-	path, err := rt.Exec.LookPath(name)
+	path, err := rt.LookPath(name)
 	if err != nil && isWindows(rt.GOOS) && !strings.Contains(name, ".") {
 		for _, suffix := range []string{".cmd", ".exe"} {
-			if p, e := rt.Exec.LookPath(name + suffix); e == nil && strings.TrimSpace(p) != "" {
+			if p, e := rt.LookPath(name + suffix); e == nil && strings.TrimSpace(p) != "" {
 				path, err = p, nil
 				break
 			}

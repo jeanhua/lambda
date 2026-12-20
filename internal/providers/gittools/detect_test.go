@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -272,6 +273,51 @@ func TestDetectProbeFailureFallsBackToDirectoryVersion(t *testing.T) {
 	}
 	if !foundIssue {
 		t.Errorf("probe issue missing: %v", det.Issues)
+	}
+}
+
+func TestDetectManagedGitLFSActiveFromRuntimePathOverlay(t *testing.T) {
+	exec := &fakeExecutor{}
+	rt, base := newTestRuntime(t, exec)
+	rt.GOOS = "windows"
+	rt.GOARCH = "amd64"
+	home := filepath.Join(base, "home")
+	managedRoot := filepath.Join(rt.Paths.ManagedDir, "git-lfs", "3.8.1")
+	exe := filepath.Join(managedRoot, "bin", "git-lfs.exe")
+	writeFile(t, exe, "fake-lfs")
+	binDir := filepath.Join(managedRoot, "bin")
+	// The executor cannot resolve git-lfs from the stale process PATH, but the
+	// runtime overlay built after activation leads with the managed bin dir.
+	overrideEnv(rt, map[string]string{
+		"HOME":         home,
+		"USERPROFILE":  home,
+		"ProgramFiles": filepath.Join(base, "ProgramFiles"),
+		"LOCALAPPDATA": filepath.Join(base, "LocalAppData"),
+		"SystemDrive":  base,
+		"PATH":         binDir + string(os.PathListSeparator) + filepath.Join(base, "base-bin"),
+	})
+	exec.setRun(func(ctx context.Context, req core.ExecRequest) (core.ExecResult, error) {
+		if core.SamePath(req.Command, exe) {
+			return core.ExecResult{Stdout: "git-lfs/3.8.1 (GitHub; windows amd64; go 1.24.3)\n"}, nil
+		}
+		return core.ExecResult{ExitCode: 1}, fmt.Errorf("unexpected command %s", req.Command)
+	})
+
+	p := NewGitLFS()
+	det, err := p.Detect(context.Background(), rt)
+	if err != nil {
+		t.Fatalf("Detect: %v", err)
+	}
+	matches := installationsAtPath(det, managedRoot)
+	if len(matches) != 1 {
+		t.Fatalf("managed git-lfs installations = %+v", det.Installations)
+	}
+	inst := matches[0]
+	if !inst.Active || inst.Source != sourceManaged || inst.Version != "3.8.1" {
+		t.Errorf("managed git-lfs flags = %+v", inst)
+	}
+	if det.ActiveID != inst.ID {
+		t.Errorf("ActiveID = %q, want %q", det.ActiveID, inst.ID)
 	}
 }
 

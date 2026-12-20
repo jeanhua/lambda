@@ -342,12 +342,12 @@ func lookPathTool(rt *core.Runtime, name string) string {
 	if rt == nil || rt.Exec == nil || strings.TrimSpace(name) == "" {
 		return ""
 	}
-	if path, err := rt.Exec.LookPath(name); err == nil && strings.TrimSpace(path) != "" {
+	if path, err := rt.LookPath(name); err == nil && strings.TrimSpace(path) != "" {
 		return strings.TrimSpace(path)
 	}
 	if goosOf(rt) == "windows" {
 		for _, ext := range []string{".exe", ".cmd", ".bat"} {
-			if path, err := rt.Exec.LookPath(name + ext); err == nil && strings.TrimSpace(path) != "" {
+			if path, err := rt.LookPath(name + ext); err == nil && strings.TrimSpace(path) != "" {
 				return strings.TrimSpace(path)
 			}
 		}

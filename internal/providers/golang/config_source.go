@@ -85,7 +85,7 @@ func chooseGoExecutable(rt *core.Runtime) string {
 		}
 	}
 	if rt.Exec != nil {
-		if found, err := rt.Exec.LookPath("go"); err == nil {
+		if found, err := rt.LookPath("go"); err == nil {
 			if found = strings.TrimSpace(found); found != "" {
 				return found
 			}

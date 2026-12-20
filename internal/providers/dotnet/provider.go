@@ -235,7 +235,7 @@ func lookPathTool(rt *core.Runtime, name string) string {
 	if rt == nil || rt.Exec == nil {
 		return ""
 	}
-	p, err := rt.Exec.LookPath(name)
+	p, err := rt.LookPath(name)
 	if err != nil {
 		return ""
 	}

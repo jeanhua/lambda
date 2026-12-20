@@ -437,7 +437,7 @@ func lookPathCommand(rt *core.Runtime, name string) string {
 	}
 	name = strings.TrimSpace(name)
 	try := func(candidate string) string {
-		path, err := rt.Exec.LookPath(candidate)
+		path, err := rt.LookPath(candidate)
 		if err != nil {
 			return ""
 		}

@@ -166,7 +166,7 @@ func cargoBinaryFor(rt *core.Runtime, cargoHome string) string {
 			return exe
 		}
 	}
-	if p, err := rt.Exec.LookPath("cargo"); err == nil && strings.TrimSpace(p) != "" {
+	if p, err := rt.LookPath("cargo"); err == nil && strings.TrimSpace(p) != "" {
 		return strings.TrimSpace(p)
 	}
 	return ""
@@ -200,7 +200,7 @@ func resolveCargoRuntime(rt *core.Runtime) cargoRuntime {
 
 	cargoHome := defaultCargo
 	rustupHome := defaultRustup
-	cargoPath, err := rt.Exec.LookPath("cargo")
+	cargoPath, err := rt.LookPath("cargo")
 	cargoPath = strings.TrimSpace(cargoPath)
 	if err == nil && cargoPath != "" {
 		if core.IsWithin(filepath.Join(managedCargoHome(rt), "bin"), cargoPath) {

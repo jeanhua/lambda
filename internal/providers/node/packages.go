@@ -135,7 +135,7 @@ func runtimeFromSelected(rt *core.Runtime) (nodeRuntime, bool) {
 }
 
 func runtimeFromPath(rt *core.Runtime) (nodeRuntime, bool) {
-	found, err := rt.Exec.LookPath("node")
+	found, err := rt.LookPath("node")
 	if err != nil || strings.TrimSpace(found) == "" {
 		return nodeRuntime{}, false
 	}

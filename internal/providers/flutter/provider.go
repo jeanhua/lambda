@@ -513,14 +513,14 @@ func lookPathTool(rt *core.Runtime, name string) string {
 	if name == "" {
 		return ""
 	}
-	p, err := rt.Exec.LookPath(name)
+	p, err := rt.LookPath(name)
 	if (err != nil || strings.TrimSpace(p) == "") && isWindows(effectiveGOOS(rt)) && !strings.Contains(name, ".") {
 		suffixes := []string{".bat", ".cmd", ".exe"}
 		if name == "flutter" {
 			suffixes = []string{".bat", ".cmd", ".exe"}
 		}
 		for _, suffix := range suffixes {
-			if found, e := rt.Exec.LookPath(name + suffix); e == nil && strings.TrimSpace(found) != "" {
+			if found, e := rt.LookPath(name + suffix); e == nil && strings.TrimSpace(found) != "" {
 				p, err = found, nil
 				break
 			}

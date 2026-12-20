@@ -235,7 +235,7 @@ func (p *Provider) planWingetInstall(rt *core.Runtime, choice string) *planner.P
 			}
 		}
 		// Verify that the package manager is still usable after installation.
-		if _, err := rt.Exec.LookPath("winget"); err != nil {
+		if _, err := rt.LookPath("winget"); err != nil {
 			return domain.PlanResult{}, fmt.Errorf("安装后验证失败：无法定位 winget: %w", err)
 		}
 		rep.Progress(100, "安装完成，请重启终端")
@@ -399,7 +399,7 @@ func (p *Provider) planBrewInstall(rt *core.Runtime, choice string) *planner.Pla
 				return domain.PlanResult{}, err
 			}
 		}
-		if _, err := rt.Exec.LookPath("brew"); err != nil {
+		if _, err := rt.LookPath("brew"); err != nil {
 			return domain.PlanResult{}, fmt.Errorf("安装后验证失败：无法定位 brew: %w", err)
 		}
 		rep.Progress(100, "Homebrew 安装完成")

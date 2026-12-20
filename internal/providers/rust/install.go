@@ -367,7 +367,7 @@ func (p *provider) PlanUpgrade(ctx context.Context, rt *core.Runtime, inst domai
 		}
 		rustupPath = candidate
 	} else {
-		if p, err := rt.Exec.LookPath("rustup"); err == nil && strings.TrimSpace(p) != "" {
+		if p, err := rt.LookPath("rustup"); err == nil && strings.TrimSpace(p) != "" {
 			rustupPath = strings.TrimSpace(p)
 		} else {
 			candidate := filepath.Join(cargoHome, "bin", exeName("rustup", rt.GOOS))

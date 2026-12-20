@@ -56,7 +56,7 @@ func (p *Provider) Detect(ctx context.Context, rt *core.Runtime) (domain.Detecti
 	// flagged active while keeping their manager source.
 	pathExe := ""
 	pathRoot := ""
-	if found, err := rt.Exec.LookPath("node"); err == nil && strings.TrimSpace(found) != "" {
+	if found, err := rt.LookPath("node"); err == nil && strings.TrimSpace(found) != "" {
 		pathExe = resolveExistingPath(found)
 		if pathExe != "" {
 			pathRoot = rootFromExecutable(pathExe, rt.GOOS)
