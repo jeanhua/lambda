@@ -10,8 +10,8 @@ import (
 func TestProvidersReturnsFreshInstances(t *testing.T) {
 	a := Providers()
 	b := Providers()
-	if len(a) != 14 || len(b) != 14 {
-		t.Fatalf("expected 14 built-in providers, got %d and %d", len(a), len(b))
+	if len(a) != 15 || len(b) != 15 {
+		t.Fatalf("expected 15 built-in providers, got %d and %d", len(a), len(b))
 	}
 	if a[0] == b[0] {
 		t.Fatalf("Providers must return fresh provider instances")
@@ -28,7 +28,7 @@ func TestProvidersReturnsFreshInstances(t *testing.T) {
 		seen[info.ID] = true
 	}
 	for _, id := range []string{
-		domain.ProviderGo, domain.ProviderRust, domain.ProviderNode, domain.ProviderJava, domain.ProviderPython, domain.ProviderDotnet, domain.ProviderCPP,
+		domain.ProviderGo, domain.ProviderRust, domain.ProviderNode, domain.ProviderJava, domain.ProviderPython, domain.ProviderFlutter, domain.ProviderDotnet, domain.ProviderCPP,
 		domain.ProviderMaven, domain.ProviderGradle, domain.ProviderCMake, domain.ProviderVcpkg,
 		domain.ProviderGit, domain.ProviderGitHubCLI, domain.ProviderGitLFS,
 	} {
@@ -44,8 +44,8 @@ func TestRegisterPopulatesRegistry(t *testing.T) {
 		t.Fatalf("Register: %v", err)
 	}
 	infos := reg.Infos()
-	if len(infos) != 14 {
-		t.Fatalf("expected 14 registered providers, got %d", len(infos))
+	if len(infos) != 15 {
+		t.Fatalf("expected 15 registered providers, got %d", len(infos))
 	}
 	capsByID := map[string]map[string]bool{}
 	for _, info := range infos {

@@ -19,6 +19,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ulikunitz/xz"
 )
 
 func sha256Hex(data []byte) string {
@@ -557,6 +559,51 @@ func TestExtractArchiveZipAndTar(t *testing.T) {
 	}
 	if err := ExtractArchive(ctx, tarPath, filepath.Join(t.TempDir(), "out2"), -1, nil); err == nil {
 		t.Fatalf("expected negative strip error")
+	}
+}
+
+func makeTarXz(t *testing.T, files map[string]string) string {
+	t.Helper()
+	var buf bytes.Buffer
+	xw, err := xz.NewWriter(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tw := tar.NewWriter(xw)
+	for name, content := range files {
+		if err := tw.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(content))}); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = tw.Write([]byte(content))
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := xw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "archive.tar.xz")
+	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestExtractArchiveTarXz(t *testing.T) {
+	ctx := context.Background()
+	path := makeTarXz(t, map[string]string{
+		"flutter/bin/flutter":     "stub-flutter",
+		"flutter/bin/cache/a.txt": "data",
+	})
+	dest := filepath.Join(t.TempDir(), "out")
+	if err := ExtractArchive(ctx, path, dest, 1, nil); err != nil {
+		t.Fatalf("extract tar.xz: %v", err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dest, "bin", "flutter")); string(got) != "stub-flutter" {
+		t.Fatalf("flutter stub = %q", got)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dest, "bin", "cache", "a.txt")); string(got) != "data" {
+		t.Fatalf("cache data = %q", got)
 	}
 }
 

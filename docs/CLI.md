@@ -71,10 +71,12 @@ lambda config set pnpm.registry --preset npmmirror
 lambda config set gradle.init --preset aliyun
 lambda config set pip.config --preset tsinghua
 lambda config set nuget.config --preset huawei
+lambda config set pub.mirror --preset flutter-io-cn
 lambda config test pnpm.registry
 lambda config test npm.user
 lambda config test npm.user --set registry=https://registry.npmmirror.com/
 lambda config test pip.config --set index-url=https://pypi.tuna.tsinghua.edu.cn/simple
+lambda config test pub.mirror --set PUB_HOSTED_URL=https://pub.flutter-io.cn
 lambda config snapshots [npm.user]
 lambda config restore <snapshot-id>
 
@@ -86,7 +88,7 @@ lambda config import lambda-config.json
 lambda config import lambda-config.json --yes --json
 ```
 
-- `config set` 先生成方案；写入前自动为配置文件创建快照（`Snapshots`），`config restore` 恢复前还会再次快照当前内容。
+- `config set` 先生成方案；写入前自动为配置文件创建快照（`Snapshots`），`config restore` 恢复前还会再次快照当前内容。`pub.mirror` 通过用户环境变量 `PUB_HOSTED_URL` 与 `FLUTTER_STORAGE_BASE_URL` 生效，不修改系统级配置，支持官方、Flutter 中国社区、清华 TUNA、上海交大与中科大预设。
 - 预设值与自定义 `--set` 可以组合，后者优先。未知字段/预设会报错。
 - `config import` 的文件大小上限为 4 MiB，schema 版本高于 1 会被拒绝；本机不存在的目标或字段会被跳过并在警告中列出；敏感字段为空表示保留本机值。
 - `config show`、`config export`（默认）和日志不会输出敏感字段的明文。
@@ -108,6 +110,7 @@ lambda deps relocate node:NPM_CONFIG_PREFIX /abs/new/npm-global
 lambda deps relocate java:MAVEN_REPOSITORY /abs/new/m2
 lambda deps relocate python:PIP_CACHE_DIR /abs/new/pip-cache
 lambda deps relocate dotnet:NUGET_PACKAGES /abs/new/nuget
+lambda deps relocate flutter:PUB_CACHE /abs/new/pub-cache
 
 lambda deps quarantine list
 lambda deps quarantine restore <quarantine-id>
@@ -119,7 +122,7 @@ lambda deps package upgrade <package-id>
 
 - `deps scan` 会为存储位置、全局包与工作区产物生成稳定 ID；请使用扫描结果中的 ID 调用后续命令。
 - 清理前会重新校验安全规则：拒绝根目录、用户主目录、Lambda 数据/配置/托管目录及其上级目录；项目产物必须位于已添加的工作区目录内。
-- `deps relocate` 会复制到新位置并更新对应配置（Go `go env`、npm `.npmrc`、Maven `settings.xml` 或当前用户环境变量）；默认保留旧目录。加 `--remove-old` 时计划会被标记为破坏性，仅当配置校验成功后才删除旧目录。可用 `<provider>:<KEY>` 直接定位，如 `go:GOPATH`、`rust:CARGO_HOME`、`node:NPM_CONFIG_PREFIX`、`java:MAVEN_REPOSITORY`、`python:PIP_CACHE_DIR`、`dotnet:NUGET_PACKAGES`；迁移 `GOPATH` 时会同步更新位于旧 `GOPATH` 内的缓存/工具目录配置，迁移 `CARGO_HOME`/`RUSTUP_HOME` 时会同步已激活 Rust 工具链中的路径。若 Go 目录被环境变量覆盖，计划会同步更新当前用户环境变量（不修改系统级配置），失败时连同 `go env` 一起回滚；`npm_config_cache`/`npm_config_prefix`（或大写形式）覆盖 `.npmrc` 时仍会拒绝迁移并提示先移除。
+- `deps relocate` 会复制到新位置并更新对应配置（Go `go env`、npm `.npmrc`、Maven `settings.xml` 或当前用户环境变量）；默认保留旧目录。加 `--remove-old` 时计划会被标记为破坏性，仅当配置校验成功后才删除旧目录。可用 `<provider>:<KEY>` 直接定位，如 `go:GOPATH`、`rust:CARGO_HOME`、`node:NPM_CONFIG_PREFIX`、`java:MAVEN_REPOSITORY`、`python:PIP_CACHE_DIR`、`dotnet:NUGET_PACKAGES`、`flutter:PUB_CACHE`；迁移 `GOPATH` 时会同步更新位于旧 `GOPATH` 内的缓存/工具目录配置，迁移 `CARGO_HOME`/`RUSTUP_HOME` 时会同步已激活 Rust 工具链中的路径。若 Go 目录被环境变量覆盖，计划会同步更新当前用户环境变量（不修改系统级配置），失败时连同 `go env` 一起回滚；`npm_config_cache`/`npm_config_prefix`（或大写形式）覆盖 `.npmrc` 时仍会拒绝迁移并提示先移除。
 
 ## 设置
 

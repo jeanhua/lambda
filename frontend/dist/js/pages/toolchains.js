@@ -739,6 +739,39 @@ export async function render(container, ctx) {
         };
       }
     }
+    if (current === 'flutter') {
+      if (key === 'pubCache') {
+        return {
+          config: {
+            kind: 'env',
+            key: 'PUB_CACHE',
+            label: 'PUB_CACHE',
+            path: true,
+            placeholder: '/opt/pub-cache',
+            description: t('pub 缓存目录；留空恢复默认缓存位置。'),
+          },
+          migrate: v ? {
+            provider: 'flutter',
+            envKey: 'pubCache',
+            label: t('pub 缓存'),
+            description: t('将复制 pub 缓存目录并更新当前用户环境变量 PUB_CACHE。'),
+            infoText: t('先复制目录并校验，再更新当前用户环境变量；失败时自动回滚并清理新位置副本。'),
+          } : null,
+        };
+      }
+      if (key === 'flutterRoot' && v) {
+        return {
+          config: {
+            kind: 'env',
+            key: 'FLUTTER_ROOT',
+            label: 'FLUTTER_ROOT',
+            path: true,
+            placeholder: '/opt/flutter',
+            description: t('Flutter SDK 安装根目录；若该变量由已激活工具链管理，需先移除激活。'),
+          },
+        };
+      }
+    }
     if (current === 'dotnet') {
       if (key === 'nugetPackages') {
         return {

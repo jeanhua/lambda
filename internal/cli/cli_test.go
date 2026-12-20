@@ -90,8 +90,8 @@ func TestProvidersJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &infos); err != nil {
 		t.Fatalf("decode providers: %v\n%s", err, out)
 	}
-	if len(infos) != 14 {
-		t.Fatalf("expected 14 providers, got %d", len(infos))
+	if len(infos) != 15 {
+		t.Fatalf("expected 15 providers, got %d", len(infos))
 	}
 	got := map[string]bool{}
 	for _, info := range infos {
@@ -100,7 +100,7 @@ func TestProvidersJSON(t *testing.T) {
 			t.Errorf("provider %s has no capabilities", info.ID)
 		}
 	}
-	for _, id := range []string{"go", "rust", "node", "java", "cpp", "maven", "gradle", "cmake", "vcpkg", "git", "gh", "git-lfs"} {
+	for _, id := range []string{"go", "rust", "node", "java", "python", "flutter", "dotnet", "cpp", "maven", "gradle", "cmake", "vcpkg", "git", "gh", "git-lfs"} {
 		if !got[id] {
 			t.Errorf("missing provider %s", id)
 		}

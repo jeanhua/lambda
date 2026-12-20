@@ -697,6 +697,12 @@ const EN = {
   '{name}（{id}）': '{name} ({id})',
   '{name}（{provider}）— {size}': '{name} ({provider}) — {size}',
   '{action}（{n}）': '{action} ({n})',
+  "通过 npm、cargo、go、pub 全局安装的工具包，由原生包管理器升级或卸载。": "Global packages installed via npm, cargo, go or pub; upgraded or removed by the native package manager.",
+  "使用 npm install -g、cargo install、go install 或 dart pub global activate 安装的工具会显示在这里。": "Tools installed with npm install -g, cargo install, go install or dart pub global activate appear here.",
+  "pub 缓存目录；留空恢复默认缓存位置。": "pub cache directory; leave empty to restore the default cache location.",
+  "pub 缓存": "pub cache",
+  "将复制 pub 缓存目录并更新当前用户环境变量 PUB_CACHE。": "Copies the pub cache directory and updates the current user environment variable PUB_CACHE.",
+  "Flutter SDK 安装根目录；若该变量由已激活工具链管理，需先移除激活。": "Flutter SDK installation root directory; if this variable is managed by an activated toolchain, deactivate it first.",
 };
 
 let mode = 'system';

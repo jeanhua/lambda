@@ -48,11 +48,13 @@ test('providerEcosystem and ecosystemLabel fall back for legacy payloads', () =>
   assert.equal(providerEcosystem({ id: 'maven' }), '');
   assert.equal(providerEcosystem({ id: 'maven', ecosystem: 'Java' }), 'java');
   assert.equal(providerEcosystem({ id: 'cpp' }), 'cpp');
+  assert.equal(providerEcosystem({ id: 'flutter' }), 'flutter');
   assert.equal(providerEcosystem({ id: 'git' }), 'git');
   assert.equal(providerEcosystem({ id: 'gh' }), 'git');
   assert.equal(providerEcosystem({ id: 'git-lfs' }), 'git');
   assert.equal(ecosystemLabel('java'), 'Java');
   assert.equal(ecosystemLabel('cpp'), 'C/C++');
+  assert.equal(ecosystemLabel('flutter'), 'Flutter');
   assert.equal(ecosystemLabel('git'), 'Git');
   assert.equal(ecosystemLabel('zig'), 'zig');
   assert.equal(ecosystemLabel(''), '');

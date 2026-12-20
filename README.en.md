@@ -16,22 +16,22 @@ Lambda is a modular, extensible local development toolchain manager. It ships bo
 ## Features
 
 ### Toolchain management
-- **Discovery and detection**: detects Go, Rust, Node.js, Java, Python and .NET toolchains, Maven, Gradle, CMake, vcpkg, Git, GitHub CLI, Git LFS, plus companion tools such as npm, pnpm, yarn, pip, cargo, mvn, gradle, cmake, ninja, make, msbuild and ccache. Extra scan directories can be added per provider.
+- **Discovery and detection**: detects Go, Rust, Node.js, Java, Python, Flutter and .NET toolchains, Maven, Gradle, CMake, vcpkg, Git, GitHub CLI, Git LFS, plus companion tools such as npm, pnpm, yarn, pip, cargo, dart, pub, mvn, gradle, cmake, ninja, make, msbuild and ccache. Extra scan directories can be added per provider.
 - **Install, upgrade and uninstall**: fetches version lists and release archives from official sources, verifies SHA-256 / SHA-512, and atomically installs into Lambda's managed directory. One-click upgrades and uninstalls are supported.
 - **Activation and deactivation**: manages user-level PATH and environment variables reversibly, with automatic backups before changes.
 - **Manual plans**: operations that need a system package manager or elevation produce command guidance instead of running automatically.
 - **Plan first**: every change is previewed as a plan (steps, scope, estimated size, risks and warnings) before you confirm; results are verified afterwards.
 
 ### Mirrors and configuration
-- Discovers and edits npm, pnpm, pip, Cargo, Rustup, Go, Maven, Gradle and NuGet configuration.
-- Built-in mirror presets such as npmmirror, rsproxy, goproxy.cn, Aliyun Maven, Tsinghua PyPI and Huawei Cloud NuGet, plus custom values and connectivity tests.
+- Discovers and edits npm, pnpm, pip, Cargo, Rustup, Go, Maven, Gradle and NuGet configuration, plus pub / Flutter mirror configuration applied through user environment variables.
+- Built-in mirror presets such as npmmirror, rsproxy, goproxy.cn, Aliyun Maven, Tsinghua PyPI, Huawei Cloud NuGet, Flutter China community mirror, Tsinghua TUNA, SJTU and USTC pub mirrors, plus custom values and connectivity tests.
 - Preserves comments, unknown fields and line endings; snapshots files before writing so changes can be restored at any time.
 - JSON configuration export and import with sensitive fields hidden by default.
 
 ### Dependencies and storage
-- Scans disk usage of Go, npm, Cargo, Maven and Gradle caches, global packages and workspace project artifacts.
+- Scans disk usage of Go, npm, Cargo, Maven, Gradle and pub caches, global packages and workspace project artifacts.
 - Cleanup moves items to a restorable quarantine by default; permanent deletion requires explicit confirmation.
-- Relocates Go and npm caches while updating the corresponding configuration.
+- Relocates common directories for Go, Rust, Node.js, Java, Python, Flutter and .NET while updating the corresponding configuration or current-user environment variables.
 - Storage statistics are reused while fresh, refreshed periodically in the background on desktop, and can be rescanned manually.
 
 ### Health diagnostics and tasks
@@ -58,6 +58,7 @@ Lambda is a modular, extensible local development toolchain manager. It ships bo
 | **Node.js** (`node`) | ✅ PATH, common nvm/fnm/volta locations, Lambda-managed; npm/pnpm/yarn | ✅ nodejs.org/dist (including LTS), managed install | ✅ `.npmrc` (registry/proxy/prefix/cache) and pnpm configuration (registry) | ✅ npm cache and global prefix (relocatable), pnpm/yarn caches | ✅ `npm ls -g`, uninstall/upgrade via npm | ✅ |
 | **Java** (`java`) | ✅ PATH, `JAVA_HOME`, common install dirs, SDKMAN, jabba, Lambda-managed; mvn/gradle | ✅ Adoptium Temurin API | ✅ Maven `settings.xml` mirror and `localRepository` | ✅ `~/.m2/repository` (relocatable, custom `localRepository` supported), `~/.gradle/caches` | — (managed by Maven/Gradle) | ✅ |
 | **Python** (`python`) | ✅ PATH, `PYTHONHOME`, common pyenv/asdf/uv/conda locations, common install dirs, Lambda-managed; pip | ✅ python-build-standalone (GitHub Releases, 3.x stable/prerelease) | ✅ pip configuration (`index-url` mirror in `pip.conf`/`pip.ini`) and `PIP_CACHE_DIR` on detail page | ✅ pip cache (relocatable) | — | ✅ (`PYTHONHOME` validation and pip checks) |
+| **Flutter** (`flutter`) | ✅ PATH, `FLUTTER_ROOT`, common FVM locations, common install dirs, Lambda-managed; bundled Dart SDK and pub | ✅ official Flutter release index `releases_<platform>.json` (stable channel, Windows/macOS `.zip`, Linux `.tar.xz`, SHA-256) | ✅ pub / Flutter mirror configuration (user env vars `PUB_HOSTED_URL` / `FLUTTER_STORAGE_BASE_URL`, with official, Flutter China community, Tsinghua, SJTU and USTC presets) and `PUB_CACHE` / `FLUTTER_ROOT` on the detail page | ✅ pub cache (relocatable) | ✅ `dart pub global list`, upgraded via `dart pub global activate` and uninstalled via `dart pub global deactivate` | ✅ (`FLUTTER_ROOT`, bundled Dart SDK and PATH consistency checks) |
 | **.NET** (`dotnet`) | ✅ PATH, `DOTNET_ROOT` / `DOTNET_ROOT(x86|X64|ARM64)`, `~/.dotnet`, common install dirs, Lambda-managed; runtime-only installs listed too | ✅ official `releases-index.json` manifest + installers (SHA-512, LTS/prerelease labels) | ✅ NuGet `NuGet.Config` mirror (`nuget.org` package source) and `NUGET_PACKAGES` / `NUGET_HTTP_CACHE_PATH` on detail page | ✅ NuGet global packages and HTTP cache (relocatable) | — | ✅ (`DOTNET_ROOT` validation and runtime/SDK checks) |
 | **C/C++** (`cpp`) | ✅ gcc/g++/clang/clang++/cl, MSVC via vswhere; cmake/ninja/make/msbuild/ccache/vcpkg | ⚠️ component targets + manual plans (winget/brew/apt, etc.) | — | — | — | ✅ |
 | **Apache Maven** (`maven`) | ✅ PATH, `MAVEN_HOME` / `M2_HOME`, SDKMAN, Homebrew, Program Files, Lambda-managed | ✅ Maven Central metadata + official Apache archives (SHA-512, archive fallback) | — (mirror managed by the Java provider's `settings.xml`) | — | — | ✅ (JDK dependency and activation consistency checks) |
@@ -77,6 +78,7 @@ Notes:
 - On Windows, Git uses the official Git for Windows MinGit portable archive (only its `cmd` directory is added to PATH). On Linux/macOS, Git, GitHub CLI and Git LFS are usually maintained by the system package manager; install and upgrade produce manual commands. GitHub CLI and Git LFS archives are normalized to `<install dir>/bin/<executable>`, with checksums from the official `checksums.txt` and clearsigned `sha256sums.asc`.
 - On macOS, the official `CMake.app` bundle is expanded so the layout matches `<install dir>/bin/cmake` on Linux/Windows.
 - Python packages come from python-build-standalone (`install_only` archives) and only the interpreter directory is added to PATH. .NET packages come from the official release manifest; activation sets `DOTNET_ROOT` and adds the executable directory to PATH.
+- Flutter detection reads SDK version files only (it does not run `flutter --version`); the Dart SDK and pub are bundled with the Flutter SDK, and Linux packages use `.tar.xz`. Activation adds the SDK `bin` directory to PATH; pub mirror settings are applied through user environment variables without modifying system-level configuration.
 - Other toolchains or version managers (e.g. Deno) can be added through the Provider SPI; see [docs/PROVIDERS.md](docs/PROVIDERS.md) (Chinese).
 
 ## Download and run

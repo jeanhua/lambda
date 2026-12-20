@@ -18,7 +18,7 @@ cmd/lambda (Cobra)          cmd/lambda-gui (Wails v3 + 静态前端)
                                 │
                      internal/core (Provider SPI + Registry + Runtime)
                                 │
-            internal/providers/{golang,rust,node,java,python,dotnet,cpp,buildtools,gittools}  →  internal/providers/all
+            internal/providers/{golang,rust,node,java,python,flutter,dotnet,cpp,buildtools,gittools}  →  internal/providers/all
 ```
 
 支撑包：
@@ -26,7 +26,7 @@ cmd/lambda (Cobra)          cmd/lambda-gui (Wails v3 + 静态前端)
 - `internal/domain`：所有可序列化 DTO 与常量（Plan、Task、Config、Storage、Doctor 等）。
 - `internal/planner`：`Plan`（可序列化元数据 + 内存中的 `Apply` 闭包）与 `Reporter`。
 - `internal/config`：配置目标抽象 `Target`、预设合并 `MergePreset`、文件编辑器（INI 风格行编辑、pip 分节 INI、YAML 顶层标量、Cargo TOML 镜像、Maven / NuGet XML、Gradle 初始化脚本、`go env` 命令封装）、HTTP 连通性测试。
-- `internal/fetch`：带大小上限的 HTTP GET、SHA-256 / SHA-512 校验下载、安全归档解压（zip / tar / tar.gz）。
+- `internal/fetch`：带大小上限的 HTTP GET、SHA-256 / SHA-512 校验下载、安全归档解压（zip / tar / tar.gz / tar.xz / txz）。
 - `internal/fsutil`：原子写入、递归复制（保留权限与符号链接）、目录测量、只读安全删除。
 - `internal/platform`：路径解析（`LAMBDA_HOME` / `LAMBDA_USER_HOME`）、子进程执行（Windows `.cmd` 处理）、HTTP 代理发现（代理环境变量优先，其次 Windows 注册表 Internet Settings / macOS `scutil --proxy` 系统代理，回环地址直连）、用户环境修改（Windows 注册表 / Unix shell 配置块）。
 - `internal/store`：`state.json` 持久化（原子写入、并发安全、深拷贝快照）与配置快照存储（`index.json` + `.bak` 文件）。
@@ -110,15 +110,15 @@ cmd/lambda (Cobra)          cmd/lambda-gui (Wails v3 + 静态前端)
   - 拒绝根目录；拒绝等于或包含受保护目录（Home、Data、Config、Managed、Cache）的路径；拒绝位于 Managed/Data/Config 内的路径；项目产物必须位于某个工作区根目录内且不能等于根目录。
   - `quarantine` 将目录移动到 `<QuarantineDir>/<名称>-<随机>` 并写入 `index.json` 记录；`permanent` 使用 `fsutil.SafeRemoveAll` 永久删除并标记 `Destructive=true`。
 - 隔离区：`ListQuarantine`、`PlanRestoreQuarantine`（原路径已存在则拒绝；移动回原位置并校验后移除记录）、`PlanPurgeQuarantine`（破坏性，校验隔离区内路径后永久删除）。
-- 缓存迁移（`PlanRelocate`）：仅处理带有 `RelocateKind` 的可重定位位置；除 `LocationID` 外也支持通过 `Provider` + `EnvKey` 调用 provider 的可选 `RelocationResolver` 直接解析位置（Go、Rust、Node.js、Java、Python、.NET 的工具链详情页据此迁移常用目录，其中 `GOPATH` 等不在 `StorageLocations` 中以避免与嵌套缓存重复统计）：
+- 缓存迁移（`PlanRelocate`）：仅处理带有 `RelocateKind` 的可重定位位置；除 `LocationID` 外也支持通过 `Provider` + `EnvKey` 调用 provider 的可选 `RelocationResolver` 直接解析位置（Go、Rust、Node.js、Java、Python、Flutter、.NET 的工具链详情页据此迁移常用目录，其中 `GOPATH` 等不在 `StorageLocations` 中以避免与嵌套缓存重复统计）：
   - `go.modcache` / `go.cache` / `go.gobin` / `go.gopath`：执行 `go env -w KEY=<dest>` 并回读 `go env KEY` 校验；若同名进程/用户环境变量覆盖了目标键，则同步更新当前用户环境变量（通过 `Runtime.UserEnv` 复用激活的备份、状态与环境覆盖流程，不修改系统级配置，`PATH` 与已激活工具链管理的键会被拒绝）；`GOPATH` 迁移会同步更新位于旧 `GOPATH` 内的 `GOMODCACHE`、`GOCACHE`、`GOBIN`；失败时恢复 `go env` 原值、回滚用户环境变量并清理新副本；
   - `npm.cache` / `npm.prefix`：编辑 `.npmrc` 的 `cache` 或 `prefix` 键，保留其他内容；写入前检测 `.npmrc` 是否在规划后被修改，校验回读内容；同名 `npm_config_*` 环境变量覆盖时拒绝迁移并提示先移除；
   - `maven.repository`：编辑用户 `~/.m2/settings.xml` 的 `localRepository`，保留镜像、注释与其他配置；写入前检测文件是否在规划后被修改，校验失败时恢复原配置并清理新副本；
-  - `env:<ENV_KEY>`（Rust `CARGO_HOME`/`RUSTUP_HOME`、Python `PIP_CACHE_DIR`、.NET `NUGET_PACKAGES`/`NUGET_HTTP_CACHE_PATH` 等）：通过 `applyRelocatedEnv` 设置当前用户环境变量，重映射已激活 provider 安装中位于旧目录的路径，并验证 `Runtime.Getenv`；与当前激活工具链提供的值冲突时拒绝迁移，失败时回滚选择与环境变量并清理新副本。
+  - `env:<ENV_KEY>`（Rust `CARGO_HOME`/`RUSTUP_HOME`、Python `PIP_CACHE_DIR`、Flutter `PUB_CACHE`、.NET `NUGET_PACKAGES`/`NUGET_HTTP_CACHE_PATH` 等）：通过 `applyRelocatedEnv` 设置当前用户环境变量，重映射已激活 provider 安装中位于旧目录的路径，并验证 `Runtime.Getenv`；与当前激活工具链提供的值冲突时拒绝迁移，失败时回滚选择与环境变量并清理新副本。
   - 复制流程：先复制到目标同级的临时目录（`.lambda-partial-*`），完成后原子重命名为目标；源目录可以是只读缓存（复制过程先写后恢复权限）。可选 `RemoveOld`（标记破坏性）仅在配置校验通过后删除旧目录，否则提示手动清理。
   - 目标路径必须为绝对路径、非根目录、不能与受保护路径重叠、不能位于 Lambda 自身目录内、不能与源目录互相包含、且目标必须不存在。
 - Go 环境目标（`go.env`）除代理/校验外还包含 `GOPATH`、`GOBIN`、`GOCACHE`、`GOMODCACHE`；`GoEnvHooks` 提供运行时 `Getenv` 与 `UpdateUserEnv` 回调，用于展示环境变量覆盖并在写入时同步用户环境变量，校验失败同时回滚 `go env` 与用户环境变量。provider 的可选 `RelocationResolver` 接口与 `Runtime.EffectiveEnv` 用于让探测/迁移命令看到最新的环境覆盖。
-- 配置目标还包括 npm `.npmrc` 的 `prefix`/`cache`、Rust `rustup/settings.toml` 的 `default_toolchain`（`rustup.user`/`rustup.managed`，保留 TOML 注释与 `[overrides]`）、Maven `settings.xml` 的 `localRepository`、pip 配置的 `index-url`（`pip.config`，同步更新已有节并补写 `[global]`，保留注释与行尾）以及 NuGet `NuGet.Config` 的 `nuget.org` 包源（`nuget.config`，保留其他包源、认证与注释）。
+- 配置目标还包括 npm `.npmrc` 的 `prefix`/`cache`、Rust `rustup/settings.toml` 的 `default_toolchain`（`rustup.user`/`rustup.managed`，保留 TOML 注释与 `[overrides]`）、Maven `settings.xml` 的 `localRepository`、pip 配置的 `index-url`（`pip.config`，同步更新已有节并补写 `[global]`，保留注释与行尾）NuGet `NuGet.Config` 的 `nuget.org` 包源（`nuget.config`，保留其他包源、认证与注释），以及 pub / Flutter 镜像配置（`pub.mirror`：通过用户环境变量 `PUB_HOSTED_URL` / `FLUTTER_STORAGE_BASE_URL` 生效，支持预设、备份与回滚，无需文件快照）。
 - 工具链详情页的通用环境变量配置通过 `Engine.PlanSetUserEnv`（操作 `env.set`）完成：只修改当前用户环境变量，拒绝 `PATH`、非法变量名以及由已激活工具链管理的键，设置 `RequiresRestart=true`。
 - 全局包：`PlanPackageUninstall` / `PlanPackageUpgrade` 根据包 ID 前缀确定 provider，重新枚举 `GlobalPackages` 找到对应包（防止使用过期信息），调用 provider 的原生包管理器方案（卸载标记为破坏性）。
 

@@ -50,7 +50,7 @@ type Diagnoser interface {
 
 ### 通用
 
-- `Info()` 返回稳定的 `ID`（小写、简短，如 `go`、`rust`、`node`、`java`、`python`、`dotnet`、`cpp`、`maven`、`gradle`、`cmake`、`vcpkg`、`git`、`gh`、`git-lfs`）、显示名、描述。`ID` 也是状态键、路径组成部分与 ID 前缀。
+- `Info()` 返回稳定的 `ID`（小写、简短，如 `go`、`rust`、`node`、`java`、`python`、`flutter`、`dotnet`、`cpp`、`maven`、`gradle`、`cmake`、`vcpkg`、`git`、`gh`、`git-lfs`）、显示名、描述。`ID` 也是状态键、路径组成部分与 ID 前缀。
 - `Info()` 可声明 `Category`（`toolchain` 语言工具链 / `tool` 构建与包管理工具 / `vcs` 版本控制与 Git 工具）与 `Ecosystem`（如 `java`、`cpp`、`git`）：前端侧边栏与概览页据此分组，并据此展示「同生态相关工具」。内置分组（`toolchain`、`tool`、`vcs`）在 `frontend/dist/js/providerfilter.js` 中声明固定顺序与中文标签；未声明的旧 provider 默认归入 `toolchain`，其他未知类别会保留原始名称显示。
 - 所有方法都必须尊重 `ctx`（取消/超时）；不要在没有超时的情况下运行外部命令或发起 HTTP 请求。
 - 通过 `rt.Exec` 执行外部命令、`rt.HTTP` 发起网络请求、`rt.Getenv` 读取环境变量（它会把选中安装的激活环境与覆盖值考虑在内）、`rt.Paths` 获取目录、`rt.DownloadLock(path)` 串行化同一路径的下载、`rt.NowTime()` 读取时钟。
@@ -97,7 +97,7 @@ type Diagnoser interface {
 ### 配置（ConfigSource）
 
 - 使用 `internal/config` 提供的构造器/编辑器，或自行实现 `config.Target`：
-  - `Info`：`ID`（全局唯一，约定 `<tool>.<scope>`，如 `npm.user`、`pnpm.registry`、`pip.config`、`cargo.user`、`go.env`、`maven.settings`、`gradle.init`、`nuget.config`）、`Name`、`Description`、`Path`、`Fields`（`Key`/`Label`/`Description`/`Type`/`Placeholder`/`Sensitive`/`Required`）、`Presets`、`Notes`。
+  - `Info`：`ID`（全局唯一，约定 `<tool>.<scope>`，如 `npm.user`、`pnpm.registry`、`pip.config`、`pub.mirror`、`cargo.user`、`go.env`、`maven.settings`、`gradle.init`、`nuget.config`）、`Name`、`Description`、`Path`、`Fields`（`Key`/`Label`/`Description`/`Type`/`Placeholder`/`Sensitive`/`Required`）、`Presets`、`Notes`。
   - 一个 provider 可以返回多个目标（如 Node 同时返回 npm 与 pnpm 配置），前端会按 provider 自动分组并支持搜索。若某个 provider 只有部分变体需要配置能力，可用包装类型仅在该变体上实现 `ConfigSource`（参考 `buildtools.GradleProvider`）。
   - `Read`：返回当前有效值、来源、是否存在、警告（默认值也要返回，便于 UI 展示）。
   - `PlanWrite(desired)`：合并后的完整期望值 → 只读校验，无变化返回 `fmt.Errorf("配置没有变化")`（导入逻辑依赖此判断），否则返回 `*planner.Plan`。方案应设置 `SnapshotPaths`（要备份的配置文件）；`TargetDescription` 为文件路径。写入时保留注释/未知字段，原子写入并回读校验。
@@ -108,7 +108,7 @@ type Diagnoser interface {
 
 - 返回用户级缓存/工具目录：`ID`（留空时引擎用 `core.LocationID(provider, kind, canonicalPath)` 生成）、`Kind`（`cache`/`tools`/`artifact`）、`Name`、`Path`、`Cleanable`、`Risk`、`Description`。
 - 只有确认可安全清理的目录才设 `Cleanable=true`；不要把工具链安装目录、项目源码或 Lambda 自身目录列为可清理。不要返回用户主目录本身。
-- 可迁移缓存设置 `Relocatable=true` 与 `RelocateKind`（`go.modcache`、`go.cache`、`go.gobin`、`go.gopath`、`npm.cache`、`npm.prefix`、`maven.repository`、`env:<ENV_KEY>`）。不在 `StorageLocations` 中展示但需要按详情卡片或环境变量迁移的目录可由 provider 实现可选的 `core.RelocationResolver` 接口，由引擎通过 `Provider` + `EnvKey` 解析（Go 支持 `GOMODCACHE`、`GOCACHE`、`GOBIN`、`GOPATH`；Rust 支持 `CARGO_HOME`/`RUSTUP_HOME`，Node 支持 `npmPrefix`/`npmCache`，Java 支持 `mavenRepository`，Python 支持 `pipCache`，.NET 支持 `nugetPackages`/`nugetHTTPCache`）。使用 `env:<ENV_KEY>` 的迁移会写入当前用户环境变量并重映射已激活工具链中的旧路径，`PATH` 与 Lambda 托管目录会被拒绝。
+- 可迁移缓存设置 `Relocatable=true` 与 `RelocateKind`（`go.modcache`、`go.cache`、`go.gobin`、`go.gopath`、`npm.cache`、`npm.prefix`、`maven.repository`、`env:<ENV_KEY>`）。不在 `StorageLocations` 中展示但需要按详情卡片或环境变量迁移的目录可由 provider 实现可选的 `core.RelocationResolver` 接口，由引擎通过 `Provider` + `EnvKey` 解析（Go 支持 `GOMODCACHE`、`GOCACHE`、`GOBIN`、`GOPATH`；Rust 支持 `CARGO_HOME`/`RUSTUP_HOME`，Node 支持 `npmPrefix`/`npmCache`，Java 支持 `mavenRepository`，Python 支持 `pipCache`，Flutter 支持 `pubCache`，.NET 支持 `nugetPackages`/`nugetHTTPCache`）。使用 `env:<ENV_KEY>` 的迁移会写入当前用户环境变量并重映射已激活工具链中的旧路径，`PATH` 与 Lambda 托管目录会被拒绝。
 - 目录不存在时仍可返回（`Exists` 由引擎重新计算），但 `Cleanable` 与提示应合理。
 
 ### 全局包（PackageManager）
@@ -172,13 +172,13 @@ func Register(reg *core.Registry) error {
 }
 ```
 
-> 具体字段名请以 `internal/domain/models.go` 与现有 provider（`golang`、`node`、`rust`、`java`、`python`、`dotnet`、`cpp`、`buildtools`、`gittools`）为准。
+> 具体字段名请以 `internal/domain/models.go` 与现有 provider（`golang`、`node`、`rust`、`java`、`python`、`flutter`、`dotnet`、`cpp`、`buildtools`、`gittools`）为准。
 
 ## 测试
 
 - 使用注入的 `core.Executor` 假实现来模拟版本输出与包管理器命令；使用 `httptest` 模拟版本 API 与下载。
 - 使用临时目录构造 `core.Paths`（`Home`、`ManagedDir` 等均指向 `t.TempDir()`），不要读写真实用户目录。
-- 覆盖：未安装时的检测、多来源检测与去重、托管安装标记、版本解析、安装失败/校验失败、解压安全、配置读写保留未知字段、存储枚举、包管理方案与诊断。
+- 覆盖：未安装时的检测、多来源检测与去重、托管安装标记、版本解析、安装失败/校验失败、解压安全（含 `.tar.xz`）、配置读写保留未知字段、存储枚举、包管理方案与诊断。
 - 运行 `GOPROXY=https://goproxy.cn,direct go test ./...` 与 `go vet ./...`。
 
 ## 新 Provider 检查清单

@@ -10,6 +10,7 @@ import (
 	"github.com/jeanhua/lambda/internal/providers/buildtools"
 	"github.com/jeanhua/lambda/internal/providers/cpp"
 	"github.com/jeanhua/lambda/internal/providers/dotnet"
+	"github.com/jeanhua/lambda/internal/providers/flutter"
 	"github.com/jeanhua/lambda/internal/providers/gittools"
 	"github.com/jeanhua/lambda/internal/providers/golang"
 	"github.com/jeanhua/lambda/internal/providers/java"
@@ -26,6 +27,7 @@ func Providers() []core.Provider {
 		node.New(),
 		java.New(),
 		python.New(),
+		flutter.New(),
 		dotnet.New(),
 		cpp.New(),
 		buildtools.NewMaven(),

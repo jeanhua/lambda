@@ -145,6 +145,7 @@ const PROVIDER_NAMES = {
   node: 'Node.js',
   java: 'Java',
   python: 'Python',
+  flutter: 'Flutter',
   dotnet: '.NET',
   cpp: 'C/C++',
   maven: 'Apache Maven',
@@ -213,6 +214,7 @@ const TOOL_KIND_LABELS = {
   repl: '交互式工具',
   formatter: '格式化工具',
   'toolchain-manager': '工具链管理器',
+  runtime: '运行时',
 };
 
 /** Human-readable label for a detected related tool's kind. */
@@ -233,6 +235,7 @@ const SOURCE_LABELS = {
   jabba: 'jabba',
   'java-home': 'JAVA_HOME',
   PYTHONHOME: 'PYTHONHOME',
+  FLUTTER_ROOT: 'FLUTTER_ROOT',
   DOTNET_ROOT: 'DOTNET_ROOT',
   MAVEN_HOME: 'MAVEN_HOME',
   M2_HOME: 'M2_HOME',

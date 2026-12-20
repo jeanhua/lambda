@@ -59,13 +59,17 @@ const BRANDS = {
     viewBox: "0 0 24 24",
     body: "<path fill=\"#3776AB\" d=\"M12 2c-3.3 0-6 1-6 3.5V8h6v1H5.5C3 9 2 11 2 13.5S3 18 5.5 18H7v-3c0-2 1.5-3.5 3.5-3.5h5c1.6 0 3-1.2 3-2.8V5.5C18.5 3.2 15.3 2 12 2zm-2.3 2a1 1 0 1 1 0 2 1 1 0 0 1 0-2z\"/><path fill=\"#FFD43B\" d=\"M12 22c3.3 0 6-1 6-3.5V16h-6v-1h6.5C21 15 22 13 22 10.5S21 6 18.5 6H17v3c0 2-1.5 3.5-3.5 3.5h-5c-1.6 0-3 1.2-3 2.8v1.2C5.5 20.8 8.7 22 12 22zm2.3-2a1 1 0 1 1 0-2 1 1 0 0 1 0 2z\"/>",
   },
+  flutter: {
+    viewBox: "0 0 24 24",
+    body: "<path fill=\"#54C5F8\" d=\"M14.314 0L2.3 12 6 15.7 21.684.013h-7.357z\"/><path fill=\"#02569B\" d=\"M14.328 11.072L7.857 17.53l6.47 6.47H21.7l-6.46-6.468 6.46-6.46h-7.37z\"/>",
+  },
   dotnet: {
     viewBox: "0 0 24 24",
     body: "<rect x=\"2\" y=\"3\" width=\"20\" height=\"18\" rx=\"3\" fill=\"#512BD4\"/><rect x=\"3.9\" y=\"14.2\" width=\"1.8\" height=\"1.8\" rx=\"0.4\" fill=\"#FFFFFF\"/><rect x=\"6.9\" y=\"8\" width=\"1.15\" height=\"8\" fill=\"#FFFFFF\"/><rect x=\"9.75\" y=\"8\" width=\"1.15\" height=\"8\" fill=\"#FFFFFF\"/><path fill=\"#FFFFFF\" d=\"M7.4 8h0.9l2.1 8H9.5z\"/><rect x=\"11.8\" y=\"8\" width=\"1.15\" height=\"8\" fill=\"#FFFFFF\"/><rect x=\"11.8\" y=\"8\" width=\"3.4\" height=\"1.15\" fill=\"#FFFFFF\"/><rect x=\"11.8\" y=\"11.425\" width=\"2.7\" height=\"1.15\" fill=\"#FFFFFF\"/><rect x=\"11.8\" y=\"14.85\" width=\"3.4\" height=\"1.15\" fill=\"#FFFFFF\"/><rect x=\"16\" y=\"8\" width=\"4\" height=\"1.15\" fill=\"#FFFFFF\"/><rect x=\"17.425\" y=\"8\" width=\"1.15\" height=\"8\" fill=\"#FFFFFF\"/>",
   },
 };
 
-export const BRAND_PROVIDERS = Object.freeze(["go", "rust", "node", "java", "python", "dotnet", "cpp", "maven", "gradle", "cmake", "vcpkg", "git", "gh"]);
+export const BRAND_PROVIDERS = Object.freeze(["go", "rust", "node", "java", "python", "flutter", "dotnet", "cpp", "maven", "gradle", "cmake", "vcpkg", "git", "gh"]);
 
 export function hasBrandIcon(id) {
   return Object.prototype.hasOwnProperty.call(BRANDS, String(id || ""));

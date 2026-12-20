@@ -12,6 +12,8 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/ulikunitz/xz"
 )
 
 const (
@@ -19,7 +21,7 @@ const (
 	maxArchiveTotalBytes = 16 << 30
 )
 
-// ExtractArchive extracts .zip, .tar, .tar.gz or .tgz archives into destDir
+// ExtractArchive extracts .zip, .tar, .tar.gz, .tgz, .tar.xz or .txz archives into destDir
 // after stripping strip leading path components. Entries escaping destDir are
 // rejected. destDir must not exist or must be empty.
 func ExtractArchive(ctx context.Context, archivePath, destDir string, strip int, progress func(done, total int64)) error {
@@ -42,6 +44,8 @@ func ExtractArchive(ctx context.Context, archivePath, destDir string, strip int,
 		return extractZip(ctx, archivePath, destDir, strip, progress)
 	case strings.HasSuffix(lower, ".tar.gz"), strings.HasSuffix(lower, ".tgz"):
 		return extractTarGz(ctx, archivePath, destDir, strip, progress)
+	case strings.HasSuffix(lower, ".tar.xz"), strings.HasSuffix(lower, ".txz"):
+		return extractTarXz(ctx, archivePath, destDir, strip, progress)
 	case strings.HasSuffix(lower, ".tar"):
 		f, err := os.Open(archivePath)
 		if err != nil {
@@ -249,6 +253,19 @@ func extractTarGz(ctx context.Context, archivePath, destDir string, strip int, p
 	}
 	defer gz.Close()
 	return extractTar(ctx, gz, destDir, strip, progress)
+}
+
+func extractTarXz(ctx context.Context, archivePath, destDir string, strip int, progress func(done, total int64)) error {
+	f, err := os.Open(archivePath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	xr, err := xz.NewReader(f)
+	if err != nil {
+		return fmt.Errorf("打开 xz 失败: %w", err)
+	}
+	return extractTar(ctx, xr, destDir, strip, progress)
 }
 
 func extractTar(ctx context.Context, r io.Reader, destDir string, strip int, progress func(done, total int64)) error {

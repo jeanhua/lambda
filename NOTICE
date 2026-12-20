@@ -12,6 +12,7 @@ governed by its own license:
 - Wails v3 (https://github.com/wailsapp/wails) — MIT License
 - Cobra (https://github.com/spf13/cobra) — Apache License 2.0
 - go-toml/v2 (https://github.com/pelletier/go-toml) — MIT License
+- ulikunitz/xz (https://github.com/ulikunitz/xz) — BSD-3-Clause
 - golang.org/x/sys (https://cs.opensource.google/go/x/sys) — BSD-3-Clause
 - golang.org/x/term (https://cs.opensource.google/go/x/term) — BSD-3-Clause
 

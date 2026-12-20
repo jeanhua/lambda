@@ -26,7 +26,7 @@ type StorageLocation struct {
 type GlobalPackage struct {
 	ID             string `json:"id"`
 	Provider       string `json:"provider"`
-	Manager        string `json:"manager"` // npm, cargo, go
+	Manager        string `json:"manager"` // npm, cargo, go, pub
 	Name           string `json:"name"`
 	Version        string `json:"version"`
 	Path           string `json:"path,omitempty"`

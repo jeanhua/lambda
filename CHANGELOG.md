@@ -13,8 +13,11 @@
 ### 新增
 - 安装方案支持自定义安装目录，桌面端可选择目录，命令行新增 `--install-root` 参数。
 - 支持卸载工具链：Lambda 托管的安装自动卸载，非托管安装生成手动卸载指引。
-- 工具链详情页支持配置并迁移各生态常用目录与环境变量（Go、Rust、Node.js、Java、Python、.NET）。
+- 工具链详情页支持配置并迁移各生态常用目录与环境变量（Go、Rust、Node.js、Java、Python、Flutter、.NET）。
 - 镜像配置新增 pip（`pip.config`，`index-url`，支持清华、阿里云、中科大、腾讯云、华为云预设）与 NuGet（`nuget.config`，`nuget.org` 包源，支持华为云、腾讯云、阿里云预设），保留原有注释与其他配置并支持连通性测试。
+- 新增 Flutter 工具链支持：检测 Flutter SDK、内置 Dart SDK 与 pub（只读解析 SDK 版本文件，支持 `FLUTTER_ROOT`、FVM 常见位置与手动检测目录），从 Flutter 官方发行索引安装、升级和卸载 stable 版本（Windows/macOS `.zip`、Linux `.tar.xz`，校验 SHA-256）。
+- 新增 pub 配置与管理：`pub.mirror` 镜像配置（用户环境变量 `PUB_HOSTED_URL` / `FLUTTER_STORAGE_BASE_URL`，支持官方、Flutter 中国社区、清华 TUNA、上海交大、中科大预设）、pub 缓存存储与迁移（`PUB_CACHE`）、全局 pub 包升级/卸载以及 Flutter/Dart 环境诊断。
+- 新增 `.tar.xz` / `.txz` 归档解压支持（新增依赖 `github.com/ulikunitz/xz`，已更新 `NOTICE`）。
 
 ### 修复
 - 修复 .NET 发行元数据改用 `sdks` 数组与 `sdk` 对象后导致生成安装方案失败的问题。

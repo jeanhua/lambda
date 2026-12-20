@@ -116,6 +116,7 @@ test('label helpers cover known values and fall back gracefully', () => {
   assert.equal(providerName('rust'), 'Rust');
   assert.equal(providerName('node'), 'Node.js');
   assert.equal(providerName('java'), 'Java');
+  assert.equal(providerName('flutter'), 'Flutter');
   assert.equal(providerName('cpp'), 'C/C++');
   assert.equal(providerName('maven'), 'Apache Maven');
   assert.equal(providerName('gradle'), 'Gradle');
@@ -133,10 +134,12 @@ test('label helpers cover known values and fall back gracefully', () => {
   assert.equal(toolKindLabel('build-tool'), '构建工具');
   assert.equal(toolKindLabel('build'), '构建工具');
   assert.equal(toolKindLabel('package-manager'), '包管理器');
+  assert.equal(toolKindLabel('runtime'), '运行时');
   assert.equal(toolKindLabel('compiler'), '编译器');
   assert.equal(toolKindLabel('weird'), 'weird');
   assert.equal(toolKindLabel(''), '工具');
   assert.equal(sourceLabel('managed'), 'Lambda 托管');
+  assert.equal(sourceLabel('FLUTTER_ROOT'), 'FLUTTER_ROOT');
   assert.equal(sourceLabel('MAVEN_HOME'), 'MAVEN_HOME');
   assert.equal(sourceLabel('M2_HOME'), 'M2_HOME');
   assert.equal(sourceLabel('GRADLE_HOME'), 'GRADLE_HOME');
