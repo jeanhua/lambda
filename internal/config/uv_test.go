@@ -341,6 +341,139 @@ func TestUVTargetRejectsConflictingDefaultsAndMalformedTOML(t *testing.T) {
 	}
 }
 
+func TestUVTargetInlineIndexArray(t *testing.T) {
+	ctx := context.Background()
+	const tsinghua = "https://pypi.tuna.tsinghua.edu.cn/simple"
+
+	t.Run("update default and restore official", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "uv.toml")
+		original := "index = [{ name = \"corp\", url = \"https://corp.example/simple\", default = true, extra = \"keep\" }]\n# keep trailing comment\ncache-dir = \"/tmp/cache\"\n"
+		writeTestFile(t, path, original)
+		target := NewUVTarget(path, nil)
+		state, err := target.State(ctx)
+		if err != nil || state.Values["index-url"] != "https://corp.example/simple" || len(state.Warnings) == 0 {
+			t.Fatalf("state = %+v err=%v", state, err)
+		}
+		plan, err := target.PlanWrite(ctx, map[string]string{"index-url": tsinghua, "python-install-mirror": ""})
+		if err != nil {
+			t.Fatalf("PlanWrite: %v", err)
+		}
+		applyPlan(t, plan)
+		raw, _ := os.ReadFile(path)
+		text := string(raw)
+		for _, want := range []string{
+			"index = [{ name = \"corp\", url = \"" + tsinghua + "\", default = true, extra = \"keep\" }]",
+			"# keep trailing comment",
+			"cache-dir = \"/tmp/cache\"",
+		} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("missing %q in:\n%s", want, text)
+			}
+		}
+		if strings.Contains(text, "corp.example") || strings.Contains(text, "[[index]]") {
+			t.Fatalf("unexpected output:\n%s", text)
+		}
+		state, err = target.State(ctx)
+		if err != nil || state.Values["index-url"] != tsinghua {
+			t.Fatalf("state after update = %+v err=%v", state, err)
+		}
+		plan, err = target.PlanWrite(ctx, map[string]string{"index-url": DefaultUVIndexURL, "python-install-mirror": ""})
+		if err != nil {
+			t.Fatalf("PlanWrite official: %v", err)
+		}
+		applyPlan(t, plan)
+		raw, _ = os.ReadFile(path)
+		text = string(raw)
+		if strings.Contains(text, "index =") || strings.Contains(text, "corp.example") || strings.Contains(text, "lambda-mirror") {
+			t.Fatalf("official restore should remove inline index:\n%s", text)
+		}
+		if !strings.Contains(text, "cache-dir = \"/tmp/cache\"") || !strings.Contains(text, "# keep trailing comment") {
+			t.Fatalf("unrelated content lost:\n%s", text)
+		}
+		state, err = target.State(ctx)
+		if err != nil || state.Values["index-url"] != DefaultUVIndexURL {
+			t.Fatalf("state after restore = %+v err=%v", state, err)
+		}
+	})
+
+	t.Run("restore official keeps non-default entries", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "uv.toml")
+		original := "index = [{ name = \"extra\", url = \"https://extra.example/simple\" }, { name = \"corp\", url = \"https://corp.example/simple\", default = true }]\n"
+		writeTestFile(t, path, original)
+		target := NewUVTarget(path, nil)
+		plan, err := target.PlanWrite(ctx, map[string]string{"index-url": DefaultUVIndexURL, "python-install-mirror": ""})
+		if err != nil {
+			t.Fatalf("PlanWrite official: %v", err)
+		}
+		applyPlan(t, plan)
+		raw, _ := os.ReadFile(path)
+		text := string(raw)
+		if !strings.Contains(text, "name = \"extra\"") || !strings.Contains(text, "https://extra.example/simple") {
+			t.Fatalf("non-default entry lost:\n%s", text)
+		}
+		if strings.Contains(text, "corp") || strings.Contains(text, "default = true") {
+			t.Fatalf("default entry should be removed:\n%s", text)
+		}
+		state, err := target.State(ctx)
+		if err != nil || state.Values["index-url"] != DefaultUVIndexURL {
+			t.Fatalf("state = %+v err=%v", state, err)
+		}
+	})
+
+	t.Run("append managed entry when no default exists", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "uv.toml")
+		original := "index = [{ name = \"extra\", url = \"https://extra.example/simple\" }]\n"
+		writeTestFile(t, path, original)
+		target := NewUVTarget(path, nil)
+		plan, err := target.PlanWrite(ctx, map[string]string{"index-url": tsinghua, "python-install-mirror": ""})
+		if err != nil {
+			t.Fatalf("PlanWrite: %v", err)
+		}
+		applyPlan(t, plan)
+		raw, _ := os.ReadFile(path)
+		text := string(raw)
+		for _, want := range []string{
+			"name = \"extra\"",
+			"https://extra.example/simple",
+			"name = \"lambda-mirror\"",
+			tsinghua,
+			"default = true",
+		} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("missing %q in:\n%s", want, text)
+			}
+		}
+		if strings.Contains(text, "[[index]]") {
+			t.Fatalf("inline array should be edited in place:\n%s", text)
+		}
+		state, err := target.State(ctx)
+		if err != nil || state.Values["index-url"] != tsinghua {
+			t.Fatalf("state = %+v err=%v", state, err)
+		}
+	})
+
+	t.Run("multiline inline array", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "uv.toml")
+		original := "index = [\n  { name = \"corp\", url = \"https://corp.example/simple\", default = true },\n]\n"
+		writeTestFile(t, path, original)
+		target := NewUVTarget(path, nil)
+		plan, err := target.PlanWrite(ctx, map[string]string{"index-url": tsinghua, "python-install-mirror": ""})
+		if err != nil {
+			t.Fatalf("PlanWrite: %v", err)
+		}
+		applyPlan(t, plan)
+		raw, _ := os.ReadFile(path)
+		text := string(raw)
+		if !strings.Contains(text, tsinghua) || strings.Contains(text, "corp.example") {
+			t.Fatalf("multiline inline index not updated:\n%s", text)
+		}
+		state, err := target.State(ctx)
+		if err != nil || state.Values["index-url"] != tsinghua {
+			t.Fatalf("state = %+v err=%v", state, err)
+		}
+	})
+}
+
 func TestUVTargetEnvOverrideWarnings(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "uv.toml")

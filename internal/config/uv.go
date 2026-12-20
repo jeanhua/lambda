@@ -474,6 +474,582 @@ func appendUVManagedIndexBlock(lines []string, nl, indexURL string) []string {
 	)
 }
 
+type uvInlineIndexElement struct {
+	raw   string
+	entry uvIndexEntry
+}
+
+type uvInlineIndex struct {
+	startLine int
+	endLine   int // inclusive
+	head      string
+	tail      string
+	elements  []uvInlineIndexElement
+}
+
+// locateUVInlineIndex finds a top-level `index = [...]` inline array
+// assignment, including multi-line arrays. TOML array-of-tables syntax
+// (`[[index]]`) is handled by parseUVIndexSections instead.
+func locateUVInlineIndex(lines []string) (uvInlineIndex, bool, error) {
+	idx := findUVTopLevelKeyIndex(lines, "index")
+	if idx < 0 {
+		return uvInlineIndex{}, false, nil
+	}
+	eq := strings.IndexByte(stripLineEnding(lines[idx]), '=')
+	if eq < 0 {
+		return uvInlineIndex{}, false, nil
+	}
+	offset := 0
+	for i := 0; i < idx; i++ {
+		offset += len(lines[i])
+	}
+	openOff := -1
+	depth := 0
+	for lineIdx := idx; lineIdx < len(lines); lineIdx++ {
+		line := lines[lineIdx]
+		content := stripLineEnding(line)
+		startCol := 0
+		if lineIdx == idx {
+			startCol = eq + 1
+		}
+		inBasic, inLiteral, inComment := false, false, false
+		for i := startCol; i < len(content); i++ {
+			c := content[i]
+			if inComment {
+				break
+			}
+			if inBasic {
+				if c == '\\' {
+					i++
+					continue
+				}
+				if c == '"' {
+					inBasic = false
+				}
+				continue
+			}
+			if inLiteral {
+				if c == '\'' {
+					inLiteral = false
+				}
+				continue
+			}
+			switch c {
+			case ' ', '\t', '\r':
+				continue
+			case '#':
+				inComment = true
+			case '"':
+				if openOff < 0 {
+					return uvInlineIndex{}, false, fmt.Errorf("uv.toml 的顶层 index 配置不是行内数组，无法自动编辑")
+				}
+				inBasic = true
+			case '\'':
+				if openOff < 0 {
+					return uvInlineIndex{}, false, fmt.Errorf("uv.toml 的顶层 index 配置不是行内数组，无法自动编辑")
+				}
+				inLiteral = true
+			case '[':
+				if openOff < 0 {
+					openOff = offset + i
+					depth = 1
+				} else {
+					depth++
+				}
+			case ']':
+				if openOff >= 0 && depth > 0 {
+					depth--
+					if depth == 0 {
+						return buildUVInlineIndex(lines, idx, lineIdx, openOff, offset+i)
+					}
+				}
+			default:
+				if openOff < 0 {
+					return uvInlineIndex{}, false, fmt.Errorf("uv.toml 的顶层 index 配置不是行内数组，无法自动编辑")
+				}
+			}
+		}
+		offset += len(line)
+	}
+	if openOff >= 0 {
+		return uvInlineIndex{}, false, fmt.Errorf("uv.toml 的顶层 index 数组未闭合")
+	}
+	return uvInlineIndex{}, false, nil
+}
+
+func buildUVInlineIndex(lines []string, startLine, endLine, openOff, closeOff int) (uvInlineIndex, bool, error) {
+	text := strings.Join(lines[startLine:endLine+1], "")
+	head := text[:openOff+1]
+	tail := text[closeOff:]
+	inner := text[openOff+1 : closeOff]
+	segments := splitUVInlineArraySegments(inner)
+	elements := make([]uvInlineIndexElement, 0, len(segments))
+	for _, seg := range segments {
+		if !uvSegmentHasContent(seg) {
+			continue
+		}
+		entry, err := decodeUVInlineElement(seg)
+		if err != nil {
+			return uvInlineIndex{}, false, fmt.Errorf("解析 uv.toml 内联 index 配置失败: %w", err)
+		}
+		elements = append(elements, uvInlineIndexElement{raw: strings.TrimSpace(seg), entry: entry})
+	}
+	return uvInlineIndex{
+		startLine: startLine,
+		endLine:   endLine,
+		head:      head,
+		tail:      tail,
+		elements:  elements,
+	}, true, nil
+}
+
+func splitUVInlineArraySegments(inner string) []string {
+	var out []string
+	start := 0
+	depth := 0
+	inBasic, inLiteral := false, false
+	for i := 0; i < len(inner); i++ {
+		c := inner[i]
+		if inBasic {
+			if c == '\\' {
+				i++
+				continue
+			}
+			if c == '"' {
+				inBasic = false
+			}
+			continue
+		}
+		if inLiteral {
+			if c == '\'' {
+				inLiteral = false
+			}
+			continue
+		}
+		switch c {
+		case '#':
+			for i < len(inner) && inner[i] != '\n' {
+				i++
+			}
+		case '"':
+			inBasic = true
+		case '\'':
+			inLiteral = true
+		case '[', '{':
+			depth++
+		case ']', '}':
+			if depth > 0 {
+				depth--
+			}
+		case ',':
+			if depth == 0 {
+				out = append(out, inner[start:i])
+				start = i + 1
+			}
+		}
+	}
+	out = append(out, inner[start:])
+	return out
+}
+
+func uvSegmentHasContent(seg string) bool {
+	inBasic, inLiteral := false, false
+	for i := 0; i < len(seg); i++ {
+		c := seg[i]
+		if inBasic {
+			if c == '\\' {
+				i++
+				continue
+			}
+			if c == '"' {
+				inBasic = false
+			}
+			continue
+		}
+		if inLiteral {
+			if c == '\'' {
+				inLiteral = false
+			}
+			continue
+		}
+		switch c {
+		case '#':
+			for i < len(seg) && seg[i] != '\n' {
+				i++
+			}
+		case '"':
+			inBasic = true
+		case '\'':
+			inLiteral = true
+		case ' ', '\t', '\r', '\n':
+			continue
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+func decodeUVInlineElement(seg string) (uvIndexEntry, error) {
+	var wrapper struct {
+		Items []uvIndexEntry `toml:"items"`
+	}
+	// Append a newline so a trailing line comment in seg cannot swallow the
+	// closing bracket.
+	if err := toml.Unmarshal([]byte("items = ["+seg+"\n]"), &wrapper); err != nil {
+		return uvIndexEntry{}, err
+	}
+	if len(wrapper.Items) != 1 {
+		return uvIndexEntry{}, fmt.Errorf("期望单个索引项，实际解析到 %d 个", len(wrapper.Items))
+	}
+	return wrapper.Items[0], nil
+}
+
+func uvEndsWithLineComment(s string) bool {
+	inBasic, inLiteral := false, false
+	endsWithComment := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if inBasic {
+			if c == '\\' {
+				i++
+				continue
+			}
+			if c == '"' {
+				inBasic = false
+			}
+			continue
+		}
+		if inLiteral {
+			if c == '\'' {
+				inLiteral = false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			inBasic = true
+			endsWithComment = false
+		case '\'':
+			inLiteral = true
+			endsWithComment = false
+		case '#':
+			for i < len(s) && s[i] != '\n' {
+				i++
+			}
+			endsWithComment = true
+		case ' ', '\t', '\r', '\n':
+			continue
+		default:
+			endsWithComment = false
+		}
+	}
+	return endsWithComment
+}
+
+func (idx uvInlineIndex) render(elements []uvInlineIndexElement) string {
+	parts := make([]string, 0, len(elements))
+	for _, el := range elements {
+		raw := strings.TrimSpace(el.raw)
+		if uvEndsWithLineComment(raw) {
+			raw += "\n"
+		}
+		parts = append(parts, raw)
+	}
+	return idx.head + strings.Join(parts, ", ") + idx.tail
+}
+
+func replaceTOMLFieldValue(field, key, value string) (string, bool) {
+	inBasic, inLiteral := false, false
+	eq := -1
+	for i := 0; i < len(field); i++ {
+		c := field[i]
+		if inBasic {
+			if c == '\\' {
+				i++
+				continue
+			}
+			if c == '"' {
+				inBasic = false
+			}
+			continue
+		}
+		if inLiteral {
+			if c == '\'' {
+				inLiteral = false
+			}
+			continue
+		}
+		switch c {
+		case '#':
+			return field, false
+		case '"':
+			inBasic = true
+		case '\'':
+			inLiteral = true
+		case '=':
+			eq = i
+		}
+		if eq >= 0 {
+			break
+		}
+	}
+	if eq < 0 || strings.TrimSpace(field[:eq]) != key {
+		return field, false
+	}
+	rest := field[eq+1:]
+	lead := len(rest) - len(strings.TrimLeft(rest, " \t"))
+	vstart := eq + 1 + lead
+	tokLen := scanTOMLValueToken(field[vstart:])
+	if tokLen <= 0 {
+		return field, false
+	}
+	return field[:vstart] + strconv.Quote(value) + field[vstart+tokLen:], true
+}
+
+func scanTOMLValueToken(s string) int {
+	if s == "" {
+		return 0
+	}
+	switch s[0] {
+	case '"':
+		for i := 1; i < len(s); i++ {
+			if s[i] == '\\' {
+				i++
+				continue
+			}
+			if s[i] == '"' {
+				return i + 1
+			}
+		}
+		return 0
+	case '\'':
+		for i := 1; i < len(s); i++ {
+			if s[i] == '\'' {
+				return i + 1
+			}
+		}
+		return 0
+	}
+	i := 0
+	for i < len(s) {
+		switch s[i] {
+		case ',', '}', ']', '#', ' ', '\t', '\r', '\n':
+			return i
+		}
+		i++
+	}
+	return i
+}
+
+// replaceUVInlineTableField replaces the value of key inside the first inline
+// table found in raw, preserving all other fields and formatting.
+func replaceUVInlineTableField(raw, key, value string) (string, bool) {
+	open := -1
+	inBasic, inLiteral := false, false
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		if inBasic {
+			if c == '\\' {
+				i++
+				continue
+			}
+			if c == '"' {
+				inBasic = false
+			}
+			continue
+		}
+		if inLiteral {
+			if c == '\'' {
+				inLiteral = false
+			}
+			continue
+		}
+		switch c {
+		case '#':
+			for i < len(raw) && raw[i] != '\n' {
+				i++
+			}
+		case '"':
+			inBasic = true
+		case '\'':
+			inLiteral = true
+		case '{':
+			open = i
+		}
+		if open >= 0 {
+			break
+		}
+	}
+	if open < 0 {
+		return raw, false
+	}
+	depth := 0
+	closeIdx := -1
+	inBasic, inLiteral = false, false
+	for i := open; i < len(raw); i++ {
+		c := raw[i]
+		if inBasic {
+			if c == '\\' {
+				i++
+				continue
+			}
+			if c == '"' {
+				inBasic = false
+			}
+			continue
+		}
+		if inLiteral {
+			if c == '\'' {
+				inLiteral = false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			inBasic = true
+		case '\'':
+			inLiteral = true
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				closeIdx = i
+			}
+		}
+		if closeIdx >= 0 {
+			break
+		}
+	}
+	if closeIdx < 0 {
+		return raw, false
+	}
+	inner := raw[open+1 : closeIdx]
+	fieldStart := 0
+	replaceField := func(end int) (string, bool) {
+		field := inner[fieldStart:end]
+		newField, ok := replaceTOMLFieldValue(field, key, value)
+		if !ok {
+			return "", false
+		}
+		newInner := inner[:fieldStart] + newField + inner[end:]
+		return raw[:open+1] + newInner + raw[closeIdx:], true
+	}
+	depth = 0
+	inBasic, inLiteral = false, false
+	for i := 0; i < len(inner); i++ {
+		c := inner[i]
+		if inBasic {
+			if c == '\\' {
+				i++
+				continue
+			}
+			if c == '"' {
+				inBasic = false
+			}
+			continue
+		}
+		if inLiteral {
+			if c == '\'' {
+				inLiteral = false
+			}
+			continue
+		}
+		switch c {
+		case '#':
+			for i < len(inner) && inner[i] != '\n' {
+				i++
+			}
+		case '"':
+			inBasic = true
+		case '\'':
+			inLiteral = true
+		case '[', '{':
+			depth++
+		case ']', '}':
+			if depth > 0 {
+				depth--
+			}
+		case ',':
+			if depth == 0 {
+				if out, ok := replaceField(i); ok {
+					return out, true
+				}
+				fieldStart = i + 1
+			}
+		}
+	}
+	if out, ok := replaceField(len(inner)); ok {
+		return out, true
+	}
+	return raw, false
+}
+
+func replaceUVLineRange(lines []string, start, end int, replacement string) []string {
+	out := make([]string, 0, len(lines)-(end-start)+1)
+	out = append(out, lines[:start]...)
+	out = append(out, splitLinesKeepEnds(replacement)...)
+	out = append(out, lines[end:]...)
+	return out
+}
+
+func editUVInlineIndex(lines []string, nl, desiredIndex string, analysis uvAnalysis, idx uvInlineIndex) ([]string, error) {
+	if desiredIndex == DefaultUVIndexURL {
+		var kept []uvInlineIndexElement
+		for _, el := range idx.elements {
+			if el.entry.Default || el.entry.Name == uvManagedIndexName {
+				continue
+			}
+			kept = append(kept, el)
+		}
+		var out []string
+		if len(kept) == 0 {
+			out = removeUVLineRange(lines, idx.startLine, idx.endLine+1, nl)
+		} else {
+			out = replaceUVLineRange(lines, idx.startLine, idx.endLine+1, idx.render(kept))
+		}
+		return setUVTopLevelKey(out, nl, "index-url", nil), nil
+	}
+	if analysis.defaultEntries == 1 {
+		updated := false
+		kept := make([]uvInlineIndexElement, 0, len(idx.elements))
+		for _, el := range idx.elements {
+			if !updated && el.entry.Default {
+				raw, ok := replaceUVInlineTableField(el.raw, "url", desiredIndex)
+				if !ok {
+					return nil, fmt.Errorf("无法更新 uv.toml 中默认 [[index]] 的 url")
+				}
+				el.raw = raw
+				updated = true
+			}
+			kept = append(kept, el)
+		}
+		if !updated {
+			return nil, fmt.Errorf("未找到 uv.toml 中 default = true 的索引配置")
+		}
+		return replaceUVLineRange(lines, idx.startLine, idx.endLine+1, idx.render(kept)), nil
+	}
+	if findUVTopLevelKeyIndex(lines, "index-url") >= 0 {
+		v := desiredIndex
+		return setUVTopLevelKey(lines, nl, "index-url", &v), nil
+	}
+	for _, el := range idx.elements {
+		if el.entry.Name == uvManagedIndexName {
+			return nil, fmt.Errorf("uv.toml 中存在未标记为默认的 lambda-mirror 索引配置，请先手动修正 default = true")
+		}
+	}
+	kept := append(append([]uvInlineIndexElement(nil), idx.elements...), uvInlineIndexElement{
+		raw: fmt.Sprintf("{ name = %s, url = %s, default = true }", strconv.Quote(uvManagedIndexName), strconv.Quote(desiredIndex)),
+		entry: uvIndexEntry{
+			Name:    uvManagedIndexName,
+			URL:     desiredIndex,
+			Default: true,
+		},
+	})
+	return replaceUVLineRange(lines, idx.startLine, idx.endLine+1, idx.render(kept)), nil
+}
+
 // editUVConfig updates uv.toml text while preserving comments, unrelated
 // tables/keys and line endings. It updates the existing default [[index]]
 // entry in place (including an external user-defined default index), writes a
@@ -495,10 +1071,20 @@ func editUVConfig(content, desiredIndex, desiredMirror string, analysis uvAnalys
 				defaultSecs = append(defaultSecs, sec)
 			}
 		}
-		if len(defaultSecs) > 1 {
+		if len(defaultSecs) > 1 || analysis.defaultEntries > 1 {
 			return "", fmt.Errorf("uv.toml 中存在多个 default = true 的 [[index]] 配置，请先手动调整为单一默认索引后再应用")
 		}
-		if desiredIndex == DefaultUVIndexURL {
+		inline, hasInline, inlineErr := locateUVInlineIndex(lines)
+		if inlineErr != nil {
+			return "", inlineErr
+		}
+		if hasInline {
+			updated, editErr := editUVInlineIndex(lines, nl, desiredIndex, analysis, inline)
+			if editErr != nil {
+				return "", editErr
+			}
+			lines = updated
+		} else if desiredIndex == DefaultUVIndexURL {
 			// Remove all default entries and Lambda-managed entries, plus any
 			// legacy top-level index-url, restoring uv's built-in PyPI default.
 			seen := map[int]bool{}
