@@ -17,6 +17,7 @@ Lambda 使用 GitHub Actions 自动化测试、构建与发布。发布以 **标
 2. 更新 `wails.yaml` 与 `build/windows/info.json` 中的版本号（用于桌面端构建元数据与 Windows 资源）；如图标有变更，先将新图替换到 `icon/lambda-256.png` 并运行 `make icons`（需要 Python + Pillow 与 `wails3`）同步 `build/appicon.png`、`build/icon.ico`、`build/windows/icon.ico`、`frontend/dist/{logo,favicon}.png` 及 `cmd/lambda-gui/wails_windows_{amd64,arm64}.syso`；如仅版本号或清单有变更，运行 `make syso` 重新生成 `.syso` 并提交。
 3. 本地验证：
    ```bash
+   make release-check VERSION=v0.1.0   # 检查 CHANGELOG、wails.yaml、info.json 与 syso 版本是否遗漏；省略 VERSION 时自动取 CHANGELOG 最新版本
    make verify          # 格式检查 + go vet + go test ./...
    make test-js         # 可选：前端单元测试（需要 Node）
    make build           # 构建 CLI 与 GUI 到 build/bin
@@ -109,6 +110,7 @@ go build -tags production -trimpath \
 
 ## 故障排查
 
+- **`发布检查未通过`**：按 `make release-check VERSION=vX.Y.Z` 输出的失败项补齐对应元数据；如提示 `.syso` 内嵌版本不一致，运行 `make syso` 重新生成并提交。
 - **`CHANGELOG.md 缺少版本条目`**：确认 `CHANGELOG.md` 中存在 `## [x.y.z] - YYYY-MM-DD` 且已合并到触发标签的提交。
 - **`Release 已存在`**：发布流水线不会覆盖已发布的 Release。如确需重发，请先手动删除该 Release（标签保留或删除后重推），再重新触发。
 - **Linux GUI 构建失败**：确认使用 `-tags production,purego,gtk3` 且 `CGO_ENABLED=0`。

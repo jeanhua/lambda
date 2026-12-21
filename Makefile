@@ -55,7 +55,7 @@ SYSO_ICON := build/windows/icon.ico
 SYSO_MANIFEST := build/windows/wails.exe.manifest
 SYSO_INFO := build/windows/info.json
 
-.PHONY: help fmt fmt-check vet test test-js verify build build-cli build-gui bindings icons syso run-cli run-gui release-notes clean
+.PHONY: help fmt fmt-check vet test test-js verify build build-cli build-gui bindings icons syso run-cli run-gui release-notes release-check clean
 
 help:
 	@echo "Lambda 构建目标："
@@ -74,6 +74,7 @@ help:
 	@echo "  make run-cli ARGS='scan'   运行 CLI"
 	@echo "  make run-gui       以生产模式运行桌面端"
 	@echo "  make release-notes VERSION=v0.1.0   预览 Release 说明"
+	@echo "  make release-check VERSION=v0.1.0   检查发布元数据遗漏（省略 VERSION 自动取 CHANGELOG 最新版本）"
 	@echo "  make clean         清理构建产物"
 	@echo ""
 	@echo "变量：VERSION=$(VERSION) COMMIT=$(COMMIT) BUILD_DATE=$(BUILD_DATE)"
@@ -129,6 +130,9 @@ run-gui:
 
 release-notes:
 	sh scripts/release-notes.sh "$(VERSION)"
+
+release-check:
+	sh scripts/check-release.sh "$(VERSION)"
 
 clean:
 	rm -rf $(BIN_DIR) release

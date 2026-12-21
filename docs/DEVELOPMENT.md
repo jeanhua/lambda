@@ -28,7 +28,8 @@ make run-gui
 make bindings     # 重新生成 Wails JS 绑定（需要 wails3）
 make icons        # 根据 icon/lambda-256.png 同步图标并重新生成 syso（需要 Pillow + wails3）
 make syso         # 重新生成 cmd/lambda-gui/wails_windows_*.syso（需要 wails3）
-make release-notes TAG=v0.1.0   # 预览 GitHub Release 说明
+make release-notes VERSION=v0.1.0   # 预览 GitHub Release 说明
+make release-check VERSION=v0.1.0   # 检查发布元数据遗漏（CHANGELOG、wails.yaml、info.json、syso）
 ```
 
 单个测试：
