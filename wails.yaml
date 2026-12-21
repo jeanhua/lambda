@@ -5,7 +5,7 @@ project:
   name: lambda
   product_name: Lambda
   identifier: cn.jeanhua.lambda
-  version: 0.6.0
+  version: 0.7.0
 frontend:
   # Pure static HTML/CSS/ES modules live in frontend/dist and are embedded by
   # frontend/embed.go. No npm, bundler or framework is involved.

@@ -10,6 +10,15 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-21
+
+### 新增
+- Python provider 支持 `pip` 全局包管理：列出已安装的全局包及可更新状态，并通过 `pip install --upgrade` / `pip uninstall` 升级与卸载。
+- 新增 `core.PackageManager` 能力在 Python provider 上的实现，支持从托管、PATH 与已激活运行时中发现 Python 并读取其全局包。
+
+### 优化
+- 优化「依赖与空间」页面样式：概览改为统计卡片，存储位置与全局包按类别分组展示，补充分类图标、Provider 标识、包管理器筛选与扫描耗时信息。
+
 ## [0.6.0] - 2026-12-21
 
 ### 修复
