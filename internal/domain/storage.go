@@ -128,6 +128,23 @@ type DataDirChangeRequest struct {
 	RemoveOld   bool   `json:"removeOld,omitempty"`
 }
 
+// Local data categories that can be wiped through PlanClearData. Each
+// category maps to a dedicated subdirectory of Lambda's data directory or to
+// persisted preference fields; managed toolchains, active selections and user
+// environment modifications are never cleared.
+const (
+	ClearDataTasks      = "tasks"
+	ClearDataSnapshots  = "snapshots"
+	ClearDataQuarantine = "quarantine"
+	ClearDataDownloads  = "downloads"
+	ClearDataSettings   = "settings"
+)
+
+// ClearDataRequest selects the local data categories to permanently clear.
+type ClearDataRequest struct {
+	Categories []string `json:"categories"`
+}
+
 // Finding fix kinds shared by providers and the doctor optimizer.
 const (
 	FixKindEnv             = "env"

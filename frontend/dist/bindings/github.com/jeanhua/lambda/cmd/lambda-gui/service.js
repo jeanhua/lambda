@@ -315,6 +315,19 @@ export function PlanCleanup(req) {
 }
 
 /**
+ * PlanClearData builds a destructive plan to permanently wipe selected local
+ * data categories (task history, config snapshots, quarantine, download cache
+ * or local settings).
+ * @param {domain$0.ClearDataRequest} req
+ * @returns {$CancellablePromise<domain$0.Plan>}
+ */
+export function PlanClearData(req) {
+    return $Call.ByID(1026942995, req).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType13($result);
+    }));
+}
+
+/**
  * PlanConfigImport builds a plan to import an already-parsed export bundle.
  * @param {domain$0.ConfigExport} bundle
  * @returns {$CancellablePromise<domain$0.Plan>}

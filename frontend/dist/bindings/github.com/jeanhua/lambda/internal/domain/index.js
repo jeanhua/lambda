@@ -9,6 +9,7 @@ export {
     AppPaths,
     AppUpdateInfo,
     CleanupRequest,
+    ClearDataRequest,
     ConfigExport,
     ConfigExportTarget,
     ConfigField,

@@ -1,5 +1,6 @@
 // Settings page: tabbed sections for workspace roots, data directory,
-// manually scanned toolchain directories, appearance, updates and about.
+// manually scanned toolchain directories, local data cleanup, appearance
+// preferences, updates and about.
 
 import { html, toHtml } from '../html.js';
 import { icon } from '../icons.js';
@@ -19,6 +20,7 @@ import { getLocaleMode, t } from '../i18n.js';
 import { renderMarkdown } from '../markdown.js';
 import { showPlan } from '../plans.js';
 import { invalidateOverviewCache } from './overview.js';
+import { ACCENT_PRESETS, normalizeHexColor, parseAccent } from '../appearance.js';
 
 const PATH_ROWS = [
   ['configDir', '配置目录'],
@@ -32,11 +34,46 @@ const PATH_ROWS = [
   ['stateFile', '状态文件'],
 ];
 
+const CLEAR_CATEGORIES = [
+  {
+    id: 'tasks',
+    label: '任务记录',
+    desc: '已完成任务的历史记录、日志与历史方案快照',
+    pathKey: 'tasksDir',
+  },
+  {
+    id: 'snapshots',
+    label: '配置快照',
+    desc: '修改配置前自动保存的备份，清空后无法恢复历史配置',
+    pathKey: 'snapshotsDir',
+  },
+  {
+    id: 'quarantine',
+    label: '隔离区',
+    desc: '清理存储时移入隔离区的文件，清空后无法恢复',
+    pathKey: 'quarantineDir',
+  },
+  {
+    id: 'downloads',
+    label: '下载缓存',
+    desc: '已下载的安装包缓存，后续安装时会重新下载',
+    pathKey: 'downloadsDir',
+  },
+  {
+    id: 'settings',
+    label: '本地设置',
+    desc: '工作区根目录与手动检测目录设置，不影响工具链安装和激活环境',
+    pathKey: '',
+  },
+];
+
 const TABS = [
   { id: 'workspace', label: '工作区', icon: 'folder' },
   { id: 'datadir', label: '数据目录', icon: 'deps' },
   { id: 'scan', label: '检测目录', icon: 'search' },
-  { id: 'about', label: '外观与关于', icon: 'info' },
+  { id: 'cleanup', label: '数据清空', icon: 'trash' },
+  { id: 'appearance', label: '外观', icon: 'sun' },
+  { id: 'about', label: '关于', icon: 'info' },
 ];
 const TAB_IDS = new Set(TABS.map((tab) => tab.id));
 
@@ -53,6 +90,7 @@ export async function render(container, ctx) {
   let scanProvider = '';
   let updateInfo = ctx.state.updateInfo || null;
   let checkingUpdate = false;
+  const selectedClear = new Set();
 
   const offUpdate = onUpdateEvent((next) => {
     if (!alive || !next) return;
@@ -311,14 +349,14 @@ export async function render(container, ctx) {
       </div>`;
   }
 
-  function renderAppearanceCard() {
+  function renderThemeCard() {
     const themeMode = typeof ctx.getThemeMode === 'function' ? ctx.getThemeMode() : ctx.getTheme();
     const localeMode = getLocaleMode();
     return html`
       <section class="card">
         <div class="card-head">
           <div>
-            <div class="card-title">${icon('sun', 17)}<span>${t('外观与语言')}</span></div>
+            <div class="card-title">${icon('sun', 17)}<span>${t('主题与语言')}</span></div>
             <div class="card-sub">${t('主题默认跟随系统，界面语言可随时切换。')}</div>
           </div>
         </div>
@@ -341,6 +379,126 @@ export async function render(container, ctx) {
           </div>
         </div>
       </section>`;
+  }
+
+  function renderInterfaceCard() {
+    const density = typeof ctx.getDensity === 'function' ? ctx.getDensity() : 'comfortable';
+    const motion = typeof ctx.getMotion === 'function' ? ctx.getMotion() : 'full';
+    return html`
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">${icon('overview', 17)}<span>${t('界面与动效')}</span></div>
+            <div class="card-sub">${t('调整界面密度与动画效果，设置会立即生效并保存到本地。')}</div>
+          </div>
+        </div>
+        <div class="card-body stack" style="gap:14px">
+          <div>
+            <div class="field-label" style="margin-bottom:8px">${t('界面密度')}</div>
+            <div class="segmented" role="group" aria-label="${t('界面密度')}">
+              <button type="button" class="${density === 'comfortable' ? 'active' : ''}" data-density-set="comfortable">${t('舒适')}</button>
+              <button type="button" class="${density === 'compact' ? 'active' : ''}" data-density-set="compact">${t('紧凑')}</button>
+            </div>
+            <div class="field-desc" style="margin-top:8px">${t('紧凑模式会缩小间距、控件高度与表格行高，适合小屏幕或高信息密度。')}</div>
+          </div>
+          <div>
+            <div class="field-label" style="margin-bottom:8px">${t('动效')}</div>
+            <div class="segmented" role="group" aria-label="${t('动效')}">
+              <button type="button" class="${motion === 'full' ? 'active' : ''}" data-motion-set="full">${t('标准')}</button>
+              <button type="button" class="${motion === 'reduced' ? 'active' : ''}" data-motion-set="reduced">${t('减弱动效')}</button>
+            </div>
+            <div class="field-desc" style="margin-top:8px">${t('减弱动效会停用页面切换、悬停与进度动画。')}</div>
+          </div>
+        </div>
+      </section>`;
+  }
+
+  function renderAccentCard() {
+    const rawAccent = typeof ctx.getAccent === 'function' ? ctx.getAccent() : 'cobalt';
+    const current = parseAccent(rawAccent);
+    const customHex = current.custom ? current.color : '#5875ff';
+    return html`
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">${icon('eye', 17)}<span>${t('强调色')}</span></div>
+            <div class="card-sub">${t('强调色用于按钮、链接、选中状态与进度指示，自定义颜色会随深浅主题自动调整明暗。')}</div>
+          </div>
+          ${badge(current.custom ? t('自定义 {color}', { color: current.color }) : t(current.label), 'brand')}
+        </div>
+        <div class="card-body stack" style="gap:14px">
+          <div class="swatch-grid" role="group" aria-label="${t('强调色预设')}">
+            ${ACCENT_PRESETS.map((preset) => {
+              const active = !current.custom && current.id === preset.id;
+              return html`
+                <button type="button" class="swatch ${active ? 'active' : ''}" data-accent-set="${preset.id}" aria-pressed="${active ? 'true' : 'false'}">
+                  <span class="swatch-dot" style="background:${preset.color}"></span>
+                  <span>${t(preset.label)}</span>
+                </button>`;
+            })}
+          </div>
+          <div class="accent-custom">
+            <span class="field-label" style="margin:0">${t('自定义颜色')}</span>
+            <input class="color-input" type="color" data-accent-custom-color value="${customHex}" aria-label="${t('选择自定义强调色')}">
+            <input class="input input-sm color-hex" type="text" data-accent-custom-hex value="${current.custom ? current.color : ''}" placeholder="#5875ff" maxlength="7" autocomplete="off" spellcheck="false" aria-label="${t('自定义强调色十六进制值')}">
+            <button class="btn btn-ghost btn-sm" type="button" data-action="apply-custom-accent">${t('应用')}</button>
+          </div>
+          <div class="field-desc">${t('可选择预设强调色，或输入十六进制颜色（例如 #22c55e）。')}</div>
+        </div>
+      </section>`;
+  }
+
+  function selectedClearCategories() {
+    return CLEAR_CATEGORIES.map((cat) => cat.id).filter((id) => selectedClear.has(id));
+  }
+
+  function renderCleanupTab() {
+    const paths = settings?.paths || {};
+    const selected = selectedClearCategories();
+    return html`
+      <div class="stack" style="gap:16px">
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">${icon('trash', 17)}<span>${t('数据清空')}</span>${badge(t('不可恢复'), 'danger', 'alert')}</div>
+              <div class="card-sub">${t('选择要永久清空的本地数据类别，生成方案并预览确认后才会执行。')}</div>
+            </div>
+            <label class="ack-check"><input type="checkbox" data-clear-all ${selected.length === CLEAR_CATEGORIES.length ? 'checked' : ''}><span>${t('全选')}</span></label>
+          </div>
+          <div class="card-body stack" style="gap:12px">
+            ${infoBanner(t('清空操作会从磁盘永久删除所选数据且无法恢复；受管工具链、激活环境与配置文件不受影响。'), 'danger', 'alert')}
+            <div class="stack" style="gap:8px">
+              ${CLEAR_CATEGORIES.map((cat) => {
+                const checked = selectedClear.has(cat.id);
+                const path = cat.pathKey ? paths[cat.pathKey] : '';
+                return html`
+                  <label class="checkbox-card cleanup-item">
+                    <input type="checkbox" data-clear-cat="${cat.id}" ${checked ? 'checked' : ''}>
+                    <div class="cleanup-item-body">
+                      <strong>${t(cat.label)}</strong>
+                      <small>${t(cat.desc)}</small>
+                      ${path ? html`<div class="cleanup-path mono">${path}</div>` : ''}
+                    </div>
+                  </label>`;
+              })}
+            </div>
+            <div class="row-between" style="flex-wrap:wrap;gap:10px">
+              <span class="muted" style="font-size:12.5px" data-clear-count>${t('已选择 {n} 项', { n: selected.length })}</span>
+              <button class="btn btn-danger" type="button" data-action="plan-clear-data" ${selected.length === 0 ? 'disabled' : ''}>
+                ${icon('trash', 15)}<span>${t('生成清空方案')}</span>
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>`;
+  }
+
+  function renderAppearanceTab() {
+    return html`
+      <div class="stack" style="gap:16px">
+        <div class="grid grid-2">${renderThemeCard()}${renderInterfaceCard()}</div>
+        ${renderAccentCard()}
+      </div>`;
   }
 
   function renderEnvironmentCard() {
@@ -409,17 +567,36 @@ export async function render(container, ctx) {
       </section>`;
   }
 
-  function renderAboutCard() {
+  function renderAboutHeroCard() {
     return html`
       <section class="card">
-        <div class="card-body stack" style="gap:16px">
-          <div class="about-logo">
+        <div class="card-body stack" style="gap:14px">
+          <div class="about-logo" style="margin-bottom:0">
             <img class="brand-mark" src="./logo.png" alt="" aria-hidden="true" draggable="false">
             <div>
               <h3>${t(info?.name || 'Lambda')}</h3>
               <p>${t('工具链管理器 · 检测、安装、配置与清理')}</p>
             </div>
           </div>
+          <p class="about-intro">${t('Lambda 是一个开源的本地工具链管理器，用于统一检测、安装、升级、切换与清理 Go、Rust、Node.js、Java、Python、.NET、C/C++ 等语言工具链，以及 Maven、Gradle、CMake 等构建工具和 Git 相关工具。内置镜像配置、依赖清理、缓存迁移、健康诊断与配置快照，让开发环境保持清晰可控。')}</p>
+          <div class="about-links">
+            <a class="repo-link" href="https://github.com/jeanhua/lambda" data-external-url="https://github.com/jeanhua/lambda" rel="noopener noreferrer">${icon('arrowRight', 14)}<span>github.com/jeanhua/lambda</span></a>
+            <span class="muted" style="font-size:12.5px">${t('欢迎前往 GitHub 查看源码、反馈问题或参与贡献。')}</span>
+          </div>
+        </div>
+      </section>`;
+  }
+
+  function renderAboutInfoCard() {
+    return html`
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">${icon('info', 17)}<span>${t('版本与构建信息')}</span></div>
+            <div class="card-sub">${t('当前应用的版本、运行环境与开源许可信息。')}</div>
+          </div>
+        </div>
+        <div class="card-body">
           <div class="about-grid">
             <div class="about-item"><div class="k">${t('版本')}</div><div class="v">${formatVersion(info?.version || 'dev')}</div></div>
             <div class="about-item"><div class="k">${t('应用标识')}</div><div class="v mono">${info?.identifier || 'cn.jeanhua.lambda'}</div></div>
@@ -430,6 +607,15 @@ export async function render(container, ctx) {
           </div>
         </div>
       </section>`;
+  }
+
+  function renderAboutTab() {
+    return html`
+      <div class="stack" style="gap:16px">
+        ${renderAboutHeroCard()}
+        ${renderUpdateCard()}
+        <div class="grid grid-2">${renderAboutInfoCard()}${renderEnvironmentCard()}</div>
+      </div>`;
   }
 
   function renderTabsBar() {
@@ -452,14 +638,9 @@ export async function render(container, ctx) {
       return html`<div class="stack" style="gap:16px">${renderDataDirCard()}${renderPathsCard()}</div>`;
     }
     if (activeTab === 'scan') return renderScanDirsTab();
-    if (activeTab === 'about') {
-      return html`
-        <div class="stack" style="gap:16px">
-          <div class="grid grid-2">${renderAppearanceCard()}${renderEnvironmentCard()}</div>
-          ${renderUpdateCard()}
-          ${renderAboutCard()}
-        </div>`;
-    }
+    if (activeTab === 'cleanup') return renderCleanupTab();
+    if (activeTab === 'appearance') return renderAppearanceTab();
+    if (activeTab === 'about') return renderAboutTab();
     return renderRootsCard();
   }
 
@@ -481,6 +662,19 @@ export async function render(container, ctx) {
         ${renderTabsBar()}
         ${renderActiveTab()}
       </div>`);
+  }
+
+  function updateClearControls() {
+    const count = selectedClear.size;
+    const btn = container.querySelector('[data-action="plan-clear-data"]');
+    if (btn instanceof HTMLButtonElement) btn.disabled = count === 0;
+    const label = container.querySelector('[data-clear-count]');
+    if (label) label.textContent = t('已选择 {n} 项', { n: count });
+    const all = container.querySelector('[data-clear-all]');
+    if (all instanceof HTMLInputElement) {
+      all.checked = count === CLEAR_CATEGORIES.length;
+      all.indeterminate = count > 0 && count < CLEAR_CATEGORIES.length;
+    }
   }
 
   function addRootFromInput() {
@@ -562,6 +756,20 @@ export async function render(container, ctx) {
       return;
     }
 
+    const extLink = target.closest('[data-external-url]');
+    if (extLink) {
+      ev.preventDefault();
+      const url = extLink.getAttribute('data-external-url') || '';
+      if (url) {
+        try {
+          await api.openExternal(url);
+        } catch (err) {
+          toastError(err, t('打开链接失败'));
+        }
+      }
+      return;
+    }
+
     const copyBtn = target.closest('[data-copy-text]');
     if (copyBtn) {
       await copyWithToast(copyBtn.getAttribute('data-copy-text') || '', t('已复制路径'));
@@ -604,6 +812,30 @@ export async function render(container, ctx) {
     if (themeBtn) {
       const next = themeBtn.getAttribute('data-theme-set') || 'system';
       ctx.setTheme(next);
+      renderAll();
+      return;
+    }
+
+    const accentBtn = target.closest('[data-accent-set]');
+    if (accentBtn) {
+      const next = accentBtn.getAttribute('data-accent-set') || 'cobalt';
+      if (typeof ctx.setAccent === 'function') ctx.setAccent(next);
+      renderAll();
+      return;
+    }
+
+    const densityBtn = target.closest('[data-density-set]');
+    if (densityBtn) {
+      const next = densityBtn.getAttribute('data-density-set') || 'comfortable';
+      if (typeof ctx.setDensity === 'function') ctx.setDensity(next);
+      renderAll();
+      return;
+    }
+
+    const motionBtn = target.closest('[data-motion-set]');
+    if (motionBtn) {
+      const next = motionBtn.getAttribute('data-motion-set') || 'full';
+      if (typeof ctx.setMotion === 'function') ctx.setMotion(next);
       renderAll();
       return;
     }
@@ -685,6 +917,37 @@ export async function render(container, ctx) {
         }, { errorPrefix: t('生成数据目录修改方案失败') });
         break;
       }
+      case 'plan-clear-data': {
+        const categories = selectedClearCategories();
+        if (categories.length === 0) {
+          toast(t('请至少选择一个要清空的数据类别'), 'warning', 2400);
+          break;
+        }
+        await runAction(actionBtn, t('生成方案中…'), async () => {
+          const plan = await api.planClearData({ categories });
+          showPlan(plan, {
+            onApplied: () => {
+              selectedClear.clear();
+              invalidateOverviewCache({ clearReport: true });
+              setTimeout(() => { if (alive) load(); }, 1500);
+            },
+          });
+        }, { errorPrefix: t('生成清空数据方案失败') });
+        break;
+      }
+      case 'apply-custom-accent': {
+        const input = container.querySelector('[data-accent-custom-hex]');
+        const raw = input instanceof HTMLInputElement ? input.value.trim() : '';
+        const hex = normalizeHexColor(raw);
+        if (!hex) {
+          toast(t('请输入有效的十六进制颜色，例如 #5875ff'), 'warning', 2600);
+          if (input instanceof HTMLInputElement) input.focus();
+          break;
+        }
+        if (typeof ctx.setAccent === 'function') ctx.setAccent(hex);
+        renderAll();
+        break;
+      }
       case 'browse-scan-dir': {
         const provider = selectedScanProvider();
         if (!provider) break;
@@ -737,8 +1000,58 @@ export async function render(container, ctx) {
     }
   });
 
+  container.addEventListener('input', (ev) => {
+    const target = ev.target;
+    if (target instanceof HTMLInputElement && target.matches('[data-accent-custom-color]')) {
+      const hex = normalizeHexColor(target.value);
+      if (hex && typeof ctx.setAccent === 'function') {
+        ctx.setAccent(hex);
+        const hexInput = container.querySelector('[data-accent-custom-hex]');
+        if (hexInput instanceof HTMLInputElement) hexInput.value = hex;
+      }
+    }
+  });
+
   container.addEventListener('change', (ev) => {
     const target = ev.target;
+    if (target instanceof HTMLInputElement && target.matches('[data-clear-all]')) {
+      if (target.checked) {
+        for (const cat of CLEAR_CATEGORIES) selectedClear.add(cat.id);
+      } else {
+        selectedClear.clear();
+      }
+      for (const box of container.querySelectorAll('[data-clear-cat]')) {
+        if (box instanceof HTMLInputElement) {
+          box.checked = selectedClear.has(box.getAttribute('data-clear-cat') || '');
+        }
+      }
+      updateClearControls();
+      return;
+    }
+    if (target instanceof HTMLInputElement && target.matches('[data-clear-cat]')) {
+      const id = target.getAttribute('data-clear-cat') || '';
+      if (target.checked) selectedClear.add(id);
+      else selectedClear.delete(id);
+      updateClearControls();
+      return;
+    }
+    if (target instanceof HTMLInputElement && target.matches('[data-accent-custom-color]')) {
+      const hex = normalizeHexColor(target.value);
+      if (hex && typeof ctx.setAccent === 'function') ctx.setAccent(hex);
+      renderAll();
+      return;
+    }
+    if (target instanceof HTMLInputElement && target.matches('[data-accent-custom-hex]')) {
+      const hex = normalizeHexColor(target.value.trim());
+      if (!hex) {
+        toast(t('请输入有效的十六进制颜色，例如 #5875ff'), 'warning', 2600);
+        target.focus();
+        return;
+      }
+      if (typeof ctx.setAccent === 'function') ctx.setAccent(hex);
+      renderAll();
+      return;
+    }
     if (target instanceof HTMLInputElement && target.matches('[data-datadir-migrate]')) {
       const removeOld = container.querySelector('[data-datadir-remove-old]');
       if (removeOld instanceof HTMLInputElement) {
@@ -776,6 +1089,12 @@ export async function render(container, ctx) {
       if (target.matches('[data-new-datadir]')) {
         ev.preventDefault();
         const btn = container.querySelector('[data-action="plan-datadir"]');
+        if (btn instanceof HTMLButtonElement) btn.click();
+        return;
+      }
+      if (target.matches('[data-accent-custom-hex]')) {
+        ev.preventDefault();
+        const btn = container.querySelector('[data-action="apply-custom-accent"]');
         if (btn instanceof HTMLButtonElement) btn.click();
       }
     }

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -357,6 +358,103 @@ func (m *TaskManager) Finish(id string, status domain.TaskStatus, message, errTe
 
 func terminalStatus(s domain.TaskStatus) bool {
 	return s == domain.TaskSucceeded || s == domain.TaskFailed || s == domain.TaskCanceled
+}
+
+// ActiveCount returns the number of pending or running tasks.
+func (m *TaskManager) ActiveCount() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.loadLocked()
+	count := 0
+	for _, e := range m.entries {
+		if !terminalStatus(e.task.Status) {
+			count++
+		}
+	}
+	return count
+}
+
+// ClearHistory removes every finished task record, its log file and its plan
+// snapshot. Pending or running tasks and the files they still need are kept so
+// in-flight execution keeps reporting progress. It returns the number of
+// removed task records.
+func (m *TaskManager) ClearHistory() (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.loadLocked()
+	active := map[string]bool{}
+	keptPlans := map[string]bool{}
+	removed := 0
+	for id, e := range m.entries {
+		if !terminalStatus(e.task.Status) {
+			active[id] = true
+			if e.task.PlanID != "" {
+				keptPlans[e.task.PlanID] = true
+			}
+			continue
+		}
+		delete(m.entries, id)
+		removed++
+	}
+	dir := m.dir
+	if dir == "" {
+		return removed, nil
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return removed, nil
+		}
+		return removed, fmt.Errorf("读取任务目录失败: %w", err)
+	}
+	var firstErr error
+	recordErr := func(err error) {
+		if err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	for _, de := range entries {
+		name := de.Name()
+		full := filepath.Join(dir, name)
+		if de.IsDir() {
+			if name == "plans" {
+				recordErr(clearTaskPlanDir(full, keptPlans))
+				continue
+			}
+			recordErr(fsutil.SafeRemoveAll(full))
+			continue
+		}
+		id := strings.TrimSuffix(strings.TrimSuffix(name, ".json"), ".log")
+		if active[id] {
+			continue
+		}
+		recordErr(fsutil.SafeRemoveAll(full))
+	}
+	return removed, firstErr
+}
+
+func clearTaskPlanDir(dir string, keep map[string]bool) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("读取方案记录目录失败: %w", err)
+	}
+	for _, de := range entries {
+		name := de.Name()
+		full := filepath.Join(dir, name)
+		if !de.IsDir() {
+			planID := strings.TrimSuffix(name, ".json")
+			if keep[planID] {
+				continue
+			}
+		}
+		if err := fsutil.SafeRemoveAll(full); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Cancel requests cancellation of a running or pending task.

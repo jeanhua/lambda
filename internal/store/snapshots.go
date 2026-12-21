@@ -44,6 +44,23 @@ func (s *SnapshotStore) SetDir(dir string) {
 	s.dir = dir
 }
 
+// Clear permanently removes every snapshot and its content files and resets
+// the in-memory index. The directory is recreated lazily on the next load or
+// write.
+func (s *SnapshotStore) Clear() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if strings.TrimSpace(s.dir) == "" {
+		return fmt.Errorf("快照目录为空")
+	}
+	if err := fsutil.SafeRemoveAll(s.dir); err != nil {
+		return fmt.Errorf("清空配置快照失败: %w", err)
+	}
+	s.items = nil
+	s.loaded = false
+	return nil
+}
+
 func (s *SnapshotStore) loadLocked() error {
 	if s.loaded {
 		return nil

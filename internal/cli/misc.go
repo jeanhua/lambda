@@ -147,7 +147,48 @@ func newSettingsCommand(env *cliEnv) *cobra.Command {
 		newWorkspaceCommand(env),
 		newDataDirCommand(env),
 		newScanDirCommand(env),
+		newClearDataCommand(env),
 	)
+	return cmd
+}
+
+func newClearDataCommand(env *cliEnv) *cobra.Command {
+	var all bool
+	cmd := &cobra.Command{
+		Use:     "clear-data [category...]",
+		Aliases: []string{"clear"},
+		Short:   "清空任务记录、配置快照、隔离区、下载缓存或本地设置（先预览后执行）",
+		Long: "为所选本地数据类别生成清空方案。支持的类别：\n" +
+			"  tasks       已完成的任务记录、日志与方案快照\n" +
+			"  snapshots   配置修改前自动保存的快照\n" +
+			"  quarantine  隔离区中的文件与索引\n" +
+			"  downloads   安装包下载缓存\n" +
+			"  settings    工作区根目录与手动检测目录设置\n" +
+			"使用 --all 选择全部类别。清空操作不可恢复，执行前需要确认。",
+		Args: cobra.ArbitraryArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			a, err := env.getApp()
+			if err != nil {
+				return err
+			}
+			categories := append([]string{}, args...)
+			if all {
+				categories = []string{
+					domain.ClearDataTasks,
+					domain.ClearDataSnapshots,
+					domain.ClearDataQuarantine,
+					domain.ClearDataDownloads,
+					domain.ClearDataSettings,
+				}
+			}
+			plan, err := a.Engine.PlanClearData(cmd.Context(), domain.ClearDataRequest{Categories: categories})
+			if err != nil {
+				return err
+			}
+			return env.runPlan(cmd.Context(), plan, "清空数据")
+		},
+	}
+	cmd.Flags().BoolVar(&all, "all", false, "选择全部可清空的数据类别")
 	return cmd
 }
 

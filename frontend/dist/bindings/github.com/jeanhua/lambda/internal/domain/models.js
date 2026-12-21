@@ -437,6 +437,41 @@ export class CleanupRequest {
 }
 
 /**
+ * ClearDataRequest selects the local data categories to permanently clear.
+ */
+export class ClearDataRequest {
+    /**
+     * Creates a new ClearDataRequest instance.
+     * @param {Partial<ClearDataRequest>} [$$source = {}] - The source object to create the ClearDataRequest.
+     */
+    constructor($$source = {}) {
+        if (!("categories" in $$source)) {
+            /**
+             * @member
+             * @type {string[]}
+             */
+            this["categories"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ClearDataRequest instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {ClearDataRequest}
+     */
+    static createFrom($$source = {}) {
+        const $$createField0_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("categories" in $$parsedSource) {
+            $$parsedSource["categories"] = $$createField0_0($$parsedSource["categories"]);
+        }
+        return new ClearDataRequest(/** @type {Partial<ClearDataRequest>} */($$parsedSource));
+    }
+}
+
+/**
  * ConfigExport is a portable, human-readable config migration bundle.
  */
 export class ConfigExport {

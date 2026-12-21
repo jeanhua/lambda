@@ -151,9 +151,14 @@ lambda settings scan-dir add <provider> <directory> [directory...]
 lambda settings scan-dir remove <provider> <directory> [directory...]
 lambda settings scan-dir set <provider> [directory...]
 lambda settings scan-dir clear <provider> [provider...]
+
+lambda settings clear-data tasks snapshots   # 清空指定类别（先预览后执行，破坏性）
+lambda settings clear-data --all             # 选择全部类别：tasks/snapshots/quarantine/downloads/settings
 ```
 
 工作区目录与手动检测目录必须存在且为目录，每个列表最多 50 个，会自动去重（大小写/符号链接规范化）。`remove` 与 `set` 支持路径规范化匹配。数据目录修改在便携模式（`LAMBDA_HOME`）下不可用；迁移方案会更新状态、托管安装 ID 与已激活环境变量，默认保留旧目录，失败时回滚。
+
+`clear-data` 支持以下类别：`tasks`（已完成任务记录、日志与方案快照；存在进行中任务时会拒绝）、`snapshots`（配置快照）、`quarantine`（隔离区文件与索引）、`downloads`（安装包下载缓存）、`settings`（工作区根目录与手动检测目录设置）。清空计划标记为破坏性操作且不可恢复，不影响受管工具链、激活环境与配置文件。
 
 ## 任务
 

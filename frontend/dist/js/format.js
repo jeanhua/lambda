@@ -179,6 +179,7 @@ const OPERATION_LABELS = {
   'deps.restore': '恢复隔离项',
   'deps.relocate': '迁移缓存',
   'settings.data-dir': '修改数据目录',
+  'settings.clear-data': '清空本地数据',
   'deps.package.uninstall': '卸载全局包',
   'deps.package.upgrade': '升级全局包',
   'package.uninstall': '卸载全局包',

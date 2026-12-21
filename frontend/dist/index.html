@@ -25,6 +25,20 @@
       }
       document.documentElement.dataset.theme = theme;
       document.documentElement.dataset.themeMode = mode;
+      // Apply stored appearance preferences before first paint so accent and
+      // density do not flash. Custom accent colours are completed by the JS
+      // module once styles are available.
+      var accent = 'cobalt';
+      try { accent = localStorage.getItem('lambda.accent') || 'cobalt'; } catch (e) { /* ignore */ }
+      if (/^[a-z]+$/.test(accent)) document.documentElement.dataset.accent = accent;
+      else if (/^#[0-9a-f]{6}$/i.test(accent)) document.documentElement.dataset.accent = 'custom';
+      else document.documentElement.dataset.accent = 'cobalt';
+      var density = 'comfortable';
+      try { density = localStorage.getItem('lambda.density') || 'comfortable'; } catch (e) { /* ignore */ }
+      document.documentElement.dataset.density = density === 'compact' ? 'compact' : 'comfortable';
+      var motion = 'full';
+      try { motion = localStorage.getItem('lambda.motion') || 'full'; } catch (e) { /* ignore */ }
+      document.documentElement.dataset.motion = motion === 'reduced' ? 'reduced' : 'full';
     })();
   </script>
 </head>

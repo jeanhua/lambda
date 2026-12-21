@@ -233,6 +233,42 @@ func TestReadOnlyPlanningErrors(t *testing.T) {
 	}
 }
 
+func TestSettingsClearDataDryRunJSON(t *testing.T) {
+	out, err := runCLI(t, "settings", "clear-data", "downloads", "settings", "--dry-run", "--json")
+	if err != nil {
+		t.Fatalf("clear-data dry-run: %v\n%s", err, out)
+	}
+	var plan domain.Plan
+	if err := json.Unmarshal([]byte(out), &plan); err != nil {
+		t.Fatalf("decode plan: %v\n%s", err, out)
+	}
+	if plan.Operation != "settings.clear-data" || !plan.Destructive {
+		t.Fatalf("unexpected plan: %+v", plan)
+	}
+	if len(plan.Steps) != 2 {
+		t.Fatalf("steps = %d, want 2: %+v", len(plan.Steps), plan.Steps)
+	}
+
+	out, err = runCLI(t, "settings", "clear-data", "--all", "--dry-run", "--json")
+	if err != nil {
+		t.Fatalf("clear-data --all dry-run: %v\n%s", err, out)
+	}
+	plan = domain.Plan{}
+	if err := json.Unmarshal([]byte(out), &plan); err != nil {
+		t.Fatalf("decode plan: %v\n%s", err, out)
+	}
+	if len(plan.Steps) != 5 {
+		t.Fatalf("--all steps = %d, want 5", len(plan.Steps))
+	}
+
+	if _, err := runCLI(t, "settings", "clear-data", "bogus", "--dry-run"); err == nil || !strings.Contains(err.Error(), "未知的清空类别") {
+		t.Fatalf("unknown category error = %v", err)
+	}
+	if _, err := runCLI(t, "settings", "clear-data", "--dry-run"); err == nil || !strings.Contains(err.Error(), "至少选择一个") {
+		t.Fatalf("empty category error = %v", err)
+	}
+}
+
 func TestParseRelocateLocation(t *testing.T) {
 	cases := []struct {
 		arg      string

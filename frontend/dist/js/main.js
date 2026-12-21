@@ -8,6 +8,18 @@ import { api, errorText, onUpdateEvent } from './api.js';
 import { $, toast, toastError, errorBanner } from './ui.js';
 import { initWindowControls } from './titlebar.js';
 import { syncNativeWindowBackground } from './theme.js';
+import {
+  applyAccent,
+  applyDensity,
+  applyMotion,
+  applyStoredAppearance,
+  getAccent,
+  getDensity,
+  getMotion,
+  setAccent as persistAccent,
+  setDensity as persistDensity,
+  setMotion as persistMotion,
+} from './appearance.js';
 import { clampPercent, formatVersion, operationLabel, truncate } from './format.js';
 import { getLocaleMode, initLocale, setLocaleMode, t } from './i18n.js';
 import {
@@ -33,7 +45,7 @@ const NAV = [
   { id: 'deps', label: '依赖与空间', icon: 'deps', title: '依赖与空间', subtitle: '查看缓存占用、清理与迁移、管理全局包与隔离区' },
   { id: 'doctor', label: '健康诊断', icon: 'doctor', title: '健康诊断', subtitle: '检查 PATH、环境变量与工具链配置' },
   { id: 'tasks', label: '任务与日志', icon: 'tasks', title: '任务与日志', subtitle: '查看执行中的任务、历史记录与日志' },
-  { id: 'settings', label: '设置与关于', icon: 'settings', title: '设置与关于', subtitle: '工作区、数据目录、检测目录与外观' },
+  { id: 'settings', label: '设置与关于', icon: 'settings', title: '设置与关于', subtitle: '工作区、数据目录、检测目录、数据清空、外观与关于' },
 ];
 
 const PAGES = {
@@ -141,6 +153,8 @@ function applyTheme(next) {
   const root = document.documentElement;
   root.dataset.theme = theme;
   root.dataset.themeMode = themeMode;
+  // Custom accent palettes depend on the active theme.
+  applyAccent(document, getAccent(), theme);
   try {
     // The legacy key stored the resolved theme before follow-system existed;
     // drop it so old auto-saved defaults cannot pin the theme.
@@ -344,6 +358,16 @@ async function renderRoute() {
     getThemeMode: () => themeMode,
     setLocale: applyLocaleMode,
     getLocaleMode,
+    getAccent,
+    setAccent: (value) => {
+      const next = persistAccent(value);
+      applyAccent(document, next, theme);
+      return next;
+    },
+    getDensity,
+    setDensity: (value) => applyDensity(document, persistDensity(value)),
+    getMotion,
+    setMotion: (value) => applyMotion(document, persistMotion(value)),
     isCurrent: () => seq === routeSeq,
     searchReady,
   };
@@ -576,6 +600,7 @@ async function boot() {
   initLocale();
   applyStaticTranslations();
   applySavedTheme();
+  applyStoredAppearance(document, theme);
   initWindowControls();
   renderNav();
   initNav();

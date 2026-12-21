@@ -236,6 +236,13 @@ func (s *Service) PlanSetDataDir(ctx context.Context, req domain.DataDirChangeRe
 	return s.app.Engine.PlanSetDataDir(ctx, req)
 }
 
+// PlanClearData builds a destructive plan to permanently wipe selected local
+// data categories (task history, config snapshots, quarantine, download cache
+// or local settings).
+func (s *Service) PlanClearData(ctx context.Context, req domain.ClearDataRequest) (domain.Plan, error) {
+	return s.app.Engine.PlanClearData(ctx, req)
+}
+
 // ---- Configuration / mirrors ----------------------------------------------
 
 // ConfigList lists every configuration target contributed by providers.

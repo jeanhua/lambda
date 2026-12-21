@@ -117,6 +117,7 @@ Lambda 的所有数据都位于用户级目录，可完全卸载或迁移：
 - 设置 `LAMBDA_HOME=<目录>` 进入便携模式，配置、数据与缓存分别写入 `<目录>/{config,data,cache}`。
 - 非便携模式下可在桌面端「设置 → 数据目录」或 `lambda settings data-dir` 中修改数据目录并迁移现有数据。
 - 未配置环境变量时，可在桌面端「设置 → 检测目录」或 `lambda settings scan-dir` 中为各工具链添加额外检测目录。
+- 可在桌面端「设置 → 数据清空」或 `lambda settings clear-data` 中按类别预览并清空任务记录、配置快照、隔离区、下载缓存与本地设置；受管工具链与激活环境不受影响。
 - 状态文件为 `<DataDir>/state.json`；任务、配置快照、隔离区与环境修改备份分别位于 `<DataDir>/` 下的 `tasks/`、`snapshots/config/`、`quarantine/`、`env-backups/`。
 
 ## 文档
