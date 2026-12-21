@@ -76,8 +76,12 @@ func writeEnvBackup(paths core.Paths, backup envBackup) (string, error) {
 	return path, nil
 }
 
-// mergePathEntries removes previous managed entries from current and
-// prepends the new entries, preserving order and de-duplicating.
+// mergePathEntries builds the updated user PATH: newManaged entries are
+// placed first (de-duplicated among themselves), then current entries with at
+// most one occurrence of each previousManaged entry removed. Existing
+// occurrences of newManaged entries stay in the remainder so a directory that
+// already belonged to the user's PATH is not lost when Lambda switches away
+// from it later.
 func mergePathEntries(current []string, previousManaged, newManaged []string) []string {
 	prev := make(map[string]bool, len(previousManaged))
 	for _, p := range previousManaged {
@@ -98,15 +102,24 @@ func mergePathEntries(current []string, previousManaged, newManaged []string) []
 		seen[k] = true
 		out = append(out, p)
 	}
-	// Skip entries already added above as well, so a new managed directory
-	// that already sits later on PATH is promoted to the front instead of
-	// remaining shadowed by another executable earlier on PATH.
+	// Lambda prepends exactly one managed copy of each previous path, so
+	// remove only one occurrence and leave any pre-existing copies later on
+	// PATH intact.
+	removedPrev := make(map[string]bool, len(prev))
+	seen = make(map[string]bool, len(current))
 	for _, p := range current {
 		if strings.TrimSpace(p) == "" {
 			continue
 		}
 		k := pathKey(p)
-		if k == "" || prev[k] || seen[k] {
+		if k == "" {
+			continue
+		}
+		if prev[k] && !removedPrev[k] {
+			removedPrev[k] = true
+			continue
+		}
+		if seen[k] {
 			continue
 		}
 		seen[k] = true
@@ -116,11 +129,39 @@ func mergePathEntries(current []string, previousManaged, newManaged []string) []
 }
 
 // effectivePathAfterUpdate returns the PATH value a process observes after
-// applying update on top of base: previous managed entries are removed and
-// new managed entries are prepended, preserving other entries and order.
+// applying update on top of base: new managed entries are moved to the front
+// while every other base entry keeps its position. PreviousPath entries are
+// not removed from base because base is the host process PATH and those
+// directories may belong to the user, the system or other installed
+// toolchains; hiding them would make it impossible to detect other
+// installations of the same tool until the process restarts.
 func effectivePathAfterUpdate(base string, update EnvUpdate) string {
-	parts := mergePathEntries(filepath.SplitList(base), update.PreviousPath, update.PathPrepend)
+	parts := mergeOverlayPath(filepath.SplitList(base), update.PathPrepend)
 	return strings.Join(parts, string(os.PathListSeparator))
+}
+
+func mergeOverlayPath(current, newManaged []string) []string {
+	out := make([]string, 0, len(current)+len(newManaged))
+	seen := make(map[string]bool, len(current)+len(newManaged))
+	add := func(raw string) {
+		p := strings.Trim(strings.TrimSpace(raw), `"`)
+		if p == "" {
+			return
+		}
+		k := pathKey(p)
+		if k == "" || seen[k] {
+			return
+		}
+		seen[k] = true
+		out = append(out, p)
+	}
+	for _, p := range newManaged {
+		add(p)
+	}
+	for _, p := range current {
+		add(p)
+	}
+	return out
 }
 
 func pathKey(p string) string {

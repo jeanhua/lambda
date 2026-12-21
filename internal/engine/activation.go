@@ -249,38 +249,32 @@ func envMapDelete(m map[string]string, key string, windows bool) bool {
 }
 
 // mergeRuntimePath applies the same ordering rules as the platform env
-// applier to the current process PATH so providers immediately observe the
-// environment Lambda just wrote.
+// applier's effective PATH to the current process PATH so providers
+// immediately observe the environment Lambda just wrote. New managed entries
+// are moved to the front; other base entries are preserved so installations
+// that share the PATH remain detectable after switching the active selection.
 func mergeRuntimePath(base string, previousManaged, newManaged []string) string {
-	prev := map[string]bool{}
-	for _, p := range previousManaged {
-		p = strings.Trim(strings.TrimSpace(p), `"`)
-		if p != "" {
-			prev[core.CanonicalPath(p)] = true
-		}
-	}
 	var out []string
 	seen := map[string]bool{}
-	add := func(raw string, fromBase bool) {
+	add := func(raw string) {
 		p := strings.Trim(strings.TrimSpace(raw), `"`)
 		if p == "" {
 			return
 		}
 		key := core.CanonicalPath(p)
-		if key == "" || seen[key] || (fromBase && prev[key]) {
+		if key == "" || seen[key] {
 			return
 		}
 		seen[key] = true
 		out = append(out, p)
 	}
-	// New managed entries are always placed first, taking precedence over any
-	// pre-existing occurrence later on PATH.
 	for _, p := range newManaged {
-		add(p, false)
+		add(p)
 	}
 	for _, p := range filepath.SplitList(base) {
-		add(p, true)
+		add(p)
 	}
+	_ = previousManaged
 	return strings.Join(out, string(os.PathListSeparator))
 }
 

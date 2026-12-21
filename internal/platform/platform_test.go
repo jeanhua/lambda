@@ -15,7 +15,7 @@ import (
 func TestMergePathEntries(t *testing.T) {
 	current := []string{"/old/bin", "/usr/bin", "/new/bin", "", "/usr/bin", "/custom/bin"}
 	got := mergePathEntries(current, []string{"/old/bin"}, []string{"/new/bin", "/prepended/bin", "/prepended/bin"})
-	want := []string{"/new/bin", "/prepended/bin", "/usr/bin", "/custom/bin"}
+	want := []string{"/new/bin", "/prepended/bin", "/usr/bin", "/new/bin", "/custom/bin"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("mergePathEntries = %v, want %v", got, want)
 	}
@@ -32,6 +32,15 @@ func TestMergePathEntries(t *testing.T) {
 	}
 	if got := mergePathEntries(nil, nil, nil); len(got) != 0 {
 		t.Fatalf("empty inputs should give empty result, got %v", got)
+	}
+}
+
+func TestMergePathEntriesRemovesOnlyManagedCopy(t *testing.T) {
+	current := []string{"/a/bin", "/usr/bin", "/a/bin", "/custom/bin"}
+	got := mergePathEntries(current, []string{"/a/bin"}, []string{"/b/bin"})
+	want := []string{"/b/bin", "/usr/bin", "/a/bin", "/custom/bin"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("mergePathEntries = %v, want %v", got, want)
 	}
 }
 
@@ -58,7 +67,7 @@ func TestEffectivePathAfterUpdateKeepsBaseEntries(t *testing.T) {
 		PreviousPath: []string{"/old/bin"},
 		PathPrepend:  []string{"/new/bin"},
 	})
-	want := strings.Join([]string{"/new/bin", "/machine/bin", "/user/bin"}, sep)
+	want := strings.Join([]string{"/new/bin", "/machine/bin", "/old/bin", "/user/bin"}, sep)
 	if got != want {
 		t.Fatalf("effectivePathAfterUpdate = %q, want %q", got, want)
 	}

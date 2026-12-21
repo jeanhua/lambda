@@ -289,8 +289,8 @@ func TestNewRestoresSelectionAndExtraActivationOverlay(t *testing.T) {
 	New(reg, st, rt, store.NewSnapshotStore(filepath.Join(paths.SnapshotsDir, "config")), &fakeEnv{})
 
 	parts := filepath.SplitList(rt.Getenv("PATH"))
-	if len(parts) != 2 || parts[0] != managedDir || parts[1] != baseDir {
-		t.Fatalf("startup PATH = %v, want [%s %s]", parts, managedDir, baseDir)
+	if len(parts) != 3 || parts[0] != managedDir || parts[1] != staleDir || parts[2] != baseDir {
+		t.Fatalf("startup PATH = %v, want [%s %s %s]", parts, managedDir, staleDir, baseDir)
 	}
 	if got := rt.Getenv("OLD_BAD_KEY"); got != "" {
 		t.Fatalf("startup overlay OLD_BAD_KEY = %q, want masked", got)
