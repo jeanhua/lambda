@@ -32,6 +32,15 @@ func runCLI(t *testing.T, args ...string) (string, error) {
 	t.Setenv("CARGO_HOME", filepath.Join(home, ".cargo"))
 	t.Setenv("RUSTUP_HOME", filepath.Join(home, ".rustup"))
 	t.Setenv("npm_config_cache", filepath.Join(home, ".npm"))
+	// Isolate PATH so provider discovery never runs real system tools (npm,
+	// pnpm, go, ...). Those inherit the temporary HOME and may keep writing
+	// logs or update checks after exiting, racing with TempDir cleanup.
+	emptyPath := filepath.Join(root, "empty-path")
+	if err := os.MkdirAll(emptyPath, 0o755); err != nil {
+		t.Fatalf("create empty path dir: %v", err)
+	}
+	t.Setenv("PATH", emptyPath)
+	t.Setenv("Path", emptyPath)
 
 	outFile, err := os.CreateTemp(root, "cli-out-*")
 	if err != nil {
