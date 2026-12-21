@@ -27,6 +27,7 @@ import {
   riskTone,
 } from '../format.js';
 import { onTaskFinished } from '../taskstore.js';
+import { providerGlyph } from '../brandicons.js';
 import { t } from '../i18n.js';
 
 function kindTone(kind) {
@@ -34,6 +35,56 @@ function kindTone(kind) {
   if (kind === 'tools') return 'brand';
   if (kind === 'artifact') return 'warning';
   return 'muted';
+}
+
+const KIND_ORDER = ['cache', 'tools', 'artifact'];
+const KIND_ICONS = { cache: 'cache', tools: 'tools', artifact: 'folder' };
+const KIND_TONES = { cache: 'info', tools: 'brand', artifact: 'warn' };
+const KIND_FALLBACK_ICON = 'folder';
+
+const MANAGER_PROVIDERS = {
+  npm: 'node',
+  pnpm: 'node',
+  yarn: 'node',
+  bun: 'node',
+  cargo: 'rust',
+  go: 'go',
+  pub: 'flutter',
+  uv: 'uv',
+  pip: 'python',
+  pip3: 'python',
+  nuget: 'dotnet',
+  dotnet: 'dotnet',
+  maven: 'maven',
+  gradle: 'gradle',
+};
+
+function kindBucket(kind) {
+  return KIND_ORDER.includes(kind) ? kind : 'other';
+}
+
+function kindOrder(kind) {
+  const idx = KIND_ORDER.indexOf(kind);
+  return idx >= 0 ? idx : KIND_ORDER.length;
+}
+
+function kindIconName(kind) {
+  return KIND_ICONS[kind] || KIND_FALLBACK_ICON;
+}
+
+function kindToneClass(kind) {
+  return KIND_TONES[kind] || 'muted';
+}
+
+function managerOf(pkg) {
+  return String(pkg?.manager || 'unknown');
+}
+
+function managerProvider(manager, packages) {
+  const key = String(manager || '').toLowerCase();
+  if (MANAGER_PROVIDERS[key]) return MANAGER_PROVIDERS[key];
+  const found = (packages || []).find((pkg) => String(pkg?.manager || '').toLowerCase() === key && pkg?.provider);
+  return found ? found.provider : key;
 }
 
 export async function render(container, ctx) {
@@ -46,6 +97,7 @@ export async function render(container, ctx) {
   let selected = new Set();
   let mode = 'quarantine';
   let kindFilter = 'all';
+  let pkgFilter = 'all';
 
   let alive = true;
   let refreshTimer = 0;
@@ -213,14 +265,25 @@ export async function render(container, ctx) {
 
   function renderSummary() {
     if (!report) return '';
+    const all = locations();
+    const packages = report.packages || [];
+    const countKind = (kind) => all.filter((loc) => loc.kind === kind).length;
+    const stat = (iconName, tone, label, value, sub) => html`
+      <div class="deps-stat deps-tone-${tone}">
+        <span class="deps-stat-icon">${icon(iconName, 19)}</span>
+        <span class="deps-stat-info">
+          <span class="deps-stat-label">${label}</span>
+          <strong class="deps-stat-value">${value}</strong>
+          ${sub ? html`<span class="deps-stat-sub">${sub}</span>` : ''}
+        </span>
+      </div>`;
     return html`
-      <div class="summary-strip">
-        <div class="summary-chip">${icon('deps', 15)}<span>${t('总计')}</span><strong>${formatBytes(report.totalBytes)}</strong></div>
-        <div class="summary-chip"><span class="dot" style="background:var(--info)"></span><span>${t('缓存')}</span><strong>${formatBytes(report.cacheBytes)}</strong></div>
-        <div class="summary-chip"><span class="dot" style="background:var(--brand)"></span><span>${t('工具')}</span><strong>${formatBytes(report.toolsBytes)}</strong></div>
-        <div class="summary-chip"><span class="dot" style="background:var(--warn)"></span><span>${t('项目产物')}</span><strong>${formatBytes(report.artifactBytes)}</strong></div>
-        <div class="summary-chip"><span class="dot" style="background:var(--ok)"></span><span>${t('全局包')}</span><strong>${formatBytes(report.packageBytes)}</strong></div>
-        <div class="summary-chip muted">${icon('clock', 14)}<span>${t('扫描耗时 {duration} · {time}', { duration: formatDuration(report.durationMs), time: formatTime(report.scannedAt, true) })}</span></div>
+      <div class="deps-stats">
+        ${stat('deps', 'brand', t('总计'), formatBytes(report.totalBytes), t('{n} 处位置', { n: all.length }))}
+        ${stat('cache', 'info', t('缓存'), formatBytes(report.cacheBytes), t('{n} 处位置', { n: countKind('cache') }))}
+        ${stat('tools', 'violet', t('工具'), formatBytes(report.toolsBytes), t('{n} 处位置', { n: countKind('tools') }))}
+        ${stat('folder', 'warn', t('项目产物'), formatBytes(report.artifactBytes), t('{n} 处位置', { n: countKind('artifact') }))}
+        ${stat('package', 'ok', t('全局包'), formatBytes(report.packageBytes), t('{n} 个包', { n: packages.length }))}
       </div>`;
   }
 
@@ -248,7 +311,14 @@ export async function render(container, ctx) {
     const totalSelected = selected.size;
     const selectedSize = selectedBytes();
 
-    const rows = filtered.map((loc) => {
+    const tabs = [
+      { id: 'all', icon: 'layers', label: t('全部 {n}', { n: counts.all }) },
+      { id: 'cache', icon: kindIconName('cache'), label: t('缓存 {n}', { n: counts.cache }) },
+      { id: 'tools', icon: kindIconName('tools'), label: t('工具 {n}', { n: counts.tools }) },
+      { id: 'artifact', icon: kindIconName('artifact'), label: t('项目产物 {n}', { n: counts.artifact }) },
+    ];
+
+    const rowFor = (loc) => {
       const canClean = loc.cleanable && loc.exists !== false;
       const checked = selected.has(loc.id);
       const badges = [];
@@ -263,21 +333,58 @@ export async function render(container, ctx) {
             <input type="checkbox" data-clean-check="${loc.id}" ${checked ? 'checked' : ''} ${canClean ? '' : 'disabled'} title="${canClean ? t('选择以清理') : (loc.exists === false ? t('目录不存在') : t('该位置不支持清理'))}" aria-label="${t('选择 {name}', { name: t(loc.name) })}">
           </td>
           <td>
-            <div class="cell-main">${t(loc.name)}</div>
-            ${loc.description ? html`<div class="cell-sub">${t(loc.description)}</div>` : ''}
+            <div class="deps-item">
+              <span class="deps-item-icon deps-tone-${kindToneClass(loc.kind)}">${icon(kindIconName(loc.kind), 16)}</span>
+              <div class="grow">
+                <div class="cell-main">${t(loc.name)}</div>
+                ${loc.description ? html`<div class="cell-sub">${t(loc.description)}</div>` : ''}
+              </div>
+            </div>
           </td>
-          <td>${badge(kindLabel(loc.kind), kindTone(loc.kind))}</td>
+          <td>
+            <div class="deps-cell-stack">
+              ${badge(kindLabel(loc.kind), kindTone(loc.kind))}
+              ${loc.provider ? html`<span class="deps-provider">${providerGlyph(loc.provider)}<span>${providerName(loc.provider)}</span></span>` : ''}
+            </div>
+          </td>
           <td>
             <div class="cell-main">${formatBytes(loc.sizeBytes)}</div>
             <div class="cell-sub">${t('{n} 个文件', { n: formatNumber(loc.fileCount) })}${loc.lastModified ? ` · ${formatTime(loc.lastModified)}` : ''}</div>
           </td>
-          <td><span class="cell-path">${loc.path}</span>${loc.scanError ? html`<div class="cell-sub" style="color:var(--danger)">${t(loc.scanError)}</div>` : ''}</td>
-          <td><div class="row" style="gap:4px">${badges}</div></td>
+          <td><span class="cell-path" title="${loc.path}">${loc.path}</span>${loc.scanError ? html`<div class="cell-sub" style="color:var(--danger)">${t(loc.scanError)}</div>` : ''}</td>
+          <td><div class="deps-feature-badges">${badges}</div></td>
           <td class="col-actions">
             ${loc.relocatable ? html`<button class="btn btn-ghost btn-xs" type="button" data-action="relocate" data-id="${loc.id}" ${loc.exists === false ? 'disabled' : ''}>${icon('migrate', 12)}<span>${t('迁移')}</span></button>` : html`<span class="muted">—</span>`}
           </td>
         </tr>`;
-    });
+    };
+
+    const rows = [];
+    if (kindFilter === 'all') {
+      const buckets = [];
+      for (const loc of filtered) {
+        const bucket = kindBucket(loc.kind);
+        if (!buckets.includes(bucket)) buckets.push(bucket);
+      }
+      buckets.sort((a, b) => kindOrder(a) - kindOrder(b));
+      for (const bucket of buckets) {
+        const group = filtered.filter((loc) => kindBucket(loc.kind) === bucket);
+        const groupSize = group.reduce((sum, loc) => sum + (loc.exists !== false ? (loc.sizeBytes || 0) : 0), 0);
+        const label = bucket === 'other' ? t('其他') : kindLabel(bucket);
+        rows.push(html`
+          <tr class="deps-group-row">
+            <td colspan="7">
+              <div class="deps-group">
+                <span class="deps-group-label">${icon(bucket === 'other' ? KIND_FALLBACK_ICON : kindIconName(bucket), 13)}<span>${label}</span></span>
+                <span class="deps-group-meta">${t('{n} 项 · {size}', { n: group.length, size: formatBytes(groupSize) })}</span>
+              </div>
+            </td>
+          </tr>`);
+        for (const loc of group) rows.push(rowFor(loc));
+      }
+    } else {
+      for (const loc of filtered) rows.push(rowFor(loc));
+    }
 
     return html`
       <section class="card">
@@ -286,11 +393,11 @@ export async function render(container, ctx) {
             <div class="card-title">${icon('deps', 17)}<span>${t('存储位置')}</span><span class="count-pill">${all.length}</span></div>
             <div class="card-sub">${t('项目产物只在工作区根目录内扫描。移入隔离区可随时恢复，永久删除不可撤销。')}</div>
           </div>
-          <div class="row" style="gap:4px">
-            <button class="tab-pill ${kindFilter === 'all' ? 'active' : ''}" type="button" data-filter="all">${t('全部 {n}', { n: counts.all })}</button>
-            <button class="tab-pill ${kindFilter === 'cache' ? 'active' : ''}" type="button" data-filter="cache">${t('缓存 {n}', { n: counts.cache })}</button>
-            <button class="tab-pill ${kindFilter === 'tools' ? 'active' : ''}" type="button" data-filter="tools">${t('工具 {n}', { n: counts.tools })}</button>
-            <button class="tab-pill ${kindFilter === 'artifact' ? 'active' : ''}" type="button" data-filter="artifact">${t('项目产物 {n}', { n: counts.artifact })}</button>
+          <div class="deps-tabs" role="tablist">
+            ${tabs.map((tab) => html`
+              <button class="tab-pill ${kindFilter === tab.id ? 'active' : ''}" type="button" data-filter="${tab.id}" aria-pressed="${kindFilter === tab.id ? 'true' : 'false'}">
+                ${icon(tab.icon, 13)}<span>${tab.label}</span>
+              </button>`)}
           </div>
         </div>
         <div class="card-body flush">
@@ -302,7 +409,7 @@ export async function render(container, ctx) {
                 <thead>
                   <tr>
                     <th class="col-check"><input type="checkbox" data-clean-all ${allChecked ? 'checked' : ''} ${eligibleVisible.length === 0 ? 'disabled' : ''} title="${t('全选当前列表中可清理的位置')}" aria-label="${t('全选当前列表')}"></th>
-                    <th>${t('名称')}</th><th>${t('类型')}</th><th>${t('大小')}</th><th>${t('路径')}</th><th>${t('特性')}</th><th class="col-actions">${t('操作')}</th>
+                    <th>${t('名称')}</th><th>${t('分类')}</th><th>${t('大小')}</th><th>${t('路径')}</th><th>${t('特性')}</th><th class="col-actions">${t('操作')}</th>
                   </tr>
                 </thead>
                 <tbody>${rows}</tbody>
@@ -333,48 +440,120 @@ export async function render(container, ctx) {
   function renderPackagesCard() {
     if (!report) return '';
     const packages = report.packages || [];
+    const managers = [];
+    const managerCounts = new Map();
+    for (const pkg of packages) {
+      const manager = managerOf(pkg);
+      if (!managerCounts.has(manager)) managers.push(manager);
+      managerCounts.set(manager, (managerCounts.get(manager) || 0) + 1);
+    }
+    managers.sort((a, b) => a.localeCompare(b));
+    if (pkgFilter !== 'all' && !managerCounts.has(pkgFilter)) pkgFilter = 'all';
+    const filtered = pkgFilter === 'all'
+      ? packages
+      : packages.filter((pkg) => managerOf(pkg) === pkgFilter);
+
+    const groups = new Map();
+    for (const pkg of filtered) {
+      const manager = managerOf(pkg);
+      if (!groups.has(manager)) groups.set(manager, []);
+      groups.get(manager).push(pkg);
+    }
+    const orderedGroups = managers.filter((m) => groups.has(m)).map((m) => [m, groups.get(m)]);
+
+    const tabs = html`
+      <div class="deps-tabs" role="tablist">
+        <button class="tab-pill ${pkgFilter === 'all' ? 'active' : ''}" type="button" data-pkg-filter="all" aria-pressed="${pkgFilter === 'all' ? 'true' : 'false'}">
+          ${icon('layers', 13)}<span>${t('全部 {n}', { n: packages.length })}</span>
+        </button>
+        ${managers.map((manager) => {
+          const provider = managerProvider(manager, packages);
+          return html`
+            <button class="tab-pill ${pkgFilter === manager ? 'active' : ''}" type="button" data-pkg-filter="${manager}" title="${manager} · ${providerName(provider)}" aria-pressed="${pkgFilter === manager ? 'true' : 'false'}">
+              <span class="deps-tab-glyph">${providerGlyph(provider)}</span>
+              <span>${manager}</span>
+              <span class="deps-tab-count">${managerCounts.get(manager) || 0}</span>
+            </button>`;
+        })}
+      </div>`;
+
+    const pkgRow = (pkg) => {
+      const provider = pkg.provider || managerProvider(pkg.manager, packages);
+      const upToDate = Boolean(pkg.latestVersion) && !pkg.outdated;
+      return html`
+        <tr>
+          <td>
+            <div class="deps-item">
+              <span class="deps-pkg-glyph">${providerGlyph(provider)}</span>
+              <div class="grow">
+                <div class="cell-main">${pkg.name}</div>
+                ${pkg.installationId ? html`<div class="cell-sub mono">${pkg.installationId}</div>` : ''}
+              </div>
+            </div>
+          </td>
+          <td class="nowrap">
+            <span class="deps-version mono">${pkg.version || '—'}</span>
+            ${pkg.outdated && pkg.latestVersion ? html`<div class="cell-sub deps-update">${icon('upload', 11)}<span>${t('最新 {version}', { version: pkg.latestVersion })}</span></div>` : ''}
+          </td>
+          <td>${badge(pkg.manager || '—', 'muted')}</td>
+          <td>${pkg.runtime ? html`<span class="mono deps-runtime" title="${pkg.runtime}">${pkg.runtime}</span>` : html`<span class="muted">—</span>`}</td>
+          <td><span class="cell-path" title="${pkg.path || ''}">${pkg.path || '—'}</span></td>
+          <td class="nowrap">${pkg.sizeBytes ? formatBytes(pkg.sizeBytes) : html`<span class="muted">—</span>`}</td>
+          <td class="col-actions">
+            <div class="cell-actions">
+              ${upToDate
+                ? badge(t('已是最新'), 'muted', 'check')
+                : html`<button class="btn btn-ghost btn-xs" type="button" data-action="pkg-upgrade" data-id="${pkg.id}">${icon('upload', 12)}<span>${t('升级')}</span></button>`}
+              <button class="btn btn-danger-ghost btn-xs" type="button" data-action="pkg-uninstall" data-id="${pkg.id}">${icon('trash', 12)}<span>${t('卸载')}</span></button>
+            </div>
+          </td>
+        </tr>`;
+    };
+
+    const rows = [];
+    for (const [manager, rawItems] of orderedGroups) {
+      const items = [...rawItems].sort((a, b) => String(a.name || '').toLowerCase().localeCompare(String(b.name || '').toLowerCase()));
+      if (pkgFilter === 'all') {
+        const provider = managerProvider(manager, packages);
+        const groupSize = items.reduce((sum, pkg) => sum + (pkg.sizeBytes || 0), 0);
+        rows.push(html`
+          <tr class="deps-group-row">
+            <td colspan="7">
+              <div class="deps-group">
+                <span class="deps-group-label">
+                  <span class="deps-group-glyph">${providerGlyph(provider)}</span>
+                  <span>${manager}</span>
+                  <span class="deps-group-provider">${providerName(provider)}</span>
+                </span>
+                <span class="deps-group-meta">${t('{n} 个包 · {size}', { n: items.length, size: formatBytes(groupSize) })}</span>
+              </div>
+            </td>
+          </tr>`);
+      }
+      for (const pkg of items) rows.push(pkgRow(pkg));
+    }
+
     return html`
       <section class="card">
         <div class="card-head">
           <div>
             <div class="card-title">${icon('package', 17)}<span>${t('全局包')}</span><span class="count-pill">${packages.length}</span></div>
-            <div class="card-sub">${t('通过 npm、cargo、go、pub、uv 全局安装的工具包，由原生包管理器升级或卸载。')}</div>
+            <div class="card-sub">${t('通过 npm、cargo、go、pub、uv、pip 全局安装的工具包，由原生包管理器升级或卸载。')}</div>
           </div>
+          ${packages.length > 0 ? tabs : ''}
         </div>
         <div class="card-body flush">
           ${packages.length === 0
-            ? emptyState(t('未发现全局安装的工具包'), t('使用 npm install -g、cargo install、go install、dart pub global activate 或 uv tool install 安装的工具会显示在这里。'), 'package')
-            : html`
-            <div class="table-wrap">
-              <table class="data-table">
-                <thead><tr><th>${t('名称')}</th><th>${t('版本')}</th><th>${t('管理器')}</th><th>${t('运行时')}</th><th>${t('路径')}</th><th>${t('大小')}</th><th class="col-actions">${t('操作')}</th></tr></thead>
-                <tbody>
-                  ${packages.map((pkg) => html`
-                    <tr>
-                      <td>
-                        <div class="cell-main">${pkg.name}</div>
-                        ${pkg.installationId ? html`<div class="cell-sub mono">${pkg.installationId}</div>` : ''}
-                      </td>
-                      <td class="mono">
-                        ${pkg.version || '—'}
-                        ${pkg.outdated && pkg.latestVersion ? html`<div class="cell-sub">${t('最新 {version}', { version: pkg.latestVersion })}</div>` : ''}
-                      </td>
-                      <td>${badge(pkg.manager || '—', 'muted')}</td>
-                      <td>${pkg.runtime ? html`<span class="mono" style="font-size:12px">${pkg.runtime}</span>` : html`<span class="muted">—</span>`}</td>
-                      <td><span class="cell-path">${pkg.path || '—'}</span></td>
-                      <td class="nowrap">${pkg.sizeBytes ? formatBytes(pkg.sizeBytes) : html`<span class="muted">—</span>`}</td>
-                      <td class="col-actions">
-                        <div class="cell-actions">
-                          ${pkg.latestVersion && !pkg.outdated
-                            ? badge(t('已是最新'), 'muted', 'check')
-                            : html`<button class="btn btn-ghost btn-xs" type="button" data-action="pkg-upgrade" data-id="${pkg.id}">${icon('upload', 12)}<span>${t('升级')}</span></button>`}
-                          <button class="btn btn-danger-ghost btn-xs" type="button" data-action="pkg-uninstall" data-id="${pkg.id}">${icon('trash', 12)}<span>${t('卸载')}</span></button>
-                        </div>
-                      </td>
-                    </tr>`)}
-                </tbody>
-              </table>
-            </div>`}
+            ? emptyState(t('未发现全局安装的工具包'), t('使用 npm install -g、cargo install、go install、dart pub global activate、uv tool install 或 pip install 安装的工具会显示在这里。'), 'package')
+            : (filtered.length === 0
+              ? emptyState(t('该分类下没有全局包'), t('切换上方的分类筛选查看其他全局包。'), 'package')
+              : html`
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>${t('名称')}</th><th>${t('版本')}</th><th>${t('管理器')}</th><th>${t('运行时')}</th><th>${t('路径')}</th><th>${t('大小')}</th><th class="col-actions">${t('操作')}</th></tr></thead>
+                  <tbody>${rows}</tbody>
+                </table>
+              </div>`)}
         </div>
       </section>`;
   }
@@ -405,8 +584,15 @@ export async function render(container, ctx) {
                     ${quarantine.map((rec) => html`
                       <tr>
                         <td>
-                          <div class="cell-main">${rec.name ? t(rec.name) : rec.id}</div>
-                          <div class="cell-sub">${rec.provider ? providerName(rec.provider) : '—'} · <span class="mono">${rec.id}</span></div>
+                          <div class="deps-item">
+                            <span class="deps-item-icon deps-tone-warn">${icon('shield', 16)}</span>
+                            <div class="grow">
+                              <div class="cell-main">${rec.name ? t(rec.name) : rec.id}</div>
+                              <div class="cell-sub">
+                                ${rec.provider ? html`<span class="deps-provider">${providerGlyph(rec.provider)}<span>${providerName(rec.provider)}</span></span>` : '—'} · <span class="mono">${rec.id}</span>
+                              </div>
+                            </div>
+                          </div>
                         </td>
                         <td>
                           <div class="cell-path">${rec.originalPath}</div>
@@ -428,19 +614,30 @@ export async function render(container, ctx) {
       </section>`;
   }
 
-  function renderAll() {
-    if (!alive) return;
+  function renderToolbar() {
+    const meta = report?.scannedAt
+      ? t('扫描耗时 {duration} · {time}', { duration: formatDuration(report.durationMs), time: formatTime(report.scannedAt, true) })
+      : (scanning ? t('正在统计存储与全局包…') : '');
     const canRelocate = relocatable().length > 0;
-    container.innerHTML = toHtml(html`
-      <div class="row-between">
-        <div class="grow">${renderSummary()}</div>
-        <div class="row">
+    return html`
+      <div class="deps-toolbar">
+        <div class="deps-scan-meta">
+          ${meta ? html`${icon('clock', 14)}<span>${meta}</span>` : ''}
+        </div>
+        <div class="deps-toolbar-actions">
           <button class="btn btn-ghost" type="button" data-action="relocate-open" ${canRelocate ? '' : 'disabled'} title="${canRelocate ? t('将缓存目录迁移到其他磁盘或位置') : t('没有可迁移的缓存位置')}">${icon('migrate', 15)}<span>${t('迁移缓存')}</span></button>
           <button class="btn btn-primary" type="button" data-action="scan" ${scanning ? 'disabled' : ''}>
             ${scanning ? html`<span class="spinner spinner-sm on-primary" aria-hidden="true"></span><span>${t('扫描中…')}</span>` : html`${icon('refresh', 15)}<span>${t('重新扫描')}</span>`}
           </button>
         </div>
-      </div>
+      </div>`;
+  }
+
+  function renderAll() {
+    if (!alive) return;
+    container.innerHTML = toHtml(html`
+      ${renderToolbar()}
+      ${renderSummary()}
       ${scanError && report ? errorBanner(scanError, t('最近一次扫描失败，显示的是上次结果')) : ''}
       ${(report?.warnings || []).length > 0 ? html`
         <div class="banner banner-warning">
@@ -464,6 +661,13 @@ export async function render(container, ctx) {
     const filterBtn = target.closest('[data-filter]');
     if (filterBtn) {
       kindFilter = filterBtn.getAttribute('data-filter') || 'all';
+      renderAll();
+      return;
+    }
+
+    const pkgFilterBtn = target.closest('[data-pkg-filter]');
+    if (pkgFilterBtn) {
+      pkgFilter = pkgFilterBtn.getAttribute('data-pkg-filter') || 'all';
       renderAll();
       return;
     }

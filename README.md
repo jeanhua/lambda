@@ -31,7 +31,7 @@ Lambda 是一个模块化、可扩展的本地开发工具链管理器，提供 
 - 支持配置 JSON 导出与导入，默认隐藏敏感字段。
 
 ### 依赖与存储管理
-- 扫描 Go、npm、Cargo、Maven、Gradle、pub、uv 缓存、全局包与工作区项目产物的磁盘占用。
+- 扫描 Go、npm、Cargo、Maven、Gradle、pub、uv、pip 缓存、全局包与工作区项目产物的磁盘占用。
 - 清理默认移入可恢复的隔离区，永久删除需显式确认。
 - 支持 Go、Rust、Node.js、Java、Python、uv、Flutter、.NET 常用目录迁移，并同步更新工具配置或当前用户环境变量。
 - 缓存统计结果在有效期内复用，桌面端启动后在后台定期刷新，也可手动重新扫描。
@@ -59,7 +59,7 @@ Lambda 是一个模块化、可扩展的本地开发工具链管理器，提供 
 | **Rust** (`rust`) | ✅ PATH、`~/.cargo`、`rustup`、`RUSTUP_HOME`、Lambda 托管 | ✅ rustup 稳定通道，管理 rustup/cargo 目录 | ✅ `config.toml` 镜像与 `rustup/settings.toml` 默认工具链 | ✅ registry/git/bin 缓存、Cargo/Rustup 主目录（可迁移） | ✅ `cargo install` 全局工具卸载/升级 | ✅ |
 | **Node.js** (`node`) | ✅ PATH、nvm/fnm/volta 常见位置、Lambda 托管；npm/pnpm/yarn | ✅ nodejs.org/dist（含 LTS），托管安装 | ✅ `.npmrc`（registry/proxy/prefix/cache）与 pnpm 配置（registry） | ✅ npm 缓存与全局目录（可迁移）、pnpm/yarn 缓存 | ✅ `npm ls -g`、通过 npm 卸载/升级 | ✅ |
 | **Java** (`java`) | ✅ PATH、`JAVA_HOME`、常见安装目录、SDKMAN、jabba、Lambda 托管；mvn/gradle | ✅ Adoptium Temurin API | ✅ Maven `settings.xml` 镜像与 `localRepository` | ✅ `~/.m2/repository`（可迁移，支持自定义 `localRepository`）、`~/.gradle/caches` | —（由 Maven/Gradle 管理） | ✅ |
-| **Python** (`python`) | ✅ PATH、`PYTHONHOME`、pyenv/asdf/uv/conda 常见位置、常见安装目录、Lambda 托管；pip | ✅ python-build-standalone（GitHub Releases，含 3.x 稳定版/预发布版） | ✅ pip 配置（`pip.conf`/`pip.ini` 的 `index-url` 镜像）与详情页 `PIP_CACHE_DIR` | ✅ pip 缓存（可迁移） | — | ✅（含 `PYTHONHOME` 校验与 pip 检查） |
+| **Python** (`python`) | ✅ PATH、`PYTHONHOME`、pyenv/asdf/uv/conda 常见位置、常见安装目录、Lambda 托管；pip | ✅ python-build-standalone（GitHub Releases，含 3.x 稳定版/预发布版） | ✅ pip 配置（`pip.conf`/`pip.ini` 的 `index-url` 镜像）与详情页 `PIP_CACHE_DIR` | ✅ pip 缓存（可迁移） | ✅ `importlib.metadata` 列出 `pip` 全局包，通过 `pip install --upgrade` 升级、`pip uninstall` 卸载 | ✅（含 `PYTHONHOME` 校验与 pip 检查） |
 | **uv** (`uv`) | ✅ PATH、`UV_INSTALL_DIR`、常见安装目录（pipx、cargo、Scoop、Homebrew 等）、Lambda 托管；uvx | ✅ astral-sh/uv GitHub Releases（按平台映射官方归档，校验 SHA-256） | ✅ `uv.toml` 镜像配置（`[[index]]` 默认索引与 `python-install-mirror`）与详情页 `UV_CACHE_DIR` | ✅ uv 缓存（可迁移） | ✅ `uv tool list --show-paths`，通过 `uv tool upgrade` 升级、`uv tool uninstall` 卸载 | ✅（含 `UV_INSTALL_DIR` 与 PATH 一致性检查） |
 | **Flutter** (`flutter`) | ✅ PATH、`FLUTTER_ROOT`、FVM 常见位置、常见安装目录、Lambda 托管；内置 Dart SDK 与 pub | ✅ Flutter 官方发行索引 `releases_<platform>.json`（stable 通道，Windows/macOS `.zip`、Linux `.tar.xz`，SHA-256） | ✅ pub / Flutter 镜像配置（用户环境变量 `PUB_HOSTED_URL` / `FLUTTER_STORAGE_BASE_URL`，支持官方、Flutter 中国社区、清华、上海交大、中科大预设）与详情页 `PUB_CACHE` / `FLUTTER_ROOT` | ✅ pub 缓存（可迁移） | ✅ `dart pub global list`，通过 `dart pub global activate` 升级、`dart pub global deactivate` 卸载 | ✅（含 `FLUTTER_ROOT`、内置 Dart SDK、PATH 一致性检查） |
 | **.NET** (`dotnet`) | ✅ PATH、`DOTNET_ROOT` / `DOTNET_ROOT(x86|X64|ARM64)`、`~/.dotnet`、常见安装目录、Lambda 托管；仅运行时安装也会列出 | ✅ 官方 `releases-index.json` 版本清单 + 安装包（SHA-512，含 LTS / 预览标签） | ✅ NuGet `NuGet.Config` 镜像（`nuget.org` 包源地址）与详情页 `NUGET_PACKAGES` / `NUGET_HTTP_CACHE_PATH` | ✅ NuGet 全局包与 HTTP 缓存（可迁移） | — | ✅（含 `DOTNET_ROOT` 校验与运行时/SDK 检查） |
