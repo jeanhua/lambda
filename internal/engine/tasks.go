@@ -105,6 +105,69 @@ func (m *TaskManager) logPath(id string) string {
 	return filepath.Join(m.dir, id+".log")
 }
 
+func validPlanFileID(id string) bool {
+	if id == "" || len(id) > 100 {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// SavePlan persists a plan snapshot under the tasks directory so the plan can
+// still be previewed from task history after the application restarts.
+func (m *TaskManager) SavePlan(plan domain.Plan) error {
+	if !validPlanFileID(plan.ID) {
+		return fmt.Errorf("无效的方案 ID %q", plan.ID)
+	}
+	m.mu.Lock()
+	dir := m.dir
+	m.mu.Unlock()
+	if dir == "" {
+		return nil
+	}
+	plansDir := filepath.Join(dir, "plans")
+	if err := os.MkdirAll(plansDir, 0o700); err != nil {
+		return err
+	}
+	plan.ReadOnly = false
+	data, err := json.MarshalIndent(plan, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	return fsutil.AtomicWriteFile(filepath.Join(plansDir, plan.ID+".json"), data, 0o600)
+}
+
+// LoadPlan loads a persisted plan snapshot from task history and marks it
+// read-only because it cannot be applied after a restart.
+func (m *TaskManager) LoadPlan(id string) (domain.Plan, error) {
+	if !validPlanFileID(id) {
+		return domain.Plan{}, fmt.Errorf("方案 %q 不存在或已过期，请重新生成", id)
+	}
+	m.mu.Lock()
+	dir := m.dir
+	m.mu.Unlock()
+	if dir == "" {
+		return domain.Plan{}, fmt.Errorf("方案 %q 不存在或已过期，请重新生成", id)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "plans", id+".json"))
+	if err != nil {
+		return domain.Plan{}, fmt.Errorf("方案 %q 不存在或已过期，请重新生成", id)
+	}
+	var plan domain.Plan
+	if err := json.Unmarshal(data, &plan); err != nil || plan.ID != id {
+		return domain.Plan{}, fmt.Errorf("方案 %q 不存在或已过期，请重新生成", id)
+	}
+	plan.ReadOnly = true
+	return plan, nil
+}
+
 func (m *TaskManager) saveTaskLocked(t domain.Task) {
 	if m.dir == "" {
 		return

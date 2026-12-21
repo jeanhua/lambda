@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -257,6 +258,58 @@ func TestVersionFromDirName(t *testing.T) {
 		if got := versionFromDirName(name); got != want {
 			t.Errorf("versionFromDirName(%q) = %q, want %q", name, got, want)
 		}
+	}
+}
+
+func TestDetectCMakeKeepsShadowedPathInstallation(t *testing.T) {
+	exec := &fakeExecutor{}
+	rt, base := newTestRuntime(t, exec)
+	exeName := "cmake"
+	if runtime.GOOS == "windows" {
+		exeName = "cmake.exe"
+	}
+	vsRoot := filepath.Join(base, "vs-cmake")
+	vsExe := filepath.Join(vsRoot, "bin", exeName)
+	writeFile(t, vsExe, "vs-cmake")
+	customRoot := filepath.Join(base, "custom-cmake")
+	customExe := filepath.Join(customRoot, "bin", exeName)
+	writeFile(t, customExe, "custom-cmake")
+
+	// Simulate an activated custom CMake: its bin directory is prepended to
+	// PATH while the Visual Studio CMake directory remains later on PATH.
+	overrideEnv(rt, map[string]string{
+		"PATH":    strings.Join([]string{filepath.Join(customRoot, "bin"), filepath.Join(vsRoot, "bin")}, string(os.PathListSeparator)),
+		"PATHEXT": ".EXE;.CMD;.BAT",
+	})
+	rt.SetScanDirs(map[string][]string{domain.ProviderCMake: {customRoot}})
+	exec.setRun(func(ctx context.Context, req core.ExecRequest) (core.ExecResult, error) {
+		if strings.EqualFold(filepath.Clean(req.Command), filepath.Clean(customExe)) {
+			return core.ExecResult{Stdout: "cmake version 4.1.0\n"}, nil
+		}
+		if strings.EqualFold(filepath.Clean(req.Command), filepath.Clean(vsExe)) {
+			return core.ExecResult{Stdout: "cmake version 3.31.6\n"}, nil
+		}
+		return core.ExecResult{ExitCode: 1}, fmt.Errorf("unexpected command %s", req.Command)
+	})
+
+	p := NewCMake()
+	det, err := p.Detect(context.Background(), rt)
+	if err != nil {
+		t.Fatalf("Detect: %v", err)
+	}
+	customInst := findInstallationByPath(det, customRoot)
+	if customInst == nil || !customInst.Active || customInst.Version != "4.1.0" {
+		t.Fatalf("custom CMake = %+v, want active 4.1.0", customInst)
+	}
+	vsInst := findInstallationByPath(det, vsRoot)
+	if vsInst == nil {
+		t.Fatalf("shadowed VS CMake missing from detection: %+v", det.Installations)
+	}
+	if vsInst.Active {
+		t.Errorf("shadowed VS CMake should not be active: %+v", vsInst)
+	}
+	if vsInst.Version != "3.31.6" || vsInst.Source != sourcePath {
+		t.Errorf("VS CMake = %+v", vsInst)
 	}
 }
 

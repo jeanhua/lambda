@@ -2021,6 +2021,16 @@ export class Plan {
              */
             this["createdAt"] = "0001-01-01T00:00:00.000Z";
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * ReadOnly marks a plan reconstructed from persisted task history. It can
+             * still be previewed, but cannot be applied after the app restarted because
+             * its executable closure only exists in memory.
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["readOnly"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }

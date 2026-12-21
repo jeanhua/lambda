@@ -196,13 +196,17 @@ func (e *Engine) PublishPlan(p *planner.Plan) domain.Plan {
 	return e.registerPlan(p)
 }
 
-// GetPlan returns the serializable description of a stored plan.
+// GetPlan returns the serializable description of a stored plan. Plans
+// created in this session are read from memory; older plans attached to task
+// history are loaded from the persisted snapshot in read-only mode.
 func (e *Engine) GetPlan(ctx context.Context, id string) (domain.Plan, error) {
-	p, err := e.lookupPlan(id)
-	if err != nil {
-		return domain.Plan{}, err
+	if p, err := e.lookupPlan(id); err == nil {
+		return p.Plan, nil
 	}
-	return p.Plan, nil
+	if saved, err := e.Tasks.LoadPlan(id); err == nil {
+		return saved, nil
+	}
+	return domain.Plan{}, fmt.Errorf("方案 %q 不存在或已过期，请重新生成", id)
 }
 
 // Providers returns metadata for all registered toolchain providers.
@@ -593,6 +597,9 @@ func (e *Engine) ApplyAndWait(ctx context.Context, planID string) (domain.Task, 
 
 func (e *Engine) startTask(parent context.Context, p *planner.Plan) domain.Task {
 	task := e.Tasks.Create(p.Operation, p.Title, p.Provider, p.ID)
+	if err := e.Tasks.SavePlan(p.Plan); err != nil {
+		e.Tasks.Log(task.ID, "warn", "保存方案记录失败，重启后将无法查看该方案: "+err.Error())
+	}
 	ctx, cancel := context.WithCancel(parent)
 	e.Tasks.SetCancel(task.ID, cancel)
 	go e.runTask(ctx, task.ID, p, cancel)

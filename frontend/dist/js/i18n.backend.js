@@ -162,6 +162,7 @@ export const BACKEND_MESSAGES = {
   "保存隔离区记录失败: %w": "Failed to save quarantine record: {0}",
   "保存工作区设置": "Save workspace settings",
   "保存状态失败: %w": "Failed to save state: {0}",
+  "保存方案记录失败，重启后将无法查看该方案: %v": "Failed to save the plan record; it will not be viewable after restart: {0}",
   "保存状态文件失败: %v；恢复配置失败: %v": "Failed to save state file: {0}; failed to restore config: {1}",
   "保留旧目录": "Keep old directory",
   "保留旧数据目录": "Keep old data directory",

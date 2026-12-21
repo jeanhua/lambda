@@ -79,6 +79,7 @@ export function showPlan(plan, opts = {}) {
   }
   const manual = !!plan.manual;
   const destructive = !!plan.destructive;
+  const readonly = !!plan.readOnly;
 
   const sizes = [];
   if (plan.estimatedDownloadBytes > 0) sizes.push(html`<span class="plan-meta-item">${icon('download', 14)}<span>${t('预计下载')} <strong>${formatBytes(plan.estimatedDownloadBytes)}</strong></span></span>`);
@@ -114,7 +115,15 @@ export function showPlan(plan, opts = {}) {
         <div class="banner-body">
           <div class="banner-title">${t('破坏性操作')}</div>
           <div class="banner-text">${t('此方案可能删除文件或移除无法自动恢复的数据。')}</div>
-          <label class="ack-check"><input type="checkbox" data-plan-ack><span>${t('我已阅读以上步骤，了解此操作可能不可撤销，仍要执行')}</span></label>
+          ${readonly ? '' : html`<label class="ack-check"><input type="checkbox" data-plan-ack><span>${t('我已阅读以上步骤，了解此操作可能不可撤销，仍要执行')}</span></label>`}
+        </div>
+      </div>` : ''}
+    ${readonly && !manual ? html`
+      <div class="banner banner-info">
+        <span class="banner-icon">${icon('info', 18)}</span>
+        <div class="banner-body">
+          <div class="banner-title">${t('历史方案（只读）')}</div>
+          <div class="banner-text">${t('该方案来自任务记录，重启后仅可查看，无法再次执行；如需重新执行请生成新的方案。')}</div>
         </div>
       </div>` : ''}
     ${manual ? html`
@@ -135,7 +144,9 @@ export function showPlan(plan, opts = {}) {
         ${Array.isArray(plan.commands) && plan.commands.length > 0
           ? html`<button class="btn btn-primary" type="button" data-copy-all-commands>${icon('copy', 15)}<span>${t('复制全部命令')}</span></button>`
           : ''}`
-    : html`
+    : readonly
+      ? html`<button class="btn btn-ghost" type="button" data-modal-close>${t('关闭')}</button>`
+      : html`
         <button class="btn btn-ghost" type="button" data-modal-close>${t('取消')}</button>
         <button class="btn ${destructive ? 'btn-danger' : 'btn-primary'}" type="button" data-plan-apply ${destructive ? 'disabled' : ''}>
           ${icon('play', 15)}<span>${t(destructive ? '确认执行' : '应用方案')}</span>

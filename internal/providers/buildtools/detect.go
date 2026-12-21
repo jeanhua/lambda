@@ -132,6 +132,21 @@ func (p *Provider) Detect(ctx context.Context, rt *core.Runtime) (domain.Detecti
 		return det, err
 	}
 
+	// 5. Enumerate every matching executable along PATH, not only the first
+	// match. Activating one installation (for example a custom CMake) shadows
+	// other installations that are still on PATH (for example Visual Studio's
+	// CMake); they should remain visible as inactive candidates.
+	for _, exe := range findExecutablesOnPath(rt, p.spec.command) {
+		if ctx.Err() != nil {
+			break
+		}
+		root := rootFromExecutable(p.spec.id, goos, exe)
+		if root == "" {
+			root = filepath.Dir(exe)
+		}
+		candidates = append(candidates, p.inspectExecutable(ctx, rt, root, exe, sourcePath, managedTagFor(p.spec.id, root)))
+	}
+
 	// Mark candidates matching PATH as active.
 	pathExeKey := canonicalKey(pathExe)
 	pathRootKey := canonicalKey(pathRoot)
@@ -614,6 +629,95 @@ func lookPathCommand(rt *core.Runtime, name string) string {
 		}
 	}
 	return ""
+}
+
+// pathEnvValue returns Lambda's effective PATH (runtime overlay when present),
+// falling back to the other common spelling on Windows.
+func pathEnvValue(rt *core.Runtime) string {
+	if rt == nil {
+		return ""
+	}
+	if v := strings.TrimSpace(rt.Getenv("PATH")); v != "" {
+		return v
+	}
+	return strings.TrimSpace(rt.Getenv("Path"))
+}
+
+// findExecutablesOnPath locates every executable named command in the
+// directories of the effective PATH, in PATH order and de-duplicated.
+func findExecutablesOnPath(rt *core.Runtime, command string) []string {
+	command = strings.TrimSpace(command)
+	if command == "" {
+		return nil
+	}
+	raw := pathEnvValue(rt)
+	if raw == "" {
+		return nil
+	}
+	goos := goosOf(rt)
+	var exts []string
+	if isWindows(goos) && !strings.Contains(filepath.Base(command), ".") {
+		for _, part := range strings.Split(rt.Getenv("PATHEXT"), ";") {
+			ext := strings.ToLower(strings.TrimSpace(part))
+			if ext == "" {
+				continue
+			}
+			if !strings.HasPrefix(ext, ".") {
+				ext = "." + ext
+			}
+			exts = append(exts, ext)
+		}
+		if len(exts) == 0 {
+			exts = []string{".com", ".exe", ".bat", ".cmd"}
+		}
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, entry := range filepath.SplitList(raw) {
+		dir := strings.Trim(strings.TrimSpace(entry), `"`)
+		if dir == "" {
+			continue
+		}
+		found := ""
+		base := filepath.Join(dir, command)
+		if len(exts) == 0 {
+			if executableFile(base, goos) {
+				found = base
+			}
+		} else {
+			for _, ext := range exts {
+				if executableFile(base+ext, goos) {
+					found = base + ext
+					break
+				}
+			}
+		}
+		if found == "" {
+			continue
+		}
+		found = resolvePath(found)
+		if found == "" {
+			continue
+		}
+		key := canonicalKey(found)
+		if key == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, found)
+	}
+	return out
+}
+
+func executableFile(path, goos string) bool {
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() {
+		return false
+	}
+	if isWindows(goos) {
+		return true
+	}
+	return info.Mode()&0o111 != 0
 }
 
 func readSubdirNames(dir string) []string {

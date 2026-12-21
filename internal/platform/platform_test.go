@@ -35,6 +35,19 @@ func TestMergePathEntries(t *testing.T) {
 	}
 }
 
+func TestEffectivePathAfterUpdateKeepsBaseEntries(t *testing.T) {
+	sep := string(os.PathListSeparator)
+	base := strings.Join([]string{"/machine/bin", "/old/bin", "/user/bin"}, sep)
+	got := effectivePathAfterUpdate(base, EnvUpdate{
+		PreviousPath: []string{"/old/bin"},
+		PathPrepend:  []string{"/new/bin"},
+	})
+	want := strings.Join([]string{"/new/bin", "/machine/bin", "/user/bin"}, sep)
+	if got != want {
+		t.Fatalf("effectivePathAfterUpdate = %q, want %q", got, want)
+	}
+}
+
 func TestResolvePathsAndEnsureBaseDirs(t *testing.T) {
 	root := t.TempDir()
 	userHome := filepath.Join(t.TempDir(), "fake-home")

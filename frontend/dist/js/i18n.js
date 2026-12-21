@@ -99,6 +99,8 @@ const EN = {
   '全部任务': 'All tasks',
   '共 {total} 个版本': '{total} versions',
   '关闭': 'Close',
+  '历史方案（只读）': 'Historical plan (read-only)',
+  '该方案来自任务记录，重启后仅可查看，无法再次执行；如需重新执行请生成新的方案。': 'This plan comes from task history and is view-only after a restart; generate a new plan to run it again.',
   '关闭导航': 'Close navigation',
   '其他': 'Other',
   '切换 npm / pnpm / Gradle 镜像源、快照与迁移': 'Manage npm / pnpm / Gradle mirrors, snapshots and migration',

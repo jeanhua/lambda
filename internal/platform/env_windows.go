@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 	"syscall"
@@ -90,6 +91,17 @@ func (UserEnvApplier) Apply(ctx context.Context, paths core.Paths, update EnvUpd
 	newPath := strings.Join(newParts, ";")
 	after["Path"] = newPath
 
+	// HKCU\Environment only stores user-level PATH entries. A newly started
+	// process also inherits machine-level PATH entries, which are only present
+	// in the current process environment. Build the effective PATH from the
+	// process PATH so the in-process overlay does not hide system-installed
+	// tools until the application restarts.
+	appliedBase := os.Getenv("PATH")
+	if strings.TrimSpace(appliedBase) == "" {
+		appliedBase = newPath
+	}
+	appliedPath := effectivePathAfterUpdate(appliedBase, update)
+
 	// Capture original values for managed keys before overwriting.
 	for k := range update.Set {
 		val, _, exists, err := readRegistryString(key, k)
@@ -166,7 +178,7 @@ func (UserEnvApplier) Apply(ctx context.Context, paths core.Paths, update EnvUpd
 	broadcastEnvironmentChange()
 	return EnvApplyResult{
 		BackupPath:  backupPath,
-		AppliedPath: newPath,
+		AppliedPath: appliedPath,
 		Notes: []string{
 			"用户环境变量已更新；已经打开的终端和应用需要重新启动才能读取新值。",
 			"原始 PATH 与变量值已保存到环境备份 JSON 文件。",

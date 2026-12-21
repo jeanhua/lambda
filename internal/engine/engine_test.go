@@ -248,6 +248,50 @@ func TestTaskCancelAndEvents(t *testing.T) {
 	}
 }
 
+func TestTaskPlanPersistsAcrossRestartAsReadOnly(t *testing.T) {
+	ctx := context.Background()
+	provider := newManagedFakeProvider("fake", t)
+	eng, _, _, paths := newTestEngine(t, provider)
+	plan, err := eng.PlanInstall(ctx, domain.InstallRequest{Provider: "fake"})
+	if err != nil {
+		t.Fatalf("PlanInstall: %v", err)
+	}
+	if _, err := eng.ApplyAndWait(ctx, plan.ID); err != nil {
+		t.Fatalf("ApplyAndWait: %v", err)
+	}
+
+	// Simulate an app restart: the in-memory plan table starts empty but the
+	// persisted task history and its plan snapshot remain on disk.
+	st2, err := store.Open(paths.StateFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := core.NewRegistry()
+	reg.MustRegister(provider)
+	rt := core.NewRuntime(paths, core.NoopExecutor{}, nil, "0.1.0-test")
+	eng2 := New(reg, st2, rt, store.NewSnapshotStore(filepath.Join(paths.SnapshotsDir, "config")), &fakeEnv{})
+
+	reloaded, err := eng2.GetPlan(ctx, plan.ID)
+	if err != nil {
+		t.Fatalf("GetPlan after restart: %v", err)
+	}
+	if reloaded.ID != plan.ID || reloaded.Title != plan.Title || len(reloaded.Steps) != len(plan.Steps) {
+		t.Fatalf("reloaded plan = %+v, want %+v", reloaded, plan)
+	}
+	if !reloaded.ReadOnly {
+		t.Fatalf("reloaded historical plan must be read-only")
+	}
+	if _, err := eng2.Apply(ctx, plan.ID); err == nil {
+		t.Fatalf("historical plan must not be applicable after restart")
+	}
+	if _, err := eng2.GetPlan(ctx, "../"+plan.ID); err == nil {
+		t.Fatalf("invalid plan id must be rejected")
+	}
+	if _, err := eng2.Tasks.LoadPlan("..\\escape"); err == nil {
+		t.Fatalf("plan id with path separators must be rejected")
+	}
+}
+
 func TestActivationConflictDetection(t *testing.T) {
 	ctx := context.Background()
 	provider := newManagedFakeProvider("fake", t)

@@ -114,6 +114,14 @@ func mergePathEntries(current []string, previousManaged, newManaged []string) []
 	return append(out, rest...)
 }
 
+// effectivePathAfterUpdate returns the PATH value a process observes after
+// applying update on top of base: previous managed entries are removed and
+// new managed entries are prepended, preserving other entries and order.
+func effectivePathAfterUpdate(base string, update EnvUpdate) string {
+	parts := mergePathEntries(filepath.SplitList(base), update.PreviousPath, update.PathPrepend)
+	return strings.Join(parts, string(os.PathListSeparator))
+}
+
 func pathKey(p string) string {
 	p = strings.TrimRight(strings.TrimSpace(p), `/\`)
 	if runtime.GOOS == "windows" {

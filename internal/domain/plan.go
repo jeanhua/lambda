@@ -21,6 +21,10 @@ type Plan struct {
 	EstimatedDiskBytes     int64      `json:"estimatedDiskBytes,omitempty"`
 	TargetDescription      string     `json:"targetDescription,omitempty"`
 	CreatedAt              time.Time  `json:"createdAt"`
+	// ReadOnly marks a plan reconstructed from persisted task history. It can
+	// still be previewed, but cannot be applied after the app restarted because
+	// its executable closure only exists in memory.
+	ReadOnly bool `json:"readOnly,omitempty"`
 }
 
 // PlanStep is one human-readable step of a plan.

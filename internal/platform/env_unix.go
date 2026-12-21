@@ -145,10 +145,7 @@ func (UserEnvApplier) Apply(ctx context.Context, paths core.Paths, update EnvUpd
 	}
 	envFile := paths.EnvFile
 	envContent := renderEnvFile(update.PathPrepend, update.Set, update.Unset)
-	appliedPath := strings.Join(
-		mergePathEntries(filepath.SplitList(os.Getenv("PATH")), update.PreviousPath, update.PathPrepend),
-		string(os.PathListSeparator),
-	)
+	appliedPath := effectivePathAfterUpdate(os.Getenv("PATH"), update)
 
 	beforeEnv, _ := os.ReadFile(envFile)
 	rcPath := shellRCPath(paths.Home)
