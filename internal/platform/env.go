@@ -81,37 +81,38 @@ func writeEnvBackup(paths core.Paths, backup envBackup) (string, error) {
 func mergePathEntries(current []string, previousManaged, newManaged []string) []string {
 	prev := make(map[string]bool, len(previousManaged))
 	for _, p := range previousManaged {
-		if p != "" {
-			prev[pathKey(p)] = true
+		if k := pathKey(p); k != "" {
+			prev[k] = true
 		}
 	}
-	var rest []string
-	seen := map[string]bool{}
-	for _, p := range current {
-		if strings.TrimSpace(p) == "" {
-			continue
-		}
-		k := pathKey(p)
-		if prev[k] || seen[k] {
-			continue
-		}
-		seen[k] = true
-		rest = append(rest, p)
-	}
-	var out []string
-	added := map[string]bool{}
+	out := make([]string, 0, len(current)+len(newManaged))
+	seen := make(map[string]bool, len(newManaged))
 	for _, p := range newManaged {
 		if strings.TrimSpace(p) == "" {
 			continue
 		}
 		k := pathKey(p)
-		if added[k] || seen[k] {
+		if k == "" || seen[k] {
 			continue
 		}
-		added[k] = true
+		seen[k] = true
 		out = append(out, p)
 	}
-	return append(out, rest...)
+	// Skip entries already added above as well, so a new managed directory
+	// that already sits later on PATH is promoted to the front instead of
+	// remaining shadowed by another executable earlier on PATH.
+	for _, p := range current {
+		if strings.TrimSpace(p) == "" {
+			continue
+		}
+		k := pathKey(p)
+		if k == "" || prev[k] || seen[k] {
+			continue
+		}
+		seen[k] = true
+		out = append(out, p)
+	}
+	return out
 }
 
 // effectivePathAfterUpdate returns the PATH value a process observes after
@@ -123,7 +124,11 @@ func effectivePathAfterUpdate(base string, update EnvUpdate) string {
 }
 
 func pathKey(p string) string {
-	p = strings.TrimRight(strings.TrimSpace(p), `/\`)
+	p = strings.Trim(strings.TrimSpace(p), `"`)
+	if p == "" {
+		return ""
+	}
+	p = strings.TrimRight(p, `/\`)
 	if runtime.GOOS == "windows" {
 		p = strings.ToLower(p)
 	}

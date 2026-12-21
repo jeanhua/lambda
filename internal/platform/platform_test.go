@@ -15,7 +15,7 @@ import (
 func TestMergePathEntries(t *testing.T) {
 	current := []string{"/old/bin", "/usr/bin", "/new/bin", "", "/usr/bin", "/custom/bin"}
 	got := mergePathEntries(current, []string{"/old/bin"}, []string{"/new/bin", "/prepended/bin", "/prepended/bin"})
-	want := []string{"/prepended/bin", "/usr/bin", "/new/bin", "/custom/bin"}
+	want := []string{"/new/bin", "/prepended/bin", "/usr/bin", "/custom/bin"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("mergePathEntries = %v, want %v", got, want)
 	}
@@ -32,6 +32,22 @@ func TestMergePathEntries(t *testing.T) {
 	}
 	if got := mergePathEntries(nil, nil, nil); len(got) != 0 {
 		t.Fatalf("empty inputs should give empty result, got %v", got)
+	}
+}
+
+func TestMergePathEntriesPromotesExistingManagedPath(t *testing.T) {
+	sep := string(os.PathListSeparator)
+	vsBin := filepath.Join("vs", "cmake", "bin")
+	customBin := filepath.Join("environment", "cmake", "bin")
+	windowsDir := filepath.Join("Windows")
+	base := strings.Join([]string{vsBin, customBin, windowsDir}, sep)
+	got := effectivePathAfterUpdate(base, EnvUpdate{
+		PreviousPath: []string{filepath.Join("environment", "mingw64", "bin")},
+		PathPrepend:  []string{customBin},
+	})
+	want := strings.Join([]string{customBin, vsBin, windowsDir}, sep)
+	if got != want {
+		t.Fatalf("effectivePathAfterUpdate = %q, want %q", got, want)
 	}
 }
 

@@ -254,40 +254,34 @@ func envMapDelete(m map[string]string, key string, windows bool) bool {
 func mergeRuntimePath(base string, previousManaged, newManaged []string) string {
 	prev := map[string]bool{}
 	for _, p := range previousManaged {
-		p = strings.TrimSpace(p)
+		p = strings.Trim(strings.TrimSpace(p), `"`)
 		if p != "" {
 			prev[core.CanonicalPath(p)] = true
 		}
 	}
-	var rest []string
+	var out []string
 	seen := map[string]bool{}
-	for _, p := range filepath.SplitList(base) {
-		p = strings.Trim(strings.TrimSpace(p), `"`)
+	add := func(raw string, fromBase bool) {
+		p := strings.Trim(strings.TrimSpace(raw), `"`)
 		if p == "" {
-			continue
+			return
 		}
 		key := core.CanonicalPath(p)
-		if prev[key] || seen[key] {
-			continue
+		if key == "" || seen[key] || (fromBase && prev[key]) {
+			return
 		}
 		seen[key] = true
-		rest = append(rest, p)
-	}
-	var out []string
-	added := map[string]bool{}
-	for _, p := range newManaged {
-		p = strings.TrimSpace(p)
-		if p == "" {
-			continue
-		}
-		key := core.CanonicalPath(p)
-		if added[key] || seen[key] {
-			continue
-		}
-		added[key] = true
 		out = append(out, p)
 	}
-	return strings.Join(append(out, rest...), string(os.PathListSeparator))
+	// New managed entries are always placed first, taking precedence over any
+	// pre-existing occurrence later on PATH.
+	for _, p := range newManaged {
+		add(p, false)
+	}
+	for _, p := range filepath.SplitList(base) {
+		add(p, true)
+	}
+	return strings.Join(out, string(os.PathListSeparator))
 }
 
 // applyRuntimeEnvLocked refreshes Runtime's in-memory env overlay after the
