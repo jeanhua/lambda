@@ -28,6 +28,7 @@ import {
 } from '../format.js';
 import { onTaskFinished } from '../taskstore.js';
 import { providerGlyph } from '../brandicons.js';
+import { filterPackages } from '../packagefilter.js';
 import { t } from '../i18n.js';
 
 function kindTone(kind) {
@@ -98,6 +99,10 @@ export async function render(container, ctx) {
   let mode = 'quarantine';
   let kindFilter = 'all';
   let pkgFilter = 'all';
+  let pkgQuery = '';
+  let pkgCollapsed = false;
+  let collapsedPkgGroups = new Set();
+  let selectedPkgs = new Set();
 
   let alive = true;
   let refreshTimer = 0;
@@ -112,6 +117,42 @@ export async function render(container, ctx) {
     for (const id of Array.from(selected)) {
       if (!valid.has(id)) selected.delete(id);
     }
+  }
+
+  function prunePkgSelection() {
+    const valid = new Set((report?.packages || []).map((pkg) => pkg.id));
+    for (const id of Array.from(selectedPkgs)) {
+      if (!valid.has(id)) selectedPkgs.delete(id);
+    }
+  }
+
+  function isUpgradeablePkg(pkg) {
+    return !(Boolean(pkg?.latestVersion) && !pkg?.outdated);
+  }
+
+  function selectedPackageList() {
+    const packages = report?.packages || [];
+    return packages.filter((pkg) => selectedPkgs.has(pkg.id));
+  }
+
+  function searchedPackages() {
+    const packages = report?.packages || [];
+    const matched = filterPackages(packages, pkgQuery);
+    if (pkgFilter === 'all') return matched;
+    return matched.filter((pkg) => managerOf(pkg) === pkgFilter);
+  }
+
+  function managersOfPackages() {
+    const managers = [];
+    const seen = new Set();
+    for (const pkg of report?.packages || []) {
+      const manager = managerOf(pkg);
+      if (!seen.has(manager)) {
+        seen.add(manager);
+        managers.push(manager);
+      }
+    }
+    return managers;
   }
 
   function filteredLocations() {
@@ -142,6 +183,7 @@ export async function render(container, ctx) {
       report = rep;
       scanError = '';
       pruneSelected();
+      prunePkgSelection();
     } catch (err) {
       if (!alive) return;
       scanError = errorText(err);
@@ -449,9 +491,9 @@ export async function render(container, ctx) {
     }
     managers.sort((a, b) => a.localeCompare(b));
     if (pkgFilter !== 'all' && !managerCounts.has(pkgFilter)) pkgFilter = 'all';
-    const filtered = pkgFilter === 'all'
-      ? packages
-      : packages.filter((pkg) => managerOf(pkg) === pkgFilter);
+    const query = pkgQuery.trim();
+    const searching = query.length > 0;
+    const filtered = searchedPackages();
 
     const groups = new Map();
     for (const pkg of filtered) {
@@ -460,6 +502,13 @@ export async function render(container, ctx) {
       groups.get(manager).push(pkg);
     }
     const orderedGroups = managers.filter((m) => groups.has(m)).map((m) => [m, groups.get(m)]);
+
+    const selectedList = selectedPackageList();
+    const selectedCount = selectedList.length;
+    const upgradeTargetCount = selectedList.filter(isUpgradeablePkg).length;
+    const allFilteredSelected = filtered.length > 0 && filtered.every((pkg) => selectedPkgs.has(pkg.id));
+    const allGroupsCollapsed = managers.length > 0 && managers.every((m) => collapsedPkgGroups.has(m));
+    const hasQuery = pkgQuery.length > 0;
 
     const tabs = html`
       <div class="deps-tabs" role="tablist">
@@ -477,11 +526,29 @@ export async function render(container, ctx) {
         })}
       </div>`;
 
+    const searchField = html`
+      <div class="search-field deps-pkg-search ${hasQuery ? 'has-value' : ''}">
+        <span class="search-icon">${icon('search', 15)}</span>
+        <input class="input input-sm search-input" type="search" value="${pkgQuery}" placeholder="${t('搜索全局包…')}" data-pkg-search data-page-search autocomplete="off" spellcheck="false" aria-label="${t('搜索全局包')}">
+        <button class="icon-btn btn-sm search-clear" type="button" data-action="clear-pkg-search" title="${t('清空搜索')}" aria-label="${t('清空搜索')}" ${hasQuery ? '' : 'hidden'}>${icon('close', 14)}</button>
+      </div>`;
+
+    const collapseBtn = pkgCollapsed || packages.length > 0
+      ? html`
+        <button class="icon-btn btn-sm" type="button" data-action="toggle-packages" title="${pkgCollapsed ? t('展开全局包') : t('折叠全局包')}" aria-label="${pkgCollapsed ? t('展开全局包') : t('折叠全局包')}" aria-expanded="${pkgCollapsed ? 'false' : 'true'}">
+          ${icon(pkgCollapsed ? 'chevronDown' : 'chevronUp', 16)}
+        </button>`
+      : '';
+
     const pkgRow = (pkg) => {
       const provider = pkg.provider || managerProvider(pkg.manager, packages);
       const upToDate = Boolean(pkg.latestVersion) && !pkg.outdated;
+      const checked = selectedPkgs.has(pkg.id);
       return html`
-        <tr>
+        <tr class="${checked ? 'row-selected' : ''}">
+          <td class="col-check">
+            <input type="checkbox" data-pkg-check="${pkg.id}" ${checked ? 'checked' : ''} title="${t('选择以批量操作')}" aria-label="${t('选择 {name}', { name: pkg.name })}">
+          </td>
           <td>
             <div class="deps-item">
               <span class="deps-pkg-glyph">${providerGlyph(provider)}</span>
@@ -516,45 +583,97 @@ export async function render(container, ctx) {
       if (pkgFilter === 'all') {
         const provider = managerProvider(manager, packages);
         const groupSize = items.reduce((sum, pkg) => sum + (pkg.sizeBytes || 0), 0);
+        const collapsed = !searching && collapsedPkgGroups.has(manager);
+        const groupLabel = html`
+          <span class="deps-group-label">
+            <span class="deps-group-glyph">${providerGlyph(provider)}</span>
+            <span>${manager}</span>
+            <span class="deps-group-provider">${providerName(provider)}</span>
+          </span>`;
         rows.push(html`
           <tr class="deps-group-row">
-            <td colspan="7">
+            <td colspan="8">
               <div class="deps-group">
-                <span class="deps-group-label">
-                  <span class="deps-group-glyph">${providerGlyph(provider)}</span>
-                  <span>${manager}</span>
-                  <span class="deps-group-provider">${providerName(provider)}</span>
-                </span>
+                ${searching
+                  ? html`<span class="deps-group-static">${groupLabel}</span>`
+                  : html`
+                    <button class="deps-group-toggle" type="button" data-pkg-group-toggle="${manager}" aria-expanded="${collapsed ? 'false' : 'true'}" title="${collapsed ? t('展开分组') : t('折叠分组')}">
+                      <span class="deps-group-caret ${collapsed ? 'collapsed' : ''}">${icon('chevronDown', 13)}</span>
+                      ${groupLabel}
+                    </button>`}
                 <span class="deps-group-meta">${t('{n} 个包 · {size}', { n: items.length, size: formatBytes(groupSize) })}</span>
               </div>
             </td>
           </tr>`);
+        if (collapsed) continue;
       }
       for (const pkg of items) rows.push(pkgRow(pkg));
     }
 
+    const toolbar = packages.length > 0 && !pkgCollapsed
+      ? html`
+        <div class="deps-pkg-toolbar">
+          ${tabs}
+          ${pkgFilter === 'all' && !searching && managers.length > 1
+            ? html`
+              <button class="btn btn-ghost btn-xs" type="button" data-action="toggle-pkg-groups">
+                ${icon(allGroupsCollapsed ? 'chevronUp' : 'chevronDown', 12)}
+                <span>${allGroupsCollapsed ? t('展开全部分组') : t('折叠全部分组')}</span>
+              </button>`
+            : ''}
+        </div>`
+      : '';
+
+    const body = packages.length === 0
+      ? emptyState(t('未发现全局安装的工具包'), t('使用 npm install -g、cargo install、go install、dart pub global activate、uv tool install 或 pip install 安装的工具会显示在这里。'), 'package')
+      : (filtered.length === 0
+        ? (searching
+          ? emptyState(t('没有匹配的全局包'), t('尝试其他关键词或清空搜索。'), 'search')
+          : emptyState(t('该分类下没有全局包'), t('切换上方的分类筛选查看其他全局包。'), 'package'))
+        : html`
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th class="col-check"><input type="checkbox" data-pkg-check-all ${allFilteredSelected ? 'checked' : ''} ${filtered.length === 0 ? 'disabled' : ''} title="${t('全选当前筛选结果')}" aria-label="${t('全选当前筛选结果')}"></th>
+                  <th>${t('名称')}</th><th>${t('版本')}</th><th>${t('管理器')}</th><th>${t('运行时')}</th><th>${t('路径')}</th><th>${t('大小')}</th><th class="col-actions">${t('操作')}</th>
+                </tr>
+              </thead>
+              <tbody>${rows}</tbody>
+            </table>
+          </div>`);
+
+    const footer = packages.length > 0 && !pkgCollapsed
+      ? html`
+        <div class="card-foot deps-pkg-foot">
+          <div class="deps-pkg-selection">
+            <span class="muted" style="font-size:12.5px">${t('已选 {n} 个包', { n: selectedCount })}</span>
+            <button class="btn btn-ghost btn-xs" type="button" data-action="pkg-clear-selection" ${selectedCount === 0 ? 'disabled' : ''}>${t('取消选择')}</button>
+          </div>
+          <div class="row">
+            <button class="btn btn-ghost btn-sm" type="button" data-action="pkg-upgrade-selected" ${upgradeTargetCount === 0 ? 'disabled' : ''} title="${upgradeTargetCount === 0 ? (selectedCount > 0 ? t('所选包均为最新版本') : t('请先选择要升级的包')) : t('批量升级所选全局包')}">
+              ${icon('upload', 13)}<span>${t('升级所选（{n}）', { n: upgradeTargetCount })}</span>
+            </button>
+            <button class="btn btn-danger-ghost btn-sm" type="button" data-action="pkg-uninstall-selected" ${selectedCount === 0 ? 'disabled' : ''} title="${selectedCount === 0 ? t('请先选择要卸载的包') : t('批量卸载所选全局包')}">
+              ${icon('trash', 13)}<span>${t('卸载所选（{n}）', { n: selectedCount })}</span>
+            </button>
+          </div>
+        </div>`
+      : '';
+
     return html`
-      <section class="card">
+      <section class="card ${pkgCollapsed ? 'card-collapsed' : ''}">
         <div class="card-head">
           <div>
             <div class="card-title">${icon('package', 17)}<span>${t('全局包')}</span><span class="count-pill">${packages.length}</span></div>
             <div class="card-sub">${t('通过 npm、cargo、go、pub、uv、pip 全局安装的工具包，由原生包管理器升级或卸载。')}</div>
           </div>
-          ${packages.length > 0 ? tabs : ''}
+          <div class="deps-pkg-head-actions">
+            ${packages.length > 0 && !pkgCollapsed ? searchField : ''}
+            ${collapseBtn}
+          </div>
         </div>
-        <div class="card-body flush">
-          ${packages.length === 0
-            ? emptyState(t('未发现全局安装的工具包'), t('使用 npm install -g、cargo install、go install、dart pub global activate、uv tool install 或 pip install 安装的工具会显示在这里。'), 'package')
-            : (filtered.length === 0
-              ? emptyState(t('该分类下没有全局包'), t('切换上方的分类筛选查看其他全局包。'), 'package')
-              : html`
-              <div class="table-wrap">
-                <table class="data-table">
-                  <thead><tr><th>${t('名称')}</th><th>${t('版本')}</th><th>${t('管理器')}</th><th>${t('运行时')}</th><th>${t('路径')}</th><th>${t('大小')}</th><th class="col-actions">${t('操作')}</th></tr></thead>
-                  <tbody>${rows}</tbody>
-                </table>
-              </div>`)}
-        </div>
+        ${pkgCollapsed ? '' : html`${toolbar}<div class="card-body flush">${body}</div>${footer}`}
       </section>`;
   }
 
@@ -633,8 +752,35 @@ export async function render(container, ctx) {
       </div>`;
   }
 
+  function capturePkgSearchFocus() {
+    const active = document.activeElement;
+    if (!(active instanceof HTMLInputElement) || !active.matches('[data-pkg-search]') || !container.contains(active)) {
+      return null;
+    }
+    let start = null;
+    let end = null;
+    try {
+      start = active.selectionStart;
+      end = active.selectionEnd;
+    } catch { /* search inputs keep the caret at the end on some engines */ }
+    return { start, end };
+  }
+
+  function restorePkgSearchFocus(snap) {
+    if (!snap) return;
+    const input = container.querySelector('[data-pkg-search]');
+    if (!(input instanceof HTMLInputElement)) return;
+    input.focus({ preventScroll: true });
+    if (snap.start != null && snap.end != null) {
+      try {
+        input.setSelectionRange(snap.start, snap.end);
+      } catch { /* ignore */ }
+    }
+  }
+
   function renderAll() {
     if (!alive) return;
+    const focus = capturePkgSearchFocus();
     container.innerHTML = toHtml(html`
       ${renderToolbar()}
       ${renderSummary()}
@@ -650,6 +796,8 @@ export async function render(container, ctx) {
       ${renderLocationsCard()}
       ${renderPackagesCard()}
       ${renderQuarantineCard()}`);
+    restorePkgSearchFocus(focus);
+    if (container.querySelector('[data-pkg-search]')) ctx.searchReady?.();
   }
 
   // ---- Events --------------------------------------------------------------
@@ -668,6 +816,15 @@ export async function render(container, ctx) {
     const pkgFilterBtn = target.closest('[data-pkg-filter]');
     if (pkgFilterBtn) {
       pkgFilter = pkgFilterBtn.getAttribute('data-pkg-filter') || 'all';
+      renderAll();
+      return;
+    }
+
+    const groupToggle = target.closest('[data-pkg-group-toggle]');
+    if (groupToggle) {
+      const manager = groupToggle.getAttribute('data-pkg-group-toggle') || '';
+      if (collapsedPkgGroups.has(manager)) collapsedPkgGroups.delete(manager);
+      else collapsedPkgGroups.add(manager);
       renderAll();
       return;
     }
@@ -708,14 +865,78 @@ export async function render(container, ctx) {
       case 'pkg-upgrade':
         await runAction(actionBtn, t('生成方案中…'), async () => {
           const plan = await api.planPackageUpgrade(id);
-          showPlan(plan);
+          showPlan(plan, {
+            onApplied: () => {
+              selectedPkgs.delete(id);
+              renderAll();
+            },
+          });
         }, { errorPrefix: t('生成升级方案失败') });
         break;
       case 'pkg-uninstall':
         await runAction(actionBtn, t('生成方案中…'), async () => {
           const plan = await api.planPackageUninstall(id);
-          showPlan(plan);
+          showPlan(plan, {
+            onApplied: () => {
+              selectedPkgs.delete(id);
+              renderAll();
+            },
+          });
         }, { errorPrefix: t('生成卸载方案失败') });
+        break;
+      case 'pkg-upgrade-selected': {
+        const ids = selectedPackageList().filter(isUpgradeablePkg).map((pkg) => pkg.id);
+        if (ids.length === 0) return;
+        await runAction(actionBtn, t('生成方案中…'), async () => {
+          const plan = await api.planPackageUpgrade(ids);
+          showPlan(plan, {
+            onApplied: () => {
+              for (const selectedId of ids) selectedPkgs.delete(selectedId);
+              renderAll();
+            },
+          });
+        }, { errorPrefix: t('生成升级方案失败') });
+        break;
+      }
+      case 'pkg-uninstall-selected': {
+        const ids = selectedPackageList().map((pkg) => pkg.id);
+        if (ids.length === 0) return;
+        await runAction(actionBtn, t('生成方案中…'), async () => {
+          const plan = await api.planPackageUninstall(ids);
+          showPlan(plan, {
+            onApplied: () => {
+              for (const selectedId of ids) selectedPkgs.delete(selectedId);
+              renderAll();
+            },
+          });
+        }, { errorPrefix: t('生成卸载方案失败') });
+        break;
+      }
+      case 'pkg-clear-selection':
+        selectedPkgs.clear();
+        renderAll();
+        break;
+      case 'toggle-packages':
+        pkgCollapsed = !pkgCollapsed;
+        renderAll();
+        break;
+      case 'toggle-pkg-groups': {
+        const managers = managersOfPackages();
+        const allCollapsed = managers.length > 0 && managers.every((manager) => collapsedPkgGroups.has(manager));
+        for (const manager of managers) {
+          if (allCollapsed) collapsedPkgGroups.delete(manager);
+          else collapsedPkgGroups.add(manager);
+        }
+        renderAll();
+        break;
+      }
+      case 'clear-pkg-search':
+        pkgQuery = '';
+        renderAll();
+        {
+          const input = container.querySelector('[data-pkg-search]');
+          if (input instanceof HTMLInputElement) input.focus({ preventScroll: true });
+        }
         break;
       case 'q-restore':
         await runAction(actionBtn, t('生成方案中…'), async () => {
@@ -756,7 +977,40 @@ export async function render(container, ctx) {
         mode = next;
         renderAll();
       }
+    } else if (target.matches('[data-pkg-check]')) {
+      const id = target.getAttribute('data-pkg-check') || '';
+      if (target.checked) selectedPkgs.add(id);
+      else selectedPkgs.delete(id);
+      renderAll();
+    } else if (target.matches('[data-pkg-check-all]')) {
+      const list = searchedPackages();
+      if (target.checked) {
+        for (const pkg of list) selectedPkgs.add(pkg.id);
+      } else {
+        for (const pkg of list) selectedPkgs.delete(pkg.id);
+      }
+      renderAll();
     }
+  });
+
+  container.addEventListener('input', (ev) => {
+    const target = ev.target;
+    if (target instanceof HTMLInputElement && target.matches('[data-pkg-search]')) {
+      pkgQuery = target.value;
+      renderAll();
+    }
+  });
+
+  container.addEventListener('keydown', (ev) => {
+    const target = ev.target;
+    if (ev.key !== 'Escape' || !(target instanceof HTMLInputElement) || !target.matches('[data-pkg-search]') || !pkgQuery) {
+      return;
+    }
+    ev.preventDefault();
+    pkgQuery = '';
+    renderAll();
+    const input = container.querySelector('[data-pkg-search]');
+    if (input instanceof HTMLInputElement) input.focus({ preventScroll: true });
   });
 
   offFinish = onTaskFinished((task) => {
@@ -778,6 +1032,7 @@ export async function render(container, ctx) {
     report = rep;
     scanError = '';
     pruneSelected();
+    prunePkgSelection();
     renderAll();
   });
 

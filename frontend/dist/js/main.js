@@ -60,7 +60,7 @@ const PAGES = {
 
 // Pages that own a [data-page-search] input. Ctrl+K stays on these routes
 // while the page shell is mounting and focuses the input once it appears.
-const SEARCH_PAGES = new Set(['toolchains', 'config']);
+const SEARCH_PAGES = new Set(['toolchains', 'config', 'deps']);
 
 const state = {
   info: null,

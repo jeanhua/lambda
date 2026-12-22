@@ -356,12 +356,12 @@ func (s *Service) PlanSetUserEnv(ctx context.Context, req domain.UserEnvSetReque
 	return s.app.Engine.PlanSetUserEnv(ctx, req)
 }
 
-// PlanPackageUninstall builds a plan to remove a global package.
+// PlanPackageUninstall builds a plan to remove one or more global packages.
 func (s *Service) PlanPackageUninstall(ctx context.Context, req domain.PackageActionRequest) (domain.Plan, error) {
 	return s.app.Engine.PlanPackageUninstall(ctx, req)
 }
 
-// PlanPackageUpgrade builds a plan to upgrade a global package.
+// PlanPackageUpgrade builds a plan to upgrade one or more global packages.
 func (s *Service) PlanPackageUpgrade(ctx context.Context, req domain.PackageActionRequest) (domain.Plan, error) {
 	return s.app.Engine.PlanPackageUpgrade(ctx, req)
 }

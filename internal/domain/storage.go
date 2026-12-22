@@ -98,9 +98,12 @@ type UserEnvSetRequest struct {
 	Reason string `json:"reason,omitempty"`
 }
 
-// PackageActionRequest identifies a global package for removal or upgrade.
+// PackageActionRequest identifies one or more global packages for removal or
+// upgrade. PackageID addresses a single package; PackageIDs selects multiple
+// packages for a batch action.
 type PackageActionRequest struct {
-	PackageID string `json:"packageId"`
+	PackageID  string   `json:"packageId"`
+	PackageIDs []string `json:"packageIds,omitempty"`
 }
 
 // Settings holds user-editable application settings persisted in state.

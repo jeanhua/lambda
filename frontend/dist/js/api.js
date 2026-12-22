@@ -5,6 +5,11 @@ import * as Service from '../bindings/github.com/jeanhua/lambda/cmd/lambda-gui/s
 import { Browser, Events } from '/wails/runtime.js';
 import { t } from './i18n.js';
 
+function packageActionRequest(packageIds) {
+  if (Array.isArray(packageIds)) return { packageId: '', packageIds };
+  return { packageId: String(packageIds ?? '') };
+}
+
 export const api = {
   getInfo: () => Service.GetInfo(),
   listProviders: () => Service.ListProviders(),
@@ -49,8 +54,8 @@ export const api = {
   planPurgeQuarantine: (id) => Service.PlanPurgeQuarantine(id),
   planRelocate: (req) => Service.PlanRelocate(req),
   planSetUserEnv: (req) => Service.PlanSetUserEnv(req),
-  planPackageUninstall: (packageId) => Service.PlanPackageUninstall({ packageId }),
-  planPackageUpgrade: (packageId) => Service.PlanPackageUpgrade({ packageId }),
+  planPackageUninstall: (packageIds) => Service.PlanPackageUninstall(packageActionRequest(packageIds)),
+  planPackageUpgrade: (packageIds) => Service.PlanPackageUpgrade(packageActionRequest(packageIds)),
 
   doctor: () => Service.Doctor(),
   planDoctorFix: (findingIDs) => Service.PlanDoctorFix(findingIDs),

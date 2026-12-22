@@ -224,3 +224,99 @@ func TestDepsScanCleanupQuarantineRestoreWorkspaceAndPackages(t *testing.T) {
 		t.Fatalf("package dir should be removed (err=%v)", err)
 	}
 }
+
+func TestBatchPackagePlansApplySequentially(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	packages := make([]domain.GlobalPackage, 0, 3)
+	for _, name := range []string{"pkg-a", "pkg-b", "pkg-c"} {
+		dir := filepath.Join(root, name)
+		writeFile(t, filepath.Join(dir, "index.js"), "module.exports = 1")
+		packages = append(packages, domain.GlobalPackage{
+			ID:       core.PackageID("fake", "npm", name, "1.0.0", dir),
+			Provider: "fake",
+			Manager:  "npm",
+			Name:     name,
+			Version:  "1.0.0",
+			Path:     dir,
+			Runtime:  filepath.Join(root, "runtime"),
+		})
+	}
+	provider := &fakeProvider{id: "fake", name: "Fake"}
+	provider.packagesFn = func(ctx context.Context, rt *core.Runtime) ([]domain.GlobalPackage, error) {
+		return append([]domain.GlobalPackage{}, packages...), nil
+	}
+	provider.planPkgUninstall = func(ctx context.Context, rt *core.Runtime, p domain.GlobalPackage) (*planner.Plan, error) {
+		return planner.New(domain.Plan{
+			Provider:    "fake",
+			Operation:   "package.uninstall",
+			Title:       "卸载 " + p.Name,
+			Destructive: true,
+			Steps:       []domain.PlanStep{planner.Step("卸载 "+p.Name, "command", "npm uninstall -g "+p.Name, "medium", "")},
+		}, func(ctx context.Context, rep planner.Reporter) (domain.PlanResult, error) {
+			if err := os.RemoveAll(p.Path); err != nil {
+				return domain.PlanResult{}, err
+			}
+			return domain.PlanResult{Message: "已卸载 " + p.Name, ChangedPaths: []string{p.Path}}, nil
+		}), nil
+	}
+	provider.planPkgUpgrade = func(ctx context.Context, rt *core.Runtime, p domain.GlobalPackage) (*planner.Plan, error) {
+		return planner.New(domain.Plan{
+			Provider:  "fake",
+			Operation: "package.upgrade",
+			Title:     "升级 " + p.Name,
+			Steps:     []domain.PlanStep{planner.Step("升级 "+p.Name, "command", "npm install -g "+p.Name+"@latest", "low", "")},
+		}, func(ctx context.Context, rep planner.Reporter) (domain.PlanResult, error) {
+			writeFile(t, filepath.Join(p.Path, "upgraded"), "2.0.0")
+			return domain.PlanResult{Message: "已升级 " + p.Name, ChangedPaths: []string{p.Path}}, nil
+		}), nil
+	}
+	eng, _, _, _ := newTestEngine(t, provider)
+
+	if _, err := eng.PlanPackageUninstall(ctx, domain.PackageActionRequest{}); err == nil || !strings.Contains(err.Error(), "不能为空") {
+		t.Fatalf("expected empty request to be rejected, got %v", err)
+	}
+
+	uninstallIDs := []string{packages[0].ID, packages[1].ID, packages[0].ID}
+	plan, err := eng.PlanPackageUninstall(ctx, domain.PackageActionRequest{PackageIDs: uninstallIDs})
+	if err != nil {
+		t.Fatalf("batch PlanPackageUninstall: %v", err)
+	}
+	if !plan.Destructive || plan.Operation != "package.uninstall" {
+		t.Fatalf("unexpected batch uninstall plan: %+v", plan)
+	}
+	if len(plan.Steps) != 2 || plan.Provider != "fake" {
+		t.Fatalf("expected deduplicated steps for 2 packages, got %+v", plan)
+	}
+	if !strings.Contains(plan.Title, "2") {
+		t.Fatalf("unexpected batch title: %q", plan.Title)
+	}
+	if _, err := eng.ApplyAndWait(ctx, plan.ID); err != nil {
+		t.Fatalf("apply batch uninstall: %v", err)
+	}
+	for i := 0; i < 2; i++ {
+		if _, err := os.Stat(packages[i].Path); !os.IsNotExist(err) {
+			t.Fatalf("package %s should be removed (err=%v)", packages[i].Name, err)
+		}
+	}
+	if _, err := os.Stat(packages[2].Path); err != nil {
+		t.Fatalf("unselected package should remain: %v", err)
+	}
+
+	upgradePlan, err := eng.PlanPackageUpgrade(ctx, domain.PackageActionRequest{PackageIDs: []string{packages[1].ID, packages[2].ID}})
+	if err != nil {
+		t.Fatalf("batch PlanPackageUpgrade: %v", err)
+	}
+	if upgradePlan.Destructive || upgradePlan.Operation != "package.upgrade" {
+		t.Fatalf("unexpected batch upgrade plan: %+v", upgradePlan)
+	}
+	os.MkdirAll(packages[1].Path, 0o755)
+	if _, err := eng.ApplyAndWait(ctx, upgradePlan.ID); err != nil {
+		t.Fatalf("apply batch upgrade: %v", err)
+	}
+	for _, idx := range []int{1, 2} {
+		if _, err := os.Stat(filepath.Join(packages[idx].Path, "upgraded")); err != nil {
+			t.Fatalf("package %s should be upgraded: %v", packages[idx].Name, err)
+		}
+	}
+}

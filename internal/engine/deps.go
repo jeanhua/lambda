@@ -618,19 +618,133 @@ func (e *Engine) resolveGlobalPackage(ctx context.Context, packageID string) (do
 	return domain.GlobalPackage{}, nil, "", fmt.Errorf("未找到该全局包（可能已被卸载或升级，请刷新列表）")
 }
 
-// PlanPackageUninstall builds a plan that uninstalls a global package using
-// the package manager's own command.
-func (e *Engine) PlanPackageUninstall(ctx context.Context, req domain.PackageActionRequest) (domain.Plan, error) {
-	pkg, pm, providerID, err := e.resolveGlobalPackage(ctx, req.PackageID)
+func packageActionIDs(req domain.PackageActionRequest) []string {
+	raw := req.PackageIDs
+	if len(raw) == 0 && strings.TrimSpace(req.PackageID) != "" {
+		raw = []string{req.PackageID}
+	}
+	seen := make(map[string]bool, len(raw))
+	ids := make([]string, 0, len(raw))
+	for _, id := range raw {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+// combinePackagePlans merges several single-package plans into one executable
+// plan that applies them sequentially while reporting overall progress.
+func combinePackagePlans(plans []*planner.Plan, operation, actionLabel string) *planner.Plan {
+	count := len(plans)
+	combined := domain.Plan{
+		Operation:         operation,
+		Title:             fmt.Sprintf("%s %d 个全局包", actionLabel, count),
+		Summary:           fmt.Sprintf("依次%s %d 个全局包；任一操作失败时停止后续步骤。", actionLabel, count),
+		TargetDescription: fmt.Sprintf("%d 个全局包", count),
+		Steps:             []domain.PlanStep{},
+		Warnings:          []string{},
+	}
+	providers := map[string]bool{}
+	warnings := map[string]bool{}
+	for _, p := range plans {
+		if p == nil {
+			continue
+		}
+		if p.Provider != "" {
+			providers[p.Provider] = true
+		}
+		combined.Steps = append(combined.Steps, p.Steps...)
+		for _, w := range p.Warnings {
+			if w != "" && !warnings[w] {
+				warnings[w] = true
+				combined.Warnings = append(combined.Warnings, w)
+			}
+		}
+		combined.Commands = append(combined.Commands, p.Commands...)
+		combined.RequiresElevation = combined.RequiresElevation || p.RequiresElevation
+		combined.RequiresRestart = combined.RequiresRestart || p.RequiresRestart
+		combined.Destructive = combined.Destructive || p.Destructive
+		combined.EstimatedDownloadBytes += p.EstimatedDownloadBytes
+		combined.EstimatedDiskBytes += p.EstimatedDiskBytes
+	}
+	if len(providers) == 1 {
+		for id := range providers {
+			combined.Provider = id
+		}
+	}
+	return planner.New(combined, func(ctx context.Context, rep planner.Reporter) (domain.PlanResult, error) {
+		var messages []string
+		var changed []string
+		outputs := map[string]string{}
+		for i, p := range plans {
+			if err := ctx.Err(); err != nil {
+				return domain.PlanResult{}, err
+			}
+			if p == nil || p.Apply == nil {
+				continue
+			}
+			base := 0
+			if count > 0 {
+				base = i * 100 / count
+			}
+			stepRep := planner.FuncReporter{
+				OnProgress: func(percent int, message string) {
+					if percent < 0 {
+						percent = 0
+					}
+					if percent > 100 {
+						percent = 100
+					}
+					overall := base
+					if count > 0 {
+						overall = base + percent/count
+					}
+					rep.Progress(overall, message)
+				},
+				OnLog: func(level, message string) {
+					rep.Log(level, message)
+				},
+			}
+			res, err := p.Apply(ctx, stepRep)
+			if err != nil {
+				return domain.PlanResult{}, fmt.Errorf("第 %d/%d 个全局包%s失败: %w", i+1, count, actionLabel, err)
+			}
+			if res.Message != "" {
+				messages = append(messages, res.Message)
+			}
+			changed = append(changed, res.ChangedPaths...)
+			for k, v := range res.Outputs {
+				key := k
+				if _, exists := outputs[key]; exists {
+					key = fmt.Sprintf("%s.%d", k, i+1)
+				}
+				outputs[key] = v
+			}
+		}
+		rep.Progress(100, fmt.Sprintf("已完成 %d 个全局包%s", count, actionLabel))
+		return domain.PlanResult{
+			Message:      strings.Join(messages, "；"),
+			Outputs:      outputs,
+			ChangedPaths: changed,
+		}, nil
+	})
+}
+
+func (e *Engine) buildPackageUninstallPlan(ctx context.Context, packageID string) (*planner.Plan, error) {
+	pkg, pm, providerID, err := e.resolveGlobalPackage(ctx, packageID)
 	if err != nil {
-		return domain.Plan{}, err
+		return nil, err
 	}
 	plan, err := pm.PlanUninstallPackage(ctx, e.Runtime, pkg)
 	if err != nil {
-		return domain.Plan{}, err
+		return nil, err
 	}
 	if plan == nil {
-		return domain.Plan{}, fmt.Errorf("工具链未返回卸载方案")
+		return nil, fmt.Errorf("工具链未返回卸载方案")
 	}
 	if plan.Provider == "" {
 		plan.Provider = providerID
@@ -642,22 +756,45 @@ func (e *Engine) PlanPackageUninstall(ctx context.Context, req domain.PackageAct
 		plan.Title = "卸载全局包 " + pkg.Name
 	}
 	plan.Destructive = true
-	return e.registerPlan(plan), nil
+	return plan, nil
 }
 
-// PlanPackageUpgrade builds a plan that upgrades a global package through
-// its package manager.
-func (e *Engine) PlanPackageUpgrade(ctx context.Context, req domain.PackageActionRequest) (domain.Plan, error) {
-	pkg, pm, providerID, err := e.resolveGlobalPackage(ctx, req.PackageID)
+// PlanPackageUninstall builds a plan that uninstalls one or more global
+// packages using the package managers' own commands.
+func (e *Engine) PlanPackageUninstall(ctx context.Context, req domain.PackageActionRequest) (domain.Plan, error) {
+	ids := packageActionIDs(req)
+	if len(ids) == 0 {
+		return domain.Plan{}, fmt.Errorf("全局包 ID 不能为空")
+	}
+	if len(ids) == 1 {
+		plan, err := e.buildPackageUninstallPlan(ctx, ids[0])
+		if err != nil {
+			return domain.Plan{}, err
+		}
+		return e.registerPlan(plan), nil
+	}
+	plans := make([]*planner.Plan, 0, len(ids))
+	for _, id := range ids {
+		plan, err := e.buildPackageUninstallPlan(ctx, id)
+		if err != nil {
+			return domain.Plan{}, err
+		}
+		plans = append(plans, plan)
+	}
+	return e.registerPlan(combinePackagePlans(plans, "package.uninstall", "卸载")), nil
+}
+
+func (e *Engine) buildPackageUpgradePlan(ctx context.Context, packageID string) (*planner.Plan, error) {
+	pkg, pm, providerID, err := e.resolveGlobalPackage(ctx, packageID)
 	if err != nil {
-		return domain.Plan{}, err
+		return nil, err
 	}
 	plan, err := pm.PlanUpgradePackage(ctx, e.Runtime, pkg)
 	if err != nil {
-		return domain.Plan{}, err
+		return nil, err
 	}
 	if plan == nil {
-		return domain.Plan{}, fmt.Errorf("工具链未返回升级方案")
+		return nil, fmt.Errorf("工具链未返回升级方案")
 	}
 	if plan.Provider == "" {
 		plan.Provider = providerID
@@ -668,5 +805,30 @@ func (e *Engine) PlanPackageUpgrade(ctx context.Context, req domain.PackageActio
 	if plan.Title == "" {
 		plan.Title = "升级全局包 " + pkg.Name
 	}
-	return e.registerPlan(plan), nil
+	return plan, nil
+}
+
+// PlanPackageUpgrade builds a plan that upgrades one or more global packages
+// through their package managers.
+func (e *Engine) PlanPackageUpgrade(ctx context.Context, req domain.PackageActionRequest) (domain.Plan, error) {
+	ids := packageActionIDs(req)
+	if len(ids) == 0 {
+		return domain.Plan{}, fmt.Errorf("全局包 ID 不能为空")
+	}
+	if len(ids) == 1 {
+		plan, err := e.buildPackageUpgradePlan(ctx, ids[0])
+		if err != nil {
+			return domain.Plan{}, err
+		}
+		return e.registerPlan(plan), nil
+	}
+	plans := make([]*planner.Plan, 0, len(ids))
+	for _, id := range ids {
+		plan, err := e.buildPackageUpgradePlan(ctx, id)
+		if err != nil {
+			return domain.Plan{}, err
+		}
+		plans = append(plans, plan)
+	}
+	return e.registerPlan(combinePackagePlans(plans, "package.upgrade", "升级")), nil
 }

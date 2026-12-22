@@ -397,7 +397,7 @@ export function PlanInstall(req) {
 }
 
 /**
- * PlanPackageUninstall builds a plan to remove a global package.
+ * PlanPackageUninstall builds a plan to remove one or more global packages.
  * @param {domain$0.PackageActionRequest} req
  * @returns {$CancellablePromise<domain$0.Plan>}
  */
@@ -408,7 +408,7 @@ export function PlanPackageUninstall(req) {
 }
 
 /**
- * PlanPackageUpgrade builds a plan to upgrade a global package.
+ * PlanPackageUpgrade builds a plan to upgrade one or more global packages.
  * @param {domain$0.PackageActionRequest} req
  * @returns {$CancellablePromise<domain$0.Plan>}
  */

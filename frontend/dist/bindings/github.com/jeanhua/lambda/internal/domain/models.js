@@ -1904,7 +1904,9 @@ export class Installation {
 }
 
 /**
- * PackageActionRequest identifies a global package for removal or upgrade.
+ * PackageActionRequest identifies one or more global packages for removal or
+ * upgrade. PackageID addresses a single package; PackageIDs selects multiple
+ * packages for a batch action.
  */
 export class PackageActionRequest {
     /**
@@ -1919,6 +1921,13 @@ export class PackageActionRequest {
              */
             this["packageId"] = "";
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string[] | undefined}
+             */
+            this["packageIds"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }
@@ -1929,7 +1938,11 @@ export class PackageActionRequest {
      * @returns {PackageActionRequest}
      */
     static createFrom($$source = {}) {
+        const $$createField1_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("packageIds" in $$parsedSource) {
+            $$parsedSource["packageIds"] = $$createField1_0($$parsedSource["packageIds"]);
+        }
         return new PackageActionRequest(/** @type {Partial<PackageActionRequest>} */($$parsedSource));
     }
 }

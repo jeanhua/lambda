@@ -2674,6 +2674,67 @@ body:has(.task-dock:not([hidden])) .page > .loading-block:only-child {
   font-variant-numeric: tabular-nums;
 }
 
+.deps-group-static {
+  display: inline-flex;
+  align-items: center;
+}
+
+.deps-group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  border-radius: 6px;
+}
+
+.deps-group-toggle:hover .deps-group-label { color: var(--text); }
+.deps-group-toggle:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
+
+.deps-group-caret {
+  display: inline-flex;
+  color: var(--muted);
+  transition: transform 0.15s ease;
+}
+
+.deps-group-caret.collapsed { transform: rotate(-90deg); }
+
+.card.card-collapsed .card-head { border-bottom: 0; }
+
+.deps-pkg-head-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.deps-pkg-search {
+  width: 220px;
+  max-width: 100%;
+}
+
+.deps-pkg-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.deps-pkg-selection {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .cleanup-bar {
   display: flex;
   align-items: center;
@@ -3513,6 +3574,8 @@ body:has(.task-dock:not([hidden])) .page > .loading-block:only-child {
   border-color: color-mix(in srgb, var(--brand) 45%, var(--border));
   background: var(--brand-soft);
 }
+
+.repo-link .github-mark { flex: 0 0 auto; }
 
 .cleanup-item-body { flex: 1 1 auto; min-width: 0; }
 .cleanup-item-body strong { font-size: 13px; }

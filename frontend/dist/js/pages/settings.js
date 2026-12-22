@@ -3,7 +3,7 @@
 // preferences, updates and about.
 
 import { html, toHtml } from '../html.js';
-import { icon } from '../icons.js';
+import { githubIcon, icon } from '../icons.js';
 import { api, errorText, onUpdateEvent } from '../api.js';
 import {
   badge,
@@ -580,7 +580,7 @@ export async function render(container, ctx) {
           </div>
           <p class="about-intro">${t('Lambda 是一个开源的本地工具链管理器，用于统一检测、安装、升级、切换与清理 Go、Rust、Node.js、Java、Python、.NET、C/C++ 等语言工具链，以及 Maven、Gradle、CMake 等构建工具和 Git 相关工具。内置镜像配置、依赖清理、缓存迁移、健康诊断与配置快照，让开发环境保持清晰可控。')}</p>
           <div class="about-links">
-            <a class="repo-link" href="https://github.com/jeanhua/lambda" data-external-url="https://github.com/jeanhua/lambda" rel="noopener noreferrer">${icon('arrowRight', 14)}<span>github.com/jeanhua/lambda</span></a>
+            <a class="repo-link" href="https://github.com/jeanhua/lambda" data-external-url="https://github.com/jeanhua/lambda" rel="noopener noreferrer">${githubIcon(16)}<span>github.com/jeanhua/lambda</span></a>
             <span class="muted" style="font-size:12.5px">${t('欢迎前往 GitHub 查看源码、反馈问题或参与贡献。')}</span>
           </div>
         </div>
