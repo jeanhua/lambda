@@ -5,7 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/jeanhua/lambda/internal/core"
 	"github.com/jeanhua/lambda/internal/domain"
@@ -318,5 +320,109 @@ func TestBatchPackagePlansApplySequentially(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(packages[idx].Path, "upgraded")); err != nil {
 			t.Fatalf("package %s should be upgraded: %v", packages[idx].Name, err)
 		}
+	}
+}
+
+func TestDepsScanRunsProviderScansConcurrently(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	enteredLoc := make(chan string, 2)
+	releaseLoc := make(chan struct{})
+	enteredPkg := make(chan string, 2)
+	releasePkg := make(chan struct{})
+
+	var providers []*fakeProvider
+	for _, id := range []string{"alpha", "beta"} {
+		id := id
+		cacheDir := filepath.Join(root, id+"-cache")
+		writeFile(t, filepath.Join(cacheDir, "data.bin"), "payload")
+		pkgDir := filepath.Join(root, id+"-pkg")
+		writeFile(t, filepath.Join(pkgDir, "index.js"), "module.exports = 1")
+		p := &fakeProvider{id: id, name: strings.ToUpper(id)}
+		p.storageFn = func(ctx context.Context, rt *core.Runtime) ([]domain.StorageLocation, error) {
+			enteredLoc <- id
+			select {
+			case <-releaseLoc:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			return []domain.StorageLocation{{
+				Provider: id, Kind: "cache", Name: id + " 缓存",
+				Path: cacheDir, Cleanable: true, Exists: true, Risk: "low",
+			}}, nil
+		}
+		p.packagesFn = func(ctx context.Context, rt *core.Runtime) ([]domain.GlobalPackage, error) {
+			enteredPkg <- id
+			select {
+			case <-releasePkg:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			return []domain.GlobalPackage{{
+				Provider: id, Manager: "npm", Name: id + "-pkg", Version: "1.0.0", Path: pkgDir,
+			}}, nil
+		}
+		providers = append(providers, p)
+	}
+	eng, _, _, _ := newTestEngine(t, providers[0], providers[1])
+
+	var releaseLocOnce, releasePkgOnce sync.Once
+	unblockLoc := func() { releaseLocOnce.Do(func() { close(releaseLoc) }) }
+	unblockPkg := func() { releasePkgOnce.Do(func() { close(releasePkg) }) }
+	defer unblockLoc()
+	defer unblockPkg()
+
+	type scanOutcome struct {
+		report domain.StorageReport
+		err    error
+	}
+	done := make(chan scanOutcome, 1)
+	go func() {
+		report, err := eng.DepsScan(ctx)
+		done <- scanOutcome{report: report, err: err}
+	}()
+
+	for i := 0; i < 2; i++ {
+		select {
+		case <-enteredLoc:
+		case <-time.After(3 * time.Second):
+			unblockLoc()
+			unblockPkg()
+			t.Fatal("storage location enumeration did not run concurrently across providers")
+		}
+	}
+	unblockLoc()
+	for i := 0; i < 2; i++ {
+		select {
+		case <-enteredPkg:
+		case <-time.After(3 * time.Second):
+			unblockPkg()
+			t.Fatal("global package listing did not run concurrently across providers")
+		}
+	}
+	unblockPkg()
+	var outcome scanOutcome
+	select {
+	case outcome = <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("DepsScan did not finish")
+	}
+	if outcome.err != nil {
+		t.Fatalf("DepsScan: %v", outcome.err)
+	}
+	report := outcome.report
+	if len(report.Locations) != 2 || report.Locations[0].Provider != "alpha" || report.Locations[1].Provider != "beta" {
+		t.Fatalf("locations not in provider order: %+v", report.Locations)
+	}
+	if len(report.Packages) != 2 || report.Packages[0].Provider != "alpha" || report.Packages[1].Provider != "beta" {
+		t.Fatalf("packages not in provider order: %+v", report.Packages)
+	}
+	for _, pkg := range report.Packages {
+		if pkg.SizeBytes <= 0 || pkg.ID == "" {
+			t.Fatalf("package not measured: %+v", pkg)
+		}
+	}
+	if report.CacheBytes != 14 || report.PackageBytes != 36 || report.TotalBytes != 50 {
+		t.Fatalf("unexpected totals: %+v", report)
 	}
 }

@@ -4,9 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -56,11 +57,144 @@ func artifactLocation(provider, name, path, description, risk string) domain.Sto
 	}
 }
 
+// scanWorkspaceRoot walks one validated workspace root and reports detected
+// project artifacts. Directories are visited concurrently without following
+// symlinks or VCS metadata.
+func scanWorkspaceRoot(ctx context.Context, abs string) ([]domain.StorageLocation, []string) {
+	workers := runtime.GOMAXPROCS(0)
+	if workers > 4 {
+		workers = 4
+	}
+	if workers < 1 {
+		workers = 1
+	}
+	var (
+		mu      sync.Mutex
+		queue   = []string{abs}
+		active  = 1
+		walkErr error
+		cond    = sync.NewCond(&mu)
+		found   []domain.StorageLocation
+		wg      sync.WaitGroup
+	)
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				mu.Lock()
+				for len(queue) == 0 && active > 0 && walkErr == nil {
+					cond.Wait()
+				}
+				if walkErr != nil || (len(queue) == 0 && active == 0) {
+					mu.Unlock()
+					return
+				}
+				dir := queue[len(queue)-1]
+				queue = queue[:len(queue)-1]
+				mu.Unlock()
+
+				if err := ctx.Err(); err != nil {
+					mu.Lock()
+					walkErr = err
+					queue = nil
+					active = 0
+					cond.Broadcast()
+					mu.Unlock()
+					return
+				}
+
+				var local []domain.StorageLocation
+				var children []string
+				var cancelErr error
+				entries, readErr := os.ReadDir(dir)
+				if readErr == nil {
+					for idx, d := range entries {
+						if idx%128 == 127 {
+							if err := ctx.Err(); err != nil {
+								cancelErr = err
+								break
+							}
+						}
+						if d.Type()&os.ModeSymlink != 0 || !d.IsDir() {
+							continue
+						}
+						childPath := filepath.Join(dir, d.Name())
+						switch d.Name() {
+						case ".git", ".hg", ".svn", ".idea", ".vscode":
+							continue
+						case "node_modules":
+							local = append(local, artifactLocation(
+								domain.ProviderNode, "node_modules", childPath,
+								"项目依赖目录（可由 npm/pnpm/yarn 重新安装；清理时默认移入隔离区，可恢复）", "low"))
+							continue
+						case "target":
+							if hasRegularFile(dir, "Cargo.toml") {
+								local = append(local, artifactLocation(
+									domain.ProviderRust, "Cargo target", childPath,
+									"Rust 构建产物目录（可通过 cargo build 重新生成）", "low"))
+								continue
+							}
+							if hasRegularFile(dir, "pom.xml") {
+								local = append(local, artifactLocation(
+									domain.ProviderJava, "Maven target", childPath,
+									"Maven 构建产物目录（可通过 mvn package 重新生成）", "low"))
+								continue
+							}
+						case "build":
+							if hasRegularFile(childPath, "CMakeCache.txt") {
+								local = append(local, artifactLocation(
+									domain.ProviderCPP, "CMake 构建目录", childPath,
+									"CMake 构建目录（包含 CMakeCache.txt，可通过 cmake 重新生成）", "low"))
+								continue
+							}
+						}
+						children = append(children, childPath)
+					}
+				}
+				mu.Lock()
+				found = append(found, local...)
+				if cancelErr != nil && walkErr == nil {
+					walkErr = cancelErr
+				}
+				if walkErr != nil {
+					queue = nil
+					active = 0
+				} else {
+					queue = append(queue, children...)
+					active += len(children) - 1
+				}
+				cond.Broadcast()
+				stopped := walkErr != nil
+				mu.Unlock()
+				if stopped {
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	sort.Slice(found, func(i, j int) bool { return found[i].Path < found[j].Path })
+	var warnings []string
+	if walkErr != nil {
+		if errors.Is(walkErr, context.Canceled) || errors.Is(walkErr, context.DeadlineExceeded) {
+			warnings = append(warnings, "工作区扫描已取消")
+		} else {
+			warnings = append(warnings, fmt.Sprintf("扫描工作区 %s 时出错: %v", abs, walkErr))
+		}
+	}
+	return found, warnings
+}
+
 // workspaceArtifacts scans only the user-configured workspace roots for
 // well-known project artifacts (node_modules, Cargo target, CMake build,
-// Maven target). Symlinked directories and VCS metadata are never followed.
+// Maven target). Roots are walked concurrently and results keep the
+// configured root order.
 func (e *Engine) workspaceArtifacts(ctx context.Context, roots []string) ([]domain.StorageLocation, []string) {
-	var out []domain.StorageLocation
+	if len(roots) == 0 {
+		return nil, nil
+	}
+	var targets []string
 	var warnings []string
 	seenRoot := map[string]bool{}
 	for _, root := range roots {
@@ -101,91 +235,74 @@ func (e *Engine) workspaceArtifacts(ctx context.Context, roots []string) ([]doma
 			warnings = append(warnings, "工作区路径不是目录: "+abs)
 			continue
 		}
-		var count int
-		err = filepath.WalkDir(abs, func(path string, d fs.DirEntry, walkErr error) error {
-			count++
-			if count%128 == 0 {
-				if err := ctx.Err(); err != nil {
-					return err
+		targets = append(targets, abs)
+	}
+	if len(targets) == 0 {
+		return nil, warnings
+	}
+	type rootResult struct {
+		locs     []domain.StorageLocation
+		warnings []string
+	}
+	results := make([]rootResult, len(targets))
+	var wg sync.WaitGroup
+	for i, abs := range targets {
+		wg.Add(1)
+		go func(i int, abs string) {
+			defer wg.Done()
+			results[i].locs, results[i].warnings = scanWorkspaceRoot(ctx, abs)
+		}(i, abs)
+	}
+	wg.Wait()
+	var out []domain.StorageLocation
+	canceled := false
+	for _, r := range results {
+		out = append(out, r.locs...)
+		for _, w := range r.warnings {
+			if w == "工作区扫描已取消" {
+				if canceled {
+					continue
 				}
+				canceled = true
 			}
-			if walkErr != nil {
-				if d != nil && d.IsDir() {
-					return fs.SkipDir
-				}
-				return nil
-			}
-			if path == abs {
-				return nil
-			}
-			if d.Type()&os.ModeSymlink != 0 {
-				return nil
-			}
-			if !d.IsDir() {
-				return nil
-			}
-			name := d.Name()
-			switch name {
-			case ".git", ".hg", ".svn", ".idea", ".vscode":
-				return fs.SkipDir
-			case "node_modules":
-				out = append(out, artifactLocation(
-					domain.ProviderNode, "node_modules", path,
-					"项目依赖目录（可由 npm/pnpm/yarn 重新安装；清理时默认移入隔离区，可恢复）", "low"))
-				return fs.SkipDir
-			case "target":
-				parent := filepath.Dir(path)
-				if hasRegularFile(parent, "Cargo.toml") {
-					out = append(out, artifactLocation(
-						domain.ProviderRust, "Cargo target", path,
-						"Rust 构建产物目录（可通过 cargo build 重新生成）", "low"))
-					return fs.SkipDir
-				}
-				if hasRegularFile(parent, "pom.xml") {
-					out = append(out, artifactLocation(
-						domain.ProviderJava, "Maven target", path,
-						"Maven 构建产物目录（可通过 mvn package 重新生成）", "low"))
-					return fs.SkipDir
-				}
-			case "build":
-				if hasRegularFile(path, "CMakeCache.txt") {
-					out = append(out, artifactLocation(
-						domain.ProviderCPP, "CMake 构建目录", path,
-						"CMake 构建目录（包含 CMakeCache.txt，可通过 cmake 重新生成）", "low"))
-					return fs.SkipDir
-				}
-			}
-			return nil
-		})
-		if err != nil {
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				warnings = append(warnings, "工作区扫描已取消")
-				break
-			}
-			warnings = append(warnings, fmt.Sprintf("扫描工作区 %s 时出错: %v", abs, err))
+			warnings = append(warnings, w)
+		}
+		if canceled {
+			break
 		}
 	}
 	return out, warnings
 }
 
-// collectLocations gathers provider-declared storage locations plus project
-// artifacts found inside user-configured workspace roots.
-func (e *Engine) collectLocations(ctx context.Context) ([]domain.StorageLocation, []string) {
+type providerLocsResult struct {
+	items []domain.StorageLocation
+	err   error
+}
+
+type providerPkgsResult struct {
+	items []domain.GlobalPackage
+	err   error
+}
+
+type workspaceArtifactsResult struct {
+	locs     []domain.StorageLocation
+	warnings []string
+}
+
+// mergeLocations applies defaults, deduplication and existence checks to
+// provider results (ordered by provider) and appends workspace artifacts.
+func mergeLocations(providers []core.Provider, results []providerLocsResult, ws workspaceArtifactsResult) ([]domain.StorageLocation, []string) {
 	var locs []domain.StorageLocation
 	var warnings []string
 	seen := map[string]bool{}
-	for _, p := range e.Registry.Providers() {
-		ss, ok := p.(core.StorageSource)
-		if !ok {
-			continue
-		}
-		items, err := ss.StorageLocations(ctx, e.Runtime)
-		if err != nil {
-			warnings = append(warnings, fmt.Sprintf("%s 存储位置枚举失败: %v", p.Info().Name, err))
+	for i, p := range providers {
+		res := results[i]
+		if res.err != nil {
+			warnings = append(warnings, fmt.Sprintf("%s 存储位置枚举失败: %v", p.Info().Name, res.err))
 			continue
 		}
 		pid := p.Info().ID
-		for _, loc := range items {
+		for _, loc := range res.items {
 			if strings.TrimSpace(loc.Path) == "" {
 				continue
 			}
@@ -208,10 +325,8 @@ func (e *Engine) collectLocations(ctx context.Context) ([]domain.StorageLocation
 			locs = append(locs, loc)
 		}
 	}
-	roots := e.Store.Snapshot().Settings.WorkspaceRoots
-	arts, wsWarnings := e.workspaceArtifacts(ctx, roots)
-	warnings = append(warnings, wsWarnings...)
-	for _, loc := range arts {
+	warnings = append(warnings, ws.warnings...)
+	for _, loc := range ws.locs {
 		if seen[loc.ID] {
 			continue
 		}
@@ -221,11 +336,51 @@ func (e *Engine) collectLocations(ctx context.Context) ([]domain.StorageLocation
 	return locs, warnings
 }
 
+// collectLocations gathers provider-declared storage locations plus project
+// artifacts found inside user-configured workspace roots.
+func (e *Engine) collectLocations(ctx context.Context) ([]domain.StorageLocation, []string) {
+	providers := e.Registry.Providers()
+	results := make([]providerLocsResult, len(providers))
+	var wg sync.WaitGroup
+	for i, p := range providers {
+		ss, ok := p.(core.StorageSource)
+		if !ok {
+			continue
+		}
+		wg.Add(1)
+		go func(i int, ss core.StorageSource) {
+			defer wg.Done()
+			items, err := ss.StorageLocations(ctx, e.Runtime)
+			results[i] = providerLocsResult{items: items, err: err}
+		}(i, ss)
+	}
+	roots := e.Store.Snapshot().Settings.WorkspaceRoots
+	wsCh := make(chan workspaceArtifactsResult, 1)
+	go func() {
+		arts, wsWarnings := e.workspaceArtifacts(ctx, roots)
+		wsCh <- workspaceArtifactsResult{locs: arts, warnings: wsWarnings}
+	}()
+	wg.Wait()
+	ws := <-wsCh
+	return mergeLocations(providers, results, ws)
+}
+
 type measureResult struct {
 	index int
 	stats fsutil.DirStats
 	err   error
 }
+
+type pkgSizeResult struct {
+	indices []int
+	size    int64
+}
+
+// depsMeasureConcurrency bounds how many directory trees are measured at the
+// same time across storage locations and global packages. Each MeasureDir call
+// also parallelizes directory reads internally, so a small number here keeps
+// the total worker count reasonable while overlapping slow disks' latency.
+const depsMeasureConcurrency = 4
 
 // scanDeps measures storage locations and global packages, and returns a
 // report used by the GUI and CLI to display disk usage. Callers that want the
@@ -238,64 +393,119 @@ func (e *Engine) scanDeps(ctx context.Context) (domain.StorageReport, error) {
 		return domain.StorageReport{}, err
 	}
 	start := time.Now()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
 	now := e.Runtime.NowTime()
 	report := domain.StorageReport{
 		ScannedAt: now,
 		Locations: []domain.StorageLocation{},
 		Packages:  []domain.GlobalPackage{},
 	}
-	locs, warnings := e.collectLocations(ctx)
+	providers := e.Registry.Providers()
+	roots := e.Store.Snapshot().Settings.WorkspaceRoots
+
+	// Enumerate storage locations and global packages for every provider in
+	// parallel. Both calls run in the same provider goroutine so a provider is
+	// never entered concurrently, while slow subprocesses from different
+	// providers (npm outdated, pip list --outdated, ...) overlap.
+	locResults := make([]providerLocsResult, len(providers))
+	pkgResults := make([]providerPkgsResult, len(providers))
+	var locWG sync.WaitGroup
+	var pkgWG sync.WaitGroup
+	defer func() {
+		cancel()
+		pkgWG.Wait()
+	}()
+	for i, p := range providers {
+		ss, hasStorage := p.(core.StorageSource)
+		pm, hasPackages := p.(core.PackageManager)
+		if !hasStorage && !hasPackages {
+			continue
+		}
+		locWG.Add(1)
+		pkgWG.Add(1)
+		go func(i int, hasStorage bool, ss core.StorageSource, hasPackages bool, pm core.PackageManager) {
+			if hasStorage {
+				items, err := ss.StorageLocations(ctx, e.Runtime)
+				locResults[i] = providerLocsResult{items: items, err: err}
+			}
+			locWG.Done()
+			if hasPackages {
+				items, err := pm.GlobalPackages(ctx, e.Runtime)
+				pkgResults[i] = providerPkgsResult{items: items, err: err}
+			}
+			pkgWG.Done()
+		}(i, hasStorage, ss, hasPackages, pm)
+	}
+
+	wsCh := make(chan workspaceArtifactsResult, 1)
+	go func() {
+		arts, wsWarnings := e.workspaceArtifacts(ctx, roots)
+		wsCh <- workspaceArtifactsResult{locs: arts, warnings: wsWarnings}
+	}()
+
+	locWG.Wait()
+	ws := <-wsCh
+	locs, warnings := mergeLocations(providers, locResults, ws)
 	report.Warnings = append(report.Warnings, warnings...)
 
 	results := make(chan measureResult, len(locs))
-	sem := make(chan struct{}, 4)
-	var wg sync.WaitGroup
+	measureSem := make(chan struct{}, depsMeasureConcurrency)
+	var locMeasureWG sync.WaitGroup
 	for i := range locs {
 		if !locs[i].Exists {
 			continue
 		}
-		wg.Add(1)
+		locMeasureWG.Add(1)
 		go func(i int) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
+			defer locMeasureWG.Done()
+			select {
+			case measureSem <- struct{}{}:
+			case <-ctx.Done():
+				results <- measureResult{index: i, err: ctx.Err()}
+				return
+			}
+			defer func() { <-measureSem }()
 			st, err := fsutil.MeasureDir(ctx, locs[i].Path)
 			results <- measureResult{index: i, stats: st, err: err}
 		}(i)
 	}
-	wg.Wait()
-	close(results)
-	for r := range results {
-		loc := &locs[r.index]
-		if r.err != nil {
-			loc.ScanError = r.err.Error()
-			continue
+	applyLocationMeasurements := func() {
+		locMeasureWG.Wait()
+		close(results)
+		for r := range results {
+			loc := &locs[r.index]
+			if r.err != nil {
+				loc.ScanError = r.err.Error()
+				continue
+			}
+			loc.SizeBytes = r.stats.Bytes
+			loc.FileCount = r.stats.Files
+			loc.LastModified = r.stats.LastModified
 		}
-		loc.SizeBytes = r.stats.Bytes
-		loc.FileCount = r.stats.Files
-		loc.LastModified = r.stats.LastModified
-	}
-	if err := ctx.Err(); err != nil {
-		report.Locations = locs
-		return report, err
 	}
 
+	// Provider package listings keep running while locations are measured.
+	pkgWG.Wait()
+
 	seenPkg := map[string]bool{}
-	for _, p := range e.Registry.Providers() {
-		pm, ok := p.(core.PackageManager)
-		if !ok {
+	var pkgCtxErr error
+collectPackages:
+	for i, p := range providers {
+		if _, ok := p.(core.PackageManager); !ok {
+			continue
+		}
+		res := pkgResults[i]
+		if res.err != nil {
+			report.Warnings = append(report.Warnings, fmt.Sprintf("%s 全局包扫描失败: %v", p.Info().Name, res.err))
 			continue
 		}
 		pid := p.Info().ID
-		pkgs, err := pm.GlobalPackages(ctx, e.Runtime)
-		if err != nil {
-			report.Warnings = append(report.Warnings, fmt.Sprintf("%s 全局包扫描失败: %v", p.Info().Name, err))
-			continue
-		}
-		for _, pkg := range pkgs {
+		for _, pkg := range res.items {
 			if err := ctx.Err(); err != nil {
-				report.Locations = locs
-				return report, err
+				pkgCtxErr = err
+				break collectPackages
 			}
 			if pkg.Provider == "" {
 				pkg.Provider = pid
@@ -307,18 +517,74 @@ func (e *Engine) scanDeps(ctx context.Context) (domain.StorageReport, error) {
 				continue
 			}
 			seenPkg[pkg.ID] = true
-			if pkg.Path != "" {
-				if info, err := os.Stat(pkg.Path); err == nil {
-					if info.IsDir() {
-						if st, err := fsutil.MeasureDir(ctx, pkg.Path); err == nil {
-							pkg.SizeBytes = st.Bytes
-						}
-					} else {
-						pkg.SizeBytes = info.Size()
+			report.Packages = append(report.Packages, pkg)
+		}
+	}
+
+	if pkgCtxErr != nil {
+		applyLocationMeasurements()
+		report.Locations = locs
+		return report, pkgCtxErr
+	}
+
+	// Measure package directories concurrently with the remaining location
+	// measurements, reusing results for paths shared by several packages.
+	type pkgSizeTarget struct {
+		path    string
+		indices []int
+	}
+	var targets []pkgSizeTarget
+	byPath := map[string]int{}
+	for i := range report.Packages {
+		p := report.Packages[i].Path
+		if p == "" {
+			continue
+		}
+		key := core.CanonicalPath(p)
+		if idx, ok := byPath[key]; ok {
+			targets[idx].indices = append(targets[idx].indices, i)
+			continue
+		}
+		byPath[key] = len(targets)
+		targets = append(targets, pkgSizeTarget{path: p, indices: []int{i}})
+	}
+	pkgSizes := make(chan pkgSizeResult, len(targets))
+	var pkgMeasureWG sync.WaitGroup
+	for _, target := range targets {
+		pkgMeasureWG.Add(1)
+		go func(target pkgSizeTarget) {
+			defer pkgMeasureWG.Done()
+			select {
+			case measureSem <- struct{}{}:
+			case <-ctx.Done():
+				return
+			}
+			defer func() { <-measureSem }()
+			var size int64
+			if info, err := os.Stat(target.path); err == nil {
+				if info.IsDir() {
+					if st, err := fsutil.MeasureDir(ctx, target.path); err == nil {
+						size = st.Bytes
 					}
+				} else {
+					size = info.Size()
 				}
 			}
-			report.Packages = append(report.Packages, pkg)
+			pkgSizes <- pkgSizeResult{indices: target.indices, size: size}
+		}(target)
+	}
+
+	applyLocationMeasurements()
+	if err := ctx.Err(); err != nil {
+		pkgMeasureWG.Wait()
+		report.Locations = locs
+		return report, err
+	}
+	pkgMeasureWG.Wait()
+	close(pkgSizes)
+	for r := range pkgSizes {
+		for _, idx := range r.indices {
+			report.Packages[idx].SizeBytes = r.size
 		}
 	}
 

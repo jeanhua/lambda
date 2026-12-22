@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -38,6 +39,58 @@ func TestAtomicWriteFilePreservesModeAndOverwrites(t *testing.T) {
 	entries, _ := os.ReadDir(filepath.Dir(path))
 	if len(entries) != 1 {
 		t.Fatalf("temp files left behind: %v", entries)
+	}
+}
+
+func TestMeasureDirConcurrentAggregationAndCancellation(t *testing.T) {
+	root := t.TempDir()
+	var wantBytes int64
+	var wantFiles int64
+	for i := 0; i < 16; i++ {
+		dir := filepath.Join(root, "dir", strings.Repeat("x", i%5), "n"+strconv.Itoa(i))
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for j := 0; j < 8; j++ {
+			name := filepath.Join(dir, "f"+strconv.Itoa(j)+".bin")
+			content := bytes.Repeat([]byte{'a'}, 100+i+j)
+			if err := os.WriteFile(name, content, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			wantBytes += int64(len(content))
+			wantFiles++
+		}
+	}
+	if err := os.Symlink(filepath.Join(root, "dir"), filepath.Join(root, "link")); err == nil {
+		// Symlinks must not be followed or counted.
+	}
+	stats, err := MeasureDir(context.Background(), root)
+	if err != nil {
+		t.Fatalf("MeasureDir: %v", err)
+	}
+	if stats.Bytes != wantBytes || stats.Files != wantFiles {
+		t.Fatalf("stats = %+v, want bytes=%d files=%d", stats, wantBytes, wantFiles)
+	}
+	if stats.LastModified.IsZero() {
+		t.Fatal("LastModified should be set")
+	}
+
+	filePath := filepath.Join(root, "single.bin")
+	if err := os.WriteFile(filePath, []byte("12345"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fileStats, err := MeasureDir(context.Background(), filePath)
+	if err != nil {
+		t.Fatalf("MeasureDir file: %v", err)
+	}
+	if fileStats.Bytes != 5 || fileStats.Files != 1 {
+		t.Fatalf("file stats = %+v", fileStats)
+	}
+
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := MeasureDir(cancelled, root); err == nil {
+		t.Fatal("expected cancellation error for directory")
 	}
 }
 

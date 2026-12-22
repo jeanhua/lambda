@@ -59,10 +59,44 @@ type DirStats struct {
 	Skipped      int
 }
 
+// measureDirWorkers bounds how many directories are listed concurrently by
+// MeasureDir. Walking large caches is latency bound (one readdir/stat batch per
+// directory), so a small worker pool cuts scan time noticeably without
+// saturating the disk.
+func measureDirWorkers() int {
+	workers := runtime.GOMAXPROCS(0)
+	if workers > 4 {
+		workers = 4
+	}
+	if workers < 1 {
+		workers = 1
+	}
+	return workers
+}
+
+// readDirUnsorted reads every entry of dir without sorting them; MeasureDir
+// only aggregates sizes so ordering is irrelevant.
+func readDirUnsorted(dir string) ([]os.DirEntry, error) {
+	f, err := os.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := f.ReadDir(-1)
+	_ = f.Close()
+	if err != nil {
+		return nil, err
+	}
+	return entries, nil
+}
+
 // MeasureDir walks root without following symlinks and computes total size,
-// file count and the most recent modification time. Cancellation is respected.
+// file count and the most recent modification time. Directories are visited
+// concurrently and cancellation is respected.
 func MeasureDir(ctx context.Context, root string) (DirStats, error) {
 	var stats DirStats
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	info, err := os.Lstat(root)
 	if err != nil {
 		return stats, err
@@ -73,39 +107,101 @@ func MeasureDir(ctx context.Context, root string) (DirStats, error) {
 		stats.LastModified = info.ModTime()
 		return stats, nil
 	}
-	count := 0
-	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
-		count++
-		if count%256 == 0 {
-			if err := ctx.Err(); err != nil {
-				return err
+
+	var (
+		mu       sync.Mutex
+		queue    = []string{root}
+		active   = 1
+		walkErr  error
+		cond     = sync.NewCond(&mu)
+		workers  = measureDirWorkers()
+		workerWG sync.WaitGroup
+	)
+	stats.LastModified = info.ModTime()
+
+	for i := 0; i < workers; i++ {
+		workerWG.Add(1)
+		go func() {
+			defer workerWG.Done()
+			for {
+				mu.Lock()
+				for len(queue) == 0 && active > 0 && walkErr == nil {
+					cond.Wait()
+				}
+				if walkErr != nil || (len(queue) == 0 && active == 0) {
+					mu.Unlock()
+					return
+				}
+				dir := queue[len(queue)-1]
+				queue = queue[:len(queue)-1]
+				mu.Unlock()
+
+				if err := ctx.Err(); err != nil {
+					mu.Lock()
+					walkErr = err
+					queue = nil
+					active = 0
+					cond.Broadcast()
+					mu.Unlock()
+					return
+				}
+
+				var local DirStats
+				var childDirs []string
+				entries, readErr := readDirUnsorted(dir)
+				if readErr != nil {
+					local.Skipped++
+				}
+				var cancelErr error
+				for idx, d := range entries {
+					if idx%128 == 127 {
+						if err := ctx.Err(); err != nil {
+							cancelErr = err
+							break
+						}
+					}
+					if d.Type()&os.ModeSymlink != 0 {
+						continue
+					}
+					entryInfo, err := d.Info()
+					if err != nil {
+						local.Skipped++
+						continue
+					}
+					if entryInfo.ModTime().After(local.LastModified) {
+						local.LastModified = entryInfo.ModTime()
+					}
+					if d.IsDir() {
+						childDirs = append(childDirs, filepath.Join(dir, d.Name()))
+					} else {
+						local.Bytes += entryInfo.Size()
+						local.Files++
+					}
+				}
+
+				mu.Lock()
+				stats.Bytes += local.Bytes
+				stats.Files += local.Files
+				stats.Skipped += local.Skipped
+				if local.LastModified.After(stats.LastModified) {
+					stats.LastModified = local.LastModified
+				}
+				if cancelErr != nil {
+					walkErr = cancelErr
+					queue = nil
+					active = 0
+					cond.Broadcast()
+				} else if walkErr == nil {
+					queue = append(queue, childDirs...)
+					active += len(childDirs) - 1
+					cond.Broadcast()
+				}
+				mu.Unlock()
 			}
-		}
-		if walkErr != nil {
-			stats.Skipped++
-			if d != nil && d.IsDir() {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		if d.Type()&os.ModeSymlink != 0 {
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil {
-			stats.Skipped++
-			return nil
-		}
-		if info.ModTime().After(stats.LastModified) {
-			stats.LastModified = info.ModTime()
-		}
-		if !d.IsDir() {
-			stats.Bytes += info.Size()
-			stats.Files++
-		}
-		return nil
-	})
-	return stats, err
+		}()
+	}
+	workerWG.Wait()
+	return stats, walkErr
 }
 
 // SafeRemoveAll removes path recursively, handling read-only files (common in
