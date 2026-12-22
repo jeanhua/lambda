@@ -1319,6 +1319,15 @@ input[type="radio"] {
   max-width: 560px;
   word-break: normal;
 }
+.data-table .cell-path.deps-path {
+  display: block;
+  max-width: 340px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  word-break: normal;
+  overflow-wrap: normal;
+}
 
 /* ---- Banners & states --------------------------------------------------- */
 

@@ -25,6 +25,7 @@ import {
   providerName,
   riskLabel,
   riskTone,
+  truncatePath,
 } from '../format.js';
 import { onTaskFinished } from '../taskstore.js';
 import { providerGlyph } from '../brandicons.js';
@@ -393,7 +394,7 @@ export async function render(container, ctx) {
             <div class="cell-main">${formatBytes(loc.sizeBytes)}</div>
             <div class="cell-sub">${t('{n} 个文件', { n: formatNumber(loc.fileCount) })}${loc.lastModified ? ` · ${formatTime(loc.lastModified)}` : ''}</div>
           </td>
-          <td><span class="cell-path" title="${loc.path}">${loc.path}</span>${loc.scanError ? html`<div class="cell-sub" style="color:var(--danger)">${t(loc.scanError)}</div>` : ''}</td>
+          <td><span class="cell-path deps-path" title="${loc.path}">${truncatePath(loc.path)}</span>${loc.scanError ? html`<div class="cell-sub" style="color:var(--danger)">${t(loc.scanError)}</div>` : ''}</td>
           <td><div class="deps-feature-badges">${badges}</div></td>
           <td class="col-actions">
             ${loc.relocatable ? html`<button class="btn btn-ghost btn-xs" type="button" data-action="relocate" data-id="${loc.id}" ${loc.exists === false ? 'disabled' : ''}>${icon('migrate', 12)}<span>${t('迁移')}</span></button>` : html`<span class="muted">—</span>`}
@@ -564,7 +565,7 @@ export async function render(container, ctx) {
           </td>
           <td>${badge(pkg.manager || '—', 'muted')}</td>
           <td>${pkg.runtime ? html`<span class="mono deps-runtime" title="${pkg.runtime}">${pkg.runtime}</span>` : html`<span class="muted">—</span>`}</td>
-          <td><span class="cell-path" title="${pkg.path || ''}">${pkg.path || '—'}</span></td>
+          <td><span class="cell-path deps-path" title="${pkg.path || ''}">${pkg.path ? truncatePath(pkg.path) : '—'}</span></td>
           <td class="nowrap">${pkg.sizeBytes ? formatBytes(pkg.sizeBytes) : html`<span class="muted">—</span>`}</td>
           <td class="col-actions">
             <div class="cell-actions">
@@ -714,8 +715,8 @@ export async function render(container, ctx) {
                           </div>
                         </td>
                         <td>
-                          <div class="cell-path">${rec.originalPath}</div>
-                          <div class="cell-sub cell-path">${t('隔离于 {path}', { path: rec.quarantinePath })}</div>
+                          <div class="cell-path deps-path" title="${rec.originalPath}">${truncatePath(rec.originalPath)}</div>
+                          <div class="cell-sub cell-path deps-path" title="${rec.quarantinePath}">${t('隔离于 {path}', { path: truncatePath(rec.quarantinePath) })}</div>
                         </td>
                         <td>${formatBytes(rec.sizeBytes)}</td>
                         <td>${formatTime(rec.createdAt)}</td>

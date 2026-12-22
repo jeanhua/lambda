@@ -20,6 +20,7 @@ import {
   statusTone,
   toolKindLabel,
   truncate,
+  truncatePath,
   translateLogLine,
 } from '../dist/js/format.js';
 import { setLocaleMode } from '../dist/js/i18n.js';
@@ -98,6 +99,27 @@ test('clampPercent and truncate keep UI values sane', () => {
   assert.equal(truncate('abc', 5), 'abc');
   assert.equal(truncate('abc', 1), '…');
   assert.equal(truncate(null), '');
+});
+
+test('truncatePath keeps the root prefix and tail of long paths', () => {
+  assert.equal(truncatePath(null), '');
+  assert.equal(truncatePath('abc', 1), '…');
+  assert.equal(truncatePath('C:\\tools\\bin'), 'C:\\tools\\bin');
+  const win = 'D:\\environment\\nodejs\\npm_global\\node_modules\\@the-brotherhood-of-scu\\scu-cli';
+  const winShort = truncatePath(win);
+  assert.ok(winShort.length <= 44);
+  assert.ok(winShort.startsWith('D:\\environment\\'));
+  assert.ok(winShort.endsWith('scu-cli'));
+  assert.ok(winShort.includes('…'));
+  const unix = '/home/user/.cache/pnpm/store/v3/files/ab/cdef0123456789/index.json';
+  const unixShort = truncatePath(unix);
+  assert.ok(unixShort.length <= 44);
+  assert.ok(unixShort.startsWith('/home/user/'));
+  assert.ok(unixShort.endsWith('/index.json'));
+  const unc = '\\\\server\\share\\really-long-folder-name\\another-long-folder\\file.txt';
+  const uncShort = truncatePath(unc);
+  assert.ok(uncShort.startsWith('\\\\server\\share\\'));
+  assert.ok(uncShort.endsWith('file.txt'));
 });
 
 test('label helpers cover known values and fall back gracefully', () => {

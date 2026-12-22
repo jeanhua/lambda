@@ -105,6 +105,21 @@ export function truncate(text, max = 48) {
   return `${s.slice(0, max - 1)}…`;
 }
 
+/** Shorten a filesystem path for table cells, keeping the root prefix and the tail. */
+export function truncatePath(path, max = 44) {
+  const s = String(path ?? '');
+  if (s.length <= max) return s;
+  if (max <= 1) return '…';
+  const budget = max - 1;
+  const headBudget = Math.ceil(budget * 0.4);
+  const tailBudget = budget - headBudget;
+  let head = s.slice(0, headBudget);
+  const headSep = Math.max(head.lastIndexOf('/'), head.lastIndexOf('\\'));
+  if (headSep >= 3) head = head.slice(0, headSep + 1);
+  const tail = s.slice(s.length - tailBudget);
+  return `${head}…${tail}`;
+}
+
 const STATUS_LABELS = {
   pending: '等待中',
   running: '执行中',
