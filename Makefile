@@ -57,28 +57,35 @@ SYSO_INFO := build/windows/info.json
 
 .PHONY: help fmt fmt-check vet test test-js verify build build-cli build-gui bindings icons syso run-cli run-gui release-notes release-check clean
 
+# 帮助文本由 make 自身展开输出（$(info)）而非经 shell echo：
+# Windows 原生 make 按 ANSI 代码页转码传给子进程的命令行，中文会变成乱码。
+define HELP_TEXT
+Lambda 构建目标：
+  make fmt           格式化 Go 代码 (gofmt -w)
+  make fmt-check     检查 Go 代码格式
+  make vet           运行 go vet ./...
+  make test          运行 go test ./...
+  make test-js       运行前端 JS 单元测试 (node --test，可选)
+  make verify        fmt-check + vet + test
+  make build         构建 CLI 与 GUI 到 $(BIN_DIR)
+  make build-cli     仅构建 CLI (最小化参数)
+  make build-gui     仅构建桌面端 (生产标签，最小化参数)
+  make bindings      重新生成 Wails JS 绑定到 frontend/dist/bindings
+  make icons         从 icon/lambda-256.png 同步全部图标并重新生成 syso (需要 Pillow + wails3)
+  make syso          重新生成 Windows 图标/清单/版本资源 (需要 wails3)
+  make run-cli ARGS='scan'   运行 CLI
+  make run-gui       以生产模式运行桌面端
+  make release-notes VERSION=v0.1.0   预览 Release 说明
+  make release-check VERSION=v0.1.0   检查发布元数据遗漏（省略 VERSION 自动取 CHANGELOG 最新版本）
+  make clean         清理构建产物
+
+变量：VERSION=$(VERSION) COMMIT=$(COMMIT) BUILD_DATE=$(BUILD_DATE)
+      GUI_TAGS=$(GUI_TAGS) GUI_CGO=$(GUI_CGO)
+endef
+
 help:
-	@echo "Lambda 构建目标："
-	@echo "  make fmt           格式化 Go 代码 (gofmt -w)"
-	@echo "  make fmt-check     检查 Go 代码格式"
-	@echo "  make vet           运行 go vet ./..."
-	@echo "  make test          运行 go test ./..."
-	@echo "  make test-js       运行前端 JS 单元测试 (node --test，可选)"
-	@echo "  make verify        fmt-check + vet + test"
-	@echo "  make build         构建 CLI 与 GUI 到 $(BIN_DIR)"
-	@echo "  make build-cli     仅构建 CLI (最小化参数)"
-	@echo "  make build-gui     仅构建桌面端 (生产标签，最小化参数)"
-	@echo "  make bindings      重新生成 Wails JS 绑定到 frontend/dist/bindings"
-	@echo "  make icons         从 icon/lambda-256.png 同步全部图标并重新生成 syso (需要 Pillow + wails3)"
-	@echo "  make syso          重新生成 Windows 图标/清单/版本资源 (需要 wails3)"
-	@echo "  make run-cli ARGS='scan'   运行 CLI"
-	@echo "  make run-gui       以生产模式运行桌面端"
-	@echo "  make release-notes VERSION=v0.1.0   预览 Release 说明"
-	@echo "  make release-check VERSION=v0.1.0   检查发布元数据遗漏（省略 VERSION 自动取 CHANGELOG 最新版本）"
-	@echo "  make clean         清理构建产物"
-	@echo ""
-	@echo "变量：VERSION=$(VERSION) COMMIT=$(COMMIT) BUILD_DATE=$(BUILD_DATE)"
-	@echo "      GUI_TAGS=$(GUI_TAGS) GUI_CGO=$(GUI_CGO)"
+	$(info $(HELP_TEXT))
+	@:
 
 fmt:
 	$(GO) fmt ./...
