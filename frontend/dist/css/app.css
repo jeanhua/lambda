@@ -1328,6 +1328,18 @@ input[type="radio"] {
   word-break: normal;
   overflow-wrap: normal;
 }
+.data-table .cell-path.deps-path.deps-pkg-path { max-width: 230px; }
+.data-table.deps-pkg-table th,
+.data-table.deps-pkg-table td { padding: 9px 12px; }
+.data-table.deps-pkg-table .col-check { padding-right: 0; }
+
+.deps-pkg-title,
+.deps-pkg-inst {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* ---- Banners & states --------------------------------------------------- */
 
@@ -2621,15 +2633,10 @@ body:has(.task-dock:not([hidden])) .page > .loading-block:only-child {
   color: var(--info);
 }
 
-.deps-runtime {
-  display: inline-block;
-  max-width: 220px;
-  font-size: 11.5px;
-  color: var(--text-2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  vertical-align: bottom;
+.data-table .col-actions .cell-actions.deps-pkg-actions {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
 }
 
 .data-table tr.deps-group-row td {

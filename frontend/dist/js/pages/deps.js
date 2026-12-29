@@ -485,10 +485,15 @@ export async function render(container, ctx) {
     const packages = report.packages || [];
     const managers = [];
     const managerCounts = new Map();
+    const managerInstallations = new Map();
     for (const pkg of packages) {
       const manager = managerOf(pkg);
       if (!managerCounts.has(manager)) managers.push(manager);
       managerCounts.set(manager, (managerCounts.get(manager) || 0) + 1);
+      if (pkg.installationId) {
+        if (!managerInstallations.has(manager)) managerInstallations.set(manager, new Set());
+        managerInstallations.get(manager).add(pkg.installationId);
+      }
     }
     managers.sort((a, b) => a.localeCompare(b));
     if (pkgFilter !== 'all' && !managerCounts.has(pkgFilter)) pkgFilter = 'all';
@@ -543,19 +548,23 @@ export async function render(container, ctx) {
 
     const pkgRow = (pkg) => {
       const provider = pkg.provider || managerProvider(pkg.manager, packages);
+      const manager = managerOf(pkg);
       const upToDate = Boolean(pkg.latestVersion) && !pkg.outdated;
       const checked = selectedPkgs.has(pkg.id);
+      const multiInstall = (managerInstallations.get(manager)?.size || 0) > 1;
+      const pkgPath = pkg.path || pkg.runtime || '';
+      const glyphTitle = [providerName(provider), pkg.runtime, pkg.installationId].filter(Boolean).join(' · ');
       return html`
         <tr class="${checked ? 'row-selected' : ''}">
           <td class="col-check">
             <input type="checkbox" data-pkg-check="${pkg.id}" ${checked ? 'checked' : ''} title="${t('选择以批量操作')}" aria-label="${t('选择 {name}', { name: pkg.name })}">
           </td>
-          <td>
+          <td class="deps-pkg-name">
             <div class="deps-item">
-              <span class="deps-pkg-glyph">${providerGlyph(provider)}</span>
+              <span class="deps-pkg-glyph" title="${glyphTitle}">${providerGlyph(provider)}</span>
               <div class="grow">
-                <div class="cell-main">${pkg.name}</div>
-                ${pkg.installationId ? html`<div class="cell-sub mono">${pkg.installationId}</div>` : ''}
+                <div class="cell-main deps-pkg-title" title="${pkg.name}">${pkg.name}</div>
+                ${multiInstall && pkg.installationId ? html`<div class="cell-sub mono deps-pkg-inst" title="${pkg.installationId}">${pkg.installationId}</div>` : ''}
               </div>
             </div>
           </td>
@@ -563,12 +572,10 @@ export async function render(container, ctx) {
             <span class="deps-version mono">${pkg.version || '—'}</span>
             ${pkg.outdated && pkg.latestVersion ? html`<div class="cell-sub deps-update">${icon('upload', 11)}<span>${t('最新 {version}', { version: pkg.latestVersion })}</span></div>` : ''}
           </td>
-          <td>${badge(pkg.manager || '—', 'muted')}</td>
-          <td>${pkg.runtime ? html`<span class="mono deps-runtime" title="${pkg.runtime}">${pkg.runtime}</span>` : html`<span class="muted">—</span>`}</td>
-          <td><span class="cell-path deps-path" title="${pkg.path || ''}">${pkg.path ? truncatePath(pkg.path) : '—'}</span></td>
+          <td><span class="cell-path deps-path deps-pkg-path" title="${pkgPath}">${pkgPath ? truncatePath(pkgPath, 30) : '—'}</span></td>
           <td class="nowrap">${pkg.sizeBytes ? formatBytes(pkg.sizeBytes) : html`<span class="muted">—</span>`}</td>
           <td class="col-actions">
-            <div class="cell-actions">
+            <div class="cell-actions deps-pkg-actions">
               ${upToDate
                 ? badge(t('已是最新'), 'muted', 'check')
                 : html`<button class="btn btn-ghost btn-xs" type="button" data-action="pkg-upgrade" data-id="${pkg.id}">${icon('upload', 12)}<span>${t('升级')}</span></button>`}
@@ -593,7 +600,7 @@ export async function render(container, ctx) {
           </span>`;
         rows.push(html`
           <tr class="deps-group-row">
-            <td colspan="8">
+            <td colspan="6">
               <div class="deps-group">
                 ${searching
                   ? html`<span class="deps-group-static">${groupLabel}</span>`
@@ -633,11 +640,11 @@ export async function render(container, ctx) {
           : emptyState(t('该分类下没有全局包'), t('切换上方的分类筛选查看其他全局包。'), 'package'))
         : html`
           <div class="table-wrap">
-            <table class="data-table">
+            <table class="data-table deps-pkg-table">
               <thead>
                 <tr>
                   <th class="col-check"><input type="checkbox" data-pkg-check-all ${allFilteredSelected ? 'checked' : ''} ${filtered.length === 0 ? 'disabled' : ''} title="${t('全选当前筛选结果')}" aria-label="${t('全选当前筛选结果')}"></th>
-                  <th>${t('名称')}</th><th>${t('版本')}</th><th>${t('管理器')}</th><th>${t('运行时')}</th><th>${t('路径')}</th><th>${t('大小')}</th><th class="col-actions">${t('操作')}</th>
+                  <th>${t('名称')}</th><th>${t('版本')}</th><th>${t('路径')}</th><th>${t('大小')}</th><th class="col-actions">${t('操作')}</th>
                 </tr>
               </thead>
               <tbody>${rows}</tbody>
